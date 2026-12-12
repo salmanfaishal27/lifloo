@@ -80,4 +80,4 @@ dan dari aplikasi/`curl` dengan *publishable key tanpa sesi login*: `GET /rest/v
 - Data keuangan tidak punya hak DELETE untuk peran aplikasi: "hapus" = `archived_at`.
 
 ## 5. Memperbarui seed
-`seed.sql` dibangkitkan dari `lib/adapters/memory/seed.ts` (keadaan commit `09ba3a3`, nama dan enum berbahasa Indonesia). Bila data/enum mockup berubah, perbarui peta di `tools/generate-seed.ts`, jalankan `npx tsx supabase/tools/generate-seed.ts > supabase/seed.sql`, lalu ulangi uji PGlite (angka saldo di `run-pglite.mjs` bergantung pada data ini).
+`seed.sql` dibangkitkan dari `lib/adapters/memory/seed.ts` (data dan enum UI berbahasa Inggris; uji PGlite memakai nama Inggris itu). Bila data/enum mockup berubah, perbarui peta di `tools/generate-seed.ts`, jalankan `npx tsx supabase/tools/generate-seed.ts > supabase/seed.sql`, lalu ulangi uji PGlite (angka saldo di `run-pglite.mjs` bergantung pada data ini).

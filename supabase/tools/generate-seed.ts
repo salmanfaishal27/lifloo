@@ -2,7 +2,7 @@
  * Membangkitkan supabase/seed.sql dari data mockup (lib/adapters/memory/seed.ts).
  * Jalankan dari akar repo:  npx tsx supabase/tools/generate-seed.ts > supabase/seed.sql
  * (tsx tidak perlu dipasang permanen; npx mengunduhnya sementara.)
- * CATATAN: seed.sql yang di-commit dibangkitkan dari data mockup berbahasa Indonesia pada commit 09ba3a3. Bila data/enum
+ * CATATAN: seed.sql yang di-commit dibangkitkan dari data mockup berbahasa Inggris (enum UI Inggris; habit kind `bangun`/`kurangi` dan goal method `nilai` tetap Indonesia). Bila data/enum
  * mockup berubah (mis. diterjemahkan), sesuaikan peta acctType/freq/goalStatus di bawah, bangkitkan ulang, dan jalankan tests/run-pglite.mjs.
  */
 import { createSeed } from "../../lib/adapters/memory/seed";
@@ -21,9 +21,9 @@ const emit = (table: string, cols: string, rows: string[]) => {
   if (rows.length) out.push(`insert into public.${table} (owner_id, ${cols}) values\n${rows.map((r) => `  (${O}, ${r})`).join(",\n")};\n`);
 };
 
-const acctType: Record<string, string> = { Bank: "bank", Tunai: "cash", "E-wallet": "ewallet", Tabungan: "savings" };
-const freq: Record<string, string> = { Bulanan: "monthly", "3 bulanan": "quarterly", Tahunan: "yearly" };
-const goalStatus: Record<string, string> = { Aktif: "active", Dijeda: "paused", Direncanakan: "planned", Selesai: "done", Dibatalkan: "cancelled" };
+const acctType: Record<string, string> = { Bank: "bank", Cash: "cash", "E-wallet": "ewallet", Savings: "savings", Investment: "investment" };
+const freq: Record<string, string> = { "One-time": "once", Monthly: "monthly", Quarterly: "quarterly", Yearly: "yearly" };
+const goalStatus: Record<string, string> = { Active: "active", Paused: "paused", Planned: "planned", Done: "done", Cancelled: "cancelled" };
 const catId = (name: string, sub?: string) => id(sub ? `cat:${name}/${sub}` : `cat:${name}`);
 
 out.push(`-- ============================================================================

@@ -70,19 +70,19 @@ await db.exec("reset lifloo.env");
 console.log("== saldo, arus kas, anggaran ==");
 await as("authenticated", OWNER, async () => {
   const bal = Object.fromEntries((await q("select name, balance::text b from public.v_account_balances")).map((r) => [r.name, r.b]));
-  eq("saldo BCA Utama", bal["BCA Utama"], "41740000");
-  eq("saldo Dompet Tunai", bal["Dompet Tunai"], "664000");
+  eq("saldo BCA Main", bal["BCA Main"], "41740000");
+  eq("saldo Cash Wallet", bal["Cash Wallet"], "664000");
   eq("saldo GoPay", bal["GoPay"], "-33000");
-  eq("saldo Dana Darurat (transfer masuk)", bal["Dana Darurat (Jago)"], "23000000");
+  eq("saldo Dana Darurat (transfer masuk)", bal["Emergency Fund (Jago)"], "23000000");
   const cf = (await q("select income::text i, expense::text e from public.v_monthly_cashflow where period = '2026-12-01'"))[0];
   eq("arus kas Des: transfer tidak dihitung pemasukan/pengeluaran", cf, { i: "21250000", e: "3014000" });
   const br = await q(`select c.name, r.spent::text s from public.v_budget_realization r join public.categories c on c.id=r.category_id
-                      where r.period='2026-12-01' and c.name='Makan & Minum'`);
-  eq("realisasi anggaran Makan & Minum (termasuk subkategori)", br[0].s, "1241000");
+                      where r.period='2026-12-01' and c.name='Food & Drink'`);
+  eq("realisasi anggaran Food & Drink (termasuk subkategori)", br[0].s, "1241000");
 });
 
 console.log("== transfer atomik & idempoten ==");
-const [A1, A2] = (await q("select id from public.accounts where name in ('BCA Utama','Dompet Tunai') order by name")).map((r) => r.id);
+const [A1, A2] = (await q("select id from public.accounts where name in ('BCA Main','Cash Wallet') order by name")).map((r) => r.id);
 const OP = "33333333-3333-3333-3333-333333333333";
 await as("authenticated", OWNER, async () => {
   const bca = A1, tunai = A2;
@@ -90,17 +90,17 @@ await as("authenticated", OWNER, async () => {
   await q("select public.record_transfer($1,$2,$3,500000,'2026-12-12','tarik tunai')", [OP, bca, tunai]);
   eq("transfer ganda dengan kunci sama -> tetap 2 baris", (await q("select count(*)::int n from public.transactions where transfer_group_id=$1", [OP]))[0].n, 2);
   const bal = Object.fromEntries((await q("select name, balance::text b from public.v_account_balances")).map((r) => [r.name, r.b]));
-  eq("saldo BCA turun 500rb sekali saja", bal["BCA Utama"], "41240000");
-  eq("saldo Tunai naik 500rb sekali saja", bal["Dompet Tunai"], "1164000");
+  eq("saldo BCA turun 500rb sekali saja", bal["BCA Main"], "41240000");
+  eq("saldo Tunai naik 500rb sekali saja", bal["Cash Wallet"], "1164000");
   const cf = (await q("select income::text i, expense::text e from public.v_monthly_cashflow where period = '2026-12-01'"))[0];
   eq("arus kas tak berubah setelah transfer", cf, { i: "21250000", e: "3014000" });
   await expectErr("kunci sama, nominal beda -> ditolak", "23505", () => q("select public.record_transfer($1,$2,$3,600000,'2026-12-12')", [OP, bca, tunai]));
   await expectErr("transfer nominal 0 ditolak", "23514", () => q("select public.record_transfer(gen_random_uuid(),$1,$2,0,'2026-12-12')", [bca, tunai]));
   await expectErr("transfer nominal negatif ditolak", "23514", () => q("select public.record_transfer(gen_random_uuid(),$1,$2,-5,'2026-12-12')", [bca, tunai]));
   await expectErr("transfer ke akun sama ditolak", "23514", () => q("select public.record_transfer(gen_random_uuid(),$1,$1,100,'2026-12-12')", [bca]));
-  await expectErr("transfer ke akun diarsipkan ditolak", "23514", () => q("select public.record_transfer(gen_random_uuid(),$1,(select id from public.accounts where name like 'Rekening Lama%'),100,'2026-12-12')", [bca]));
+  await expectErr("transfer ke akun diarsipkan ditolak", "23514", () => q("select public.record_transfer(gen_random_uuid(),$1,(select id from public.accounts where name like 'Old Mandiri%'),100,'2026-12-12')", [bca]));
   eq("archive_transfer mengarsipkan dua sisi", (await q("select public.archive_transfer($1) n", [OP]))[0].n, 2);
-  eq("saldo kembali setelah transfer diarsipkan", (await q("select balance::text b from public.v_account_balances where name='BCA Utama'"))[0].b, "41740000");
+  eq("saldo kembali setelah transfer diarsipkan", (await q("select balance::text b from public.v_account_balances where name='BCA Main'"))[0].b, "41740000");
 });
 await as("authenticated", OWNER, async () => {
   let msg = null;
@@ -113,8 +113,8 @@ await as("authenticated", OWNER, async () => {
 });
 
 console.log("== constraint ==");
-const [CATX] = (await q("select id from public.categories where name='Gaji'")).map((r) => r.id);
-const [CATE] = (await q("select id from public.categories where name='Hiburan'")).map((r) => r.id);
+const [CATX] = (await q("select id from public.categories where name='Salary'")).map((r) => r.id);
+const [CATE] = (await q("select id from public.categories where name='Entertainment'")).map((r) => r.id);
 await as("authenticated", OWNER, async () => {
   const ins = (type, cat, amt) => q("insert into public.transactions(tx_date,type,account_id,category_id,amount) values ('2026-12-12',$1,$2,$3,$4)", [type, A1, cat, amt]);
   await expectErr("nominal 0 ditolak", "23514", () => ins("expense", CATE, 0));
@@ -140,8 +140,8 @@ await as("authenticated", OWNER, async () => {
   await expectErr("anggaran periode bukan tanggal 1 ditolak", "23514", () => q("insert into public.budgets(period,category_id,amount) values ('2027-01-15',$1,1)", [CATE]));
   await expectErr("anggaran ganda kategori+periode ditolak", "23505", () => q("insert into public.budgets(period,category_id,amount) values ('2026-12-01',$1,1)", [CATE]));
   // goal_task_links
-  const g2 = (await q("select id from public.goals where name like 'Luncurkan%'"))[0].id;
-  const g1 = (await q("select id from public.goals where name like 'Dana darurat%'"))[0].id;
+  const g2 = (await q("select id from public.goals where name like 'Launch side%'"))[0].id;
+  const g1 = (await q("select id from public.goals where name like 'Emergency fund%'"))[0].id;
   const m = (await q("select id from public.milestones where goal_id=$1 limit 1", [g2]))[0].id;
   await expectErr("milestone dari goal lain ditolak", "23503", () => q("insert into public.goal_task_links(goal_id,milestone_id,notion_page_id) values ($1,$2,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')", [g1, m]));
   await expectErr("notion_page_id tak valid ditolak", "23514", () => q("insert into public.goal_task_links(goal_id,notion_page_id) values ($1,'bukan-id')", [g1]));
