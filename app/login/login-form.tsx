@@ -9,7 +9,7 @@ import { startDemoSession } from "@/lib/auth/demo-session";
 /**
  * ⚠️ Formulir masuk SIMULASI. Autentikasi nyata (Google Sign-In satu email) belum dibuat.
  * Aturan demo (sama dengan mockup): kata sandi apa saja ≥ 8 karakter diterima;
- * mengetik "salah" menampilkan pesan gagal dan menghabiskan 3 percobaan. Tidak ada
+ * mengetik "wrong" menampilkan pesan gagal dan menghabiskan 3 percobaan. Tidak ada
  * kredensial yang diperiksa atau disimpan.
  */
 export function LoginForm({ loggedOut }: { loggedOut: boolean }) {
@@ -32,7 +32,7 @@ export function LoginForm({ loggedOut }: { loggedOut: boolean }) {
     if (!user.trim()) er.user = "Username is required.";
     if (!pw) er.pw = "Password is required.";
     else if (pw.length < 8) er.pw = "Password must be at least 8 characters.";
-    else if (pw === "salah") {
+    else if (pw === "wrong") {
       tries.current--;
       er.all = tries.current > 0
         ? `Incorrect username or password. ${tries.current} ${tries.current === 1 ? "attempt" : "attempts"} left.`
@@ -95,7 +95,7 @@ export function LoginForm({ loggedOut }: { loggedOut: boolean }) {
                 style={{ position: "absolute", right: 0, top: 0 }}><Icon name={show ? "eyeoff" : "eye"} size={18} /></button>
             </div>
             {errs.pw && <div className="err" id="f_pw_e"><Icon name="alert" size={14} /><span>{errs.pw}</span></div>}
-            <div className="hint">Demo: enter any password of at least 8 characters. Type &quot;salah&quot; to see the sign-in failure message.</div>
+            <div className="hint">Demo: enter any password of at least 8 characters. Type &quot;wrong&quot; to see the sign-in failure message.</div>
           </div>
           <label className="chk"><input type="checkbox" name="trust" /> Trust this device for 30 days</label>
           <button className="btn pri" style={{ width: "100%", marginTop: 8, minHeight: 46 }} type="submit">Sign in</button>

@@ -68,7 +68,7 @@ h1, h2, h3, p { margin: 0; }
 .nav:hover { background: #1c1626; color: var(--tx); }
 .nav[aria-current=page] { background: #2a2136; color: var(--tx); font-weight: 600; }
 .nav[aria-current=page] .ico { color: var(--ac2); }
-.nav .tag { margin-left: auto; font-size: 11px; color: var(--mu); border: 1px solid var(--bd2); border-radius: 99px; padding: 0 7px; }
+.nav .tag { margin-left: auto; font-size: 11px; color: var(--mu); border: 1px solid var(--bd2); border-radius: 99px; padding: 0 7px; white-space: nowrap; }
 .side .sep { height: 1px; background: var(--bd); margin: 10px 8px; }
 .side .foot { margin-top: auto; font-size: 12px; color: var(--mu); padding: 10px; }
 .wrap { margin-left: 236px; padding: 20px 28px 48px; max-width: 1700px; }
