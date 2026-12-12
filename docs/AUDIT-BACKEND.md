@@ -290,3 +290,24 @@ Saran urutan nyata: **7 (bagian CI-001/002) dikerjakan lebih awal** karena murah
 
 ## 7. Lampiran — perintah yang dijalankan (ringkas)
 `git pull --rebase --autostash origin develop` (sudah mutakhir) · baca seluruh 6 migrasi, `config.toml`, `seed.sql` (kepala), tes, workflow, `package.json`, `wrangler.jsonc`, `lib/*` · `node run.mjs <repo>` (85/0) · `npm test` (249/0) · `npm run lint` (0 error/1 warning) · `npx tsc --noEmit` (0) · `repro.mjs` (26 skenario) · `git log --all -G<pola>` untuk 6 pola rahasia (0 hasil) · `curl -I` GET read-only ke production (`/overview`, `/login`) · pembacaan dokumentasi resmi Supabase & OpenNext (disarikan di §4.1).
+
+---
+
+## 8. Status perbaikan DB (hardening, 2026-12-12) — migrasi 7-9
+| ID | Status | Migrasi / catatan |
+|---|---|---|
+| DB-001 | **Diperbaiki** (uji PGlite) | `20261212030000_cross_owner_integrity.sql`: 10 FK komposit (9 relasi + `bills.category_id`), `NOT VALID`→validasi, tidak menggagalkan migrasi pada data lama |
+| DB-003 | **Diperbaiki** | `…030100_hardening_triggers_rpc.sql` (`categories_validate`) |
+| DB-004 | **Diperbaiki** | idem (`tx_validate`: akun & kategori terarsip ditolak saat insert / kolom berubah) |
+| DB-005 | **Diperbaiki** | idem (`record_transfer`: replay setelah arsip → 55000) |
+| DB-006 | **Diperbaiki** | `…030200_hardening_grants.sql`: `backup_runs` SELECT-only untuk authenticated (K5 diasumsikan: hanya job service_role yang menulis) |
+| DB-009 | **Diperbaiki di PGlite; verifikasi staging wajib** | EXECUTE dicabut dari PUBLIC/anon untuk fungsi non-RPC dan `jakarta_today` |
+| bills.category kind | **Diperbaiki** | trigger `bills_validate` (kategori expense) |
+| DB-002 / DB-007 | **DITUNDA** | menunggu keputusan pemilik K2 (model pembayaran utang & kontribusi tabungan); runner mencetak baris `DITUNDA`, semantik tidak diubah |
+| DB-008 | Dilewati | teoretis (butuh pengguna kedua; hanya membocorkan keberadaan UUID acak) |
+| DB-010, INFO-001..007 | Dilewati | bukan perbaikan DB berisiko rendah (adapter/info); INFO-004 (`created_at` dapat ditimpa) dan indeks FK dibiarkan |
+
+Pengamatan di luar lingkup: mengubah `kind` kategori yang sudah dipakai transaksi/anggaran belum dicegah.
+
+### Staging test checklist
+Lihat `supabase/README.md` §6 (10 butir: migrasi, default ACL, klaim JWT/PostgREST, lintas-owner via API, hook Auth, concurrency transfer, replay setelah arsip, backup_runs, Advisors, batas baris).

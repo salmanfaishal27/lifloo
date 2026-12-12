@@ -9,7 +9,7 @@ import { join } from "node:path";
 const repo = process.argv[2] ?? ".";
 const sdir = join(repo, "supabase");
 const db = new PGlite();
-let pass = 0, fail = 0;
+let pass = 0, fail = 0, deferred = 0;
 const OWNER = "11111111-1111-1111-1111-111111111111";
 const OTHER = "22222222-2222-2222-2222-222222222222";
 
@@ -23,7 +23,7 @@ async function as(role, sub, fn) {
 }
 async function expectErr(name, code, fn) {
   try { await fn(); bad(name, "tidak error"); }
-  catch (e) { (code === "*" || e.code === code || String(e.message).includes(code)) ? ok(name) : bad(name, `kode ${e.code}: ${e.message}`); }
+  catch (e) { if (code === "*" || e.code === code || String(e.message).includes(code)) ok(name); else bad(name, `kode ${e.code}: ${e.message}`); }
 }
 const q = async (sql, params) => (await db.query(sql, params)).rows;
 
@@ -197,7 +197,7 @@ console.log("== Financial Health: migrasi 6 pada data yang sudah ada ==");
 {
   const old = new PGlite();
   await old.exec(readFileSync(join(sdir, "tests/prelude_pglite.sql"), "utf8"));
-  for (const m of migrations.filter((f) => !f.startsWith("20261212020000"))) await old.exec(readFileSync(join(sdir, "migrations", m), "utf8"));
+  for (const m of migrations.filter((f) => f < "20261212020000")) await old.exec(readFileSync(join(sdir, "migrations", m), "utf8"));
   await old.exec(`insert into auth.users(id,email) values ('${OWNER}','owner@example.test');
     insert into public.accounts(owner_id,name,type) values
       ('${OWNER}','Bank lama','bank'),('${OWNER}','Tunai lama','cash'),('${OWNER}','Dompet lama','ewallet'),('${OWNER}','Tabungan lama','savings'),('${OWNER}','Investasi lama','investment');
@@ -215,5 +215,257 @@ console.log("== Financial Health: migrasi 6 pada data yang sudah ada ==");
   await old.close();
 }
 
-console.log(`\nHASIL: ${pass} lulus, ${fail} gagal`);
+
+// ================= HARDENING (migrasi 7-9; audit DB-001, DB-003..DB-006, DB-009) =================
+const own = (rows) => rows[0].id;
+const A = {};   // data milik OWNER (pemanggil sah)
+const B = {};   // data milik OTHER (calon target referensi lintas-owner)
+
+console.log("== hardening: siapkan data dua owner ==");
+await as("authenticated", OWNER, async () => {
+  A.acc = own(await q("insert into public.accounts(name,type) values ('A akun hardening','bank') returning id"));
+  A.acc2 = own(await q("insert into public.accounts(name,type) values ('A akun hardening 2','bank') returning id"));
+  A.catE = own(await q("insert into public.categories(name,kind) values ('A exp hardening','expense') returning id"));
+  A.catI = own(await q("insert into public.categories(name,kind) values ('A inc hardening','income') returning id"));
+  A.bill = own(await q("insert into public.bills(name,amount,due_date,frequency) values ('A bill',1000,'2026-12-20','once') returning id"));
+  A.debt = own(await q("insert into public.debts(name,principal) values ('A utang',5000) returning id"));
+  A.sav = own(await q("insert into public.savings_goals(name,target_amount) values ('A tabungan',1000) returning id"));
+  A.habit = own(await q("insert into public.habits(name) values ('A habit') returning id"));
+  A.goal = own(await q("insert into public.goals(name,method) values ('A goal','milestone') returning id"));
+  A.ms = own(await q("insert into public.milestones(goal_id,title) values ($1,'A ms') returning id", [A.goal]));
+});
+await as("authenticated", OTHER, async () => {
+  B.acc = own(await q("insert into public.accounts(name,type) values ('B akun','bank') returning id"));
+  B.catE = own(await q("insert into public.categories(name,kind) values ('B exp','expense') returning id"));
+  B.bill = own(await q("insert into public.bills(name,amount,due_date,frequency) values ('B bill',1000,'2026-12-20','once') returning id"));
+  B.debt = own(await q("insert into public.debts(name,principal) values ('B utang',5000) returning id"));
+  B.sav = own(await q("insert into public.savings_goals(name,target_amount) values ('B tabungan',1000) returning id"));
+  B.habit = own(await q("insert into public.habits(name) values ('B habit') returning id"));
+  B.goal = own(await q("insert into public.goals(name,method) values ('B goal','milestone') returning id"));
+  B.ms = own(await q("insert into public.milestones(goal_id,title) values ($1,'B ms') returning id", [B.goal]));
+});
+ok("data dua owner (A dan B) siap");
+
+console.log("== DB-001: referensi lintas-owner ditolak (23503), referensi milik sendiri diterima ==");
+await as("authenticated", OWNER, async () => {
+  const txWith = (col, id) => q(`insert into public.transactions(tx_date,type,account_id,category_id,amount,${col}) values ('2026-12-12','expense',$1,$2,100,$3)`, [A.acc, A.catE, id]);
+  await expectErr("X8 transactions.bill_id -> tagihan owner lain", "23503", () => txWith("bill_id", B.bill));
+  await expectErr("X9 transactions.debt_id -> utang owner lain", "23503", () => txWith("debt_id", B.debt));
+  await expectErr("X10 transactions.savings_goal_id -> tabungan owner lain", "23503", () => txWith("savings_goal_id", B.sav));
+  await txWith("bill_id", A.bill); await txWith("debt_id", A.debt); await txWith("savings_goal_id", A.sav);
+  ok("transactions -> bill/debt/savings milik sendiri diterima");
+  await expectErr("X1 habit_checkins.habit_id -> habit owner lain", "23503", () => q("insert into public.habit_checkins(habit_id,checkin_date) values ($1,'2026-12-01')", [B.habit]));
+  await q("insert into public.habit_checkins(habit_id,checkin_date) values ($1,'2026-12-01')", [A.habit]); ok("habit_checkins -> habit sendiri diterima");
+  await expectErr("X2 milestones.goal_id -> goal owner lain", "23503", () => q("insert into public.milestones(goal_id,title) values ($1,'x')", [B.goal]));
+  await expectErr("X3 goal_logs.goal_id -> goal owner lain", "23503", () => q("insert into public.goal_logs(goal_id,log_date,text) values ($1,'2026-12-01','x')", [B.goal]));
+  await q("insert into public.goal_logs(goal_id,log_date,text) values ($1,'2026-12-01','ok')", [A.goal]); ok("goal_logs -> goal sendiri diterima");
+  await expectErr("X4 goal_task_links.goal_id -> goal owner lain", "23503", () => q("insert into public.goal_task_links(goal_id,notion_page_id) values ($1,'cccccccccccccccccccccccccccccccc')", [B.goal]));
+  await expectErr("X4b goal_task_links goal+milestone owner lain", "23503", () => q("insert into public.goal_task_links(goal_id,milestone_id,notion_page_id) values ($1,$2,'dddddddddddddddddddddddddddddddd')", [B.goal, B.ms]));
+  await expectErr("goal_task_links goal sendiri + milestone owner lain", "23503", () => q("insert into public.goal_task_links(goal_id,milestone_id,notion_page_id) values ($1,$2,'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')", [A.goal, B.ms]));
+  await q("insert into public.goal_task_links(goal_id,milestone_id,notion_page_id) values ($1,$2,'ffffffffffffffffffffffffffffffff')", [A.goal, A.ms]); ok("goal_task_links sendiri diterima");
+  await expectErr("X5 goals.linked_account_id -> akun owner lain (insert)", "23503", () => q("insert into public.goals(name,method,linked_account_id) values ('x','milestone',$1)", [B.acc]));
+  await expectErr("X5b goals.linked_account_id -> akun owner lain (update)", "23503", () => q("update public.goals set linked_account_id=$1 where id=$2", [B.acc, A.goal]));
+  await q("update public.goals set linked_account_id=$1 where id=$2", [A.acc, A.goal]); ok("goals.linked_account_id -> akun sendiri diterima");
+  await expectErr("X6 savings_goals.account_id -> akun owner lain", "23503", () => q("insert into public.savings_goals(name,target_amount,account_id) values ('x',1,$1)", [B.acc]));
+  await q("insert into public.savings_goals(name,target_amount,account_id) values ('ok',1,$1)", [A.acc]); ok("savings_goals.account_id -> akun sendiri diterima");
+  await expectErr("X7 bills.category_id -> kategori owner lain (trigger bills_validate; FK komposit sebagai lapis kedua)", "23514", () => q("insert into public.bills(name,amount,due_date,frequency,category_id) values ('x',1,'2026-12-01','once',$1)", [B.catE]));
+  await expectErr("bills.category_id berjenis income ditolak", "23514", () => q("insert into public.bills(name,amount,due_date,frequency,category_id) values ('x',1,'2026-12-01','once',$1)", [A.catI]));
+  await expectErr("bills update ke kategori income ditolak", "23514", () => q("update public.bills set category_id=$1 where id=$2", [A.catI, A.bill]));
+  await q("insert into public.bills(name,amount,due_date,frequency,category_id) values ('ok',1,'2026-12-01','once',$1)", [A.catE]); ok("bills -> kategori expense sendiri diterima");
+});
+await as("authenticated", OTHER, async () => {
+  await expectErr("simetris: B menunjuk akun milik A", "23503", () => q("insert into public.savings_goals(name,target_amount,account_id) values ('x',1,$1)", [A.acc]));
+  await q("insert into public.savings_goals(name,target_amount,account_id) values ('B ok',1,$1)", [B.acc]); ok("B menunjuk akun B sendiri diterima");
+});
+{
+  // Lapis kedua: FK komposit menolak sendiri walau trigger bills_validate dimatikan (superuser, hanya di uji).
+  await db.exec("alter table public.bills disable trigger bills_validate_trg");
+  await expectErr("bills.category_id owner lain ditolak FK komposit (trigger dimatikan)", "23503",
+    () => db.query("insert into public.bills(owner_id,name,amount,due_date,frequency,category_id) values ($1,'x',1,'2026-12-01','once',$2)", [OWNER, B.catE]));
+  await db.exec("alter table public.bills enable trigger bills_validate_trg");
+}
+{
+  const cons = await q(`select conname, convalidated from pg_constraint where contype='f' and conname like '%\\_owner\\_fk'`);
+  eq("10 FK komposit terpasang", cons.length, 10);
+  eq("semua FK komposit tervalidasi pada data bersih", cons.filter((c) => !c.convalidated).length, 0);
+}
+
+console.log("== DB-001: migrasi 7 pada data lama yang melanggar (tidak menggagalkan, tidak mengubah data) ==");
+{
+  const old = new PGlite();
+  const pre = migrations.filter((f) => f < "20261212030000");
+  await old.exec(readFileSync(join(sdir, "tests/prelude_pglite.sql"), "utf8"));
+  for (const m of pre) await old.exec(readFileSync(join(sdir, "migrations", m), "utf8"));
+  await old.exec(`insert into auth.users(id,email) values ('${OWNER}','a@example.test'),('${OTHER}','b@example.test');
+    insert into public.habits(id,owner_id,name) values ('aaaaaaaa-0000-0000-0000-000000000001','${OTHER}','habit B');
+    insert into public.habit_checkins(owner_id,habit_id,checkin_date) values ('${OWNER}','aaaaaaaa-0000-0000-0000-000000000001','2026-01-01');
+    insert into public.habits(id,owner_id,name) values ('aaaaaaaa-0000-0000-0000-000000000002','${OWNER}','habit A');
+    insert into public.habit_checkins(owner_id,habit_id,checkin_date) values ('${OWNER}','aaaaaaaa-0000-0000-0000-000000000002','2026-01-01');`);
+  const snap = async () => (await old.query("select md5(string_agg(x::text, ',' order by x::text)) h from public.habit_checkins x")).rows[0].h;
+  const before = await snap();
+  const mig7 = readFileSync(join(sdir, "migrations/20261212030000_cross_owner_integrity.sql"), "utf8");
+  try { await old.exec(mig7); ok("migrasi 7 tidak gagal walau data lama melanggar"); } catch (e) { bad("migrasi 7 pada data lama", e.message); }
+  eq("data lama tidak diubah/dihapus", await snap(), before);
+  const nv = (await old.query("select conname from pg_constraint where contype='f' and not convalidated order by 1")).rows.map((r) => r.conname);
+  eq("hanya constraint yang dilanggar tetap NOT VALID", nv, ["habit_checkins_habit_owner_fk"]);
+  try { await old.exec(`insert into public.habit_checkins(owner_id,habit_id,checkin_date) values ('${OWNER}','aaaaaaaa-0000-0000-0000-000000000001','2026-02-01')`); bad("tulis baru melanggar ditolak walau NOT VALID", "tidak error"); }
+  catch (e) { eq("tulis baru yang melanggar tetap ditolak walau NOT VALID", e.code, "23503"); }
+  await old.exec("delete from public.habit_checkins where habit_id='aaaaaaaa-0000-0000-0000-000000000001'");
+  await old.exec(mig7);
+  eq("setelah data diperbaiki, jalankan ulang -> tervalidasi", (await old.query("select count(*)::int n from pg_constraint where contype='f' and not convalidated and connamespace='public'::regnamespace")).rows[0].n, 0);
+  await old.close();
+}
+
+console.log("== DB-003: kedalaman & jenis kategori ==");
+await as("authenticated", OWNER, async () => {
+  const P = own(await q("insert into public.categories(name,kind) values ('H induk','expense') returning id"));
+  const C = own(await q("insert into public.categories(name,kind,parent_id) values ('H anak','expense',$1) returning id", [P]));
+  const Q = own(await q("insert into public.categories(name,kind) values ('H akar lain','expense') returning id"));
+  await expectErr("F3 induk yang punya anak tak boleh dijadikan subkategori (3 tingkat)", "23514", () => q("update public.categories set parent_id=$1 where id=$2", [Q, P]));
+  await expectErr("F4 ubah jenis induk saat anak berjenis lain ditolak", "23514", () => q("update public.categories set kind='income' where id=$1", [P]));
+  await q("update public.categories set parent_id=$1 where id=$2", [Q, C]); ok("memindahkan anak ke induk lain (satu tingkat, sejenis) diterima");
+  await q("update public.categories set kind='income' where id=$1", [P]); ok("ubah jenis induk tanpa anak diterima");
+  await expectErr("subkategori dari subkategori ditolak (insert)", "23514", () => q("insert into public.categories(name,kind,parent_id) values ('H cucu','expense',$1)", [C]));
+});
+
+console.log("== DB-004: transaksi ke akun/kategori terarsip ==");
+await as("authenticated", OWNER, async () => {
+  const T = own(await q("insert into public.transactions(tx_date,type,account_id,category_id,amount) values ('2026-12-12','expense',$1,$2,100) returning id", [A.acc, A.catE]));
+  const arc = own(await q("insert into public.accounts(name,type,archived_at) values ('A akun arsip','bank',now()) returning id"));
+  await expectErr("F5 update transaksi ke akun terarsip ditolak", "23514", () => q("update public.transactions set account_id=$1 where id=$2", [arc, T]));
+  await q("update public.transactions set account_id=$1 where id=$2", [A.acc2, T]); ok("update transaksi ke akun aktif diterima");
+  const cArc = own(await q("insert into public.categories(name,kind,archived_at) values ('A kat arsip','expense',now()) returning id"));
+  await expectErr("insert transaksi dengan kategori terarsip ditolak", "23514", () => q("insert into public.transactions(tx_date,type,account_id,category_id,amount) values ('2026-12-12','expense',$1,$2,1)", [A.acc, cArc]));
+  await expectErr("update transaksi ke kategori terarsip ditolak", "23514", () => q("update public.transactions set category_id=$1 where id=$2", [cArc, T]));
+  // transaksi lama di akun yang kemudian diarsipkan tetap bisa diarsipkan/diedit catatannya
+  await q("update public.accounts set archived_at=now() where id=$1", [A.acc2]);
+  await q("update public.transactions set note='tetap bisa diedit' where id=$1", [T]); ok("transaksi lama di akun terarsip tetap bisa diedit (kolom lain)");
+  await q("update public.transactions set archived_at=now() where id=$1", [T]); ok("transaksi lama di akun terarsip tetap bisa diarsipkan");
+});
+
+console.log("== transfer: atomik, duplikat, replay setelah arsip (DB-005) ==");
+await as("authenticated", OWNER, async () => {
+  const op = "44444444-4444-4444-4444-444444444444";
+  await expectErr("transfer ke akun tak ada -> error", "*", () => q("select public.record_transfer($1,$2,gen_random_uuid(),100,'2026-12-12')", [op, A.acc]));
+  eq("transfer gagal tidak meninggalkan baris separuh (atomik)", (await q("select count(*)::int n from public.transactions where transfer_group_id=$1", [op]))[0].n, 0);
+  await expectErr("transfer ke akun owner lain ditolak (tidak ada baris)", "23503", () => q("select public.record_transfer($1,$2,$3,100,'2026-12-12')", [op, A.acc, B.acc]));
+  eq("... dan tidak ada baris tertinggal", (await q("select count(*)::int n from public.transactions where transfer_group_id=$1", [op]))[0].n, 0);
+});
+await as("authenticated", OWNER, async () => {
+  const C2 = own(await q("insert into public.accounts(name,type) values ('A akun transfer','bank') returning id"));
+  const op = "55555555-5555-5555-5555-555555555555";
+  await q("select public.record_transfer($1,$2,$3,700,'2026-12-12','x')", [op, A.acc, C2]);
+  await q("select public.record_transfer($1,$2,$3,700,'2026-12-12','x')", [op, A.acc, C2]);
+  eq("duplikat transfer (kunci sama) -> tetap 2 baris", (await q("select count(*)::int n from public.transactions where transfer_group_id=$1", [op]))[0].n, 2);
+  await q("select public.archive_transfer($1)", [op]);
+  await expectErr("DB-005 F6 replay record_transfer setelah diarsipkan -> error 55000", "55000", () => q("select public.record_transfer($1,$2,$3,700,'2026-12-12','x')", [op, A.acc, C2]));
+  eq("... tidak membuat transfer aktif baru", (await q("select count(*)::int n from public.transactions where transfer_group_id=$1 and archived_at is null", [op]))[0].n, 0);
+  await expectErr("F7 archive_transfer kedua kali -> P0002", "P0002", () => q("select public.archive_transfer($1)", [op]));
+  await q("select public.record_transfer(gen_random_uuid(),$1,$2,700,'2026-12-12','x')", [A.acc, C2]); ok("transfer baru dengan kunci baru tetap diterima");
+  // pasangan langsung via INSERT (mem-bypass RPC) harus tetap utuh saat commit
+  const grp = "66666666-6666-6666-6666-666666666666";
+  const tryPair = async (sql) => { let code = null; try { await db.exec(`begin; ${sql}; commit;`); } catch (e) { code = e.code; } await db.exec("rollback").catch(() => {}); return code; };
+  eq("satu sisi transfer saja ditolak saat commit", await tryPair(`insert into public.transactions(tx_date,type,account_id,amount,transfer_group_id,transfer_direction) values ('2026-12-12','transfer','${A.acc}',5,'${grp}','out')`), "23514");
+  eq("dua sisi dengan nominal berbeda ditolak", await tryPair(`insert into public.transactions(tx_date,type,account_id,amount,transfer_group_id,transfer_direction) values ('2026-12-12','transfer','${A.acc}',5,'${grp}','out'),('2026-12-12','transfer','${C2}',6,'${grp}','in')`), "23514");
+  eq("dua sisi pada akun yang sama ditolak", await tryPair(`insert into public.transactions(tx_date,type,account_id,amount,transfer_group_id,transfer_direction) values ('2026-12-12','transfer','${A.acc}',5,'${grp}','out'),('2026-12-12','transfer','${A.acc}',5,'${grp}','in')`), "23514");
+  eq("dua sisi 'out' pada grup sama ditolak (unique)", await tryPair(`insert into public.transactions(tx_date,type,account_id,amount,transfer_group_id,transfer_direction) values ('2026-12-12','transfer','${A.acc}',5,'${grp}','out'),('2026-12-12','transfer','${C2}',5,'${grp}','out')`), "23505");
+});
+
+console.log("== DB-002: DITUNDA (menunggu keputusan pemilik K2) - hanya mencatat perilaku saat ini ==");
+await as("authenticated", OWNER, async () => {
+  const G = "77777777-7777-7777-7777-777777777777";
+  await db.exec(`begin; insert into public.transactions(tx_date,type,account_id,amount,transfer_group_id,transfer_direction,savings_goal_id) values
+    ('2026-12-12','transfer','${A.acc}',100,'${G}','out','${A.sav}'),('2026-12-12','transfer','${(await q("select id from public.accounts where name='A akun transfer'"))[0].id}',100,'${G}','in','${A.sav}'); commit;`);
+  const sv = (await q("select saved::text s from public.v_savings_progress where savings_goal_id=$1", [A.sav]))[0].s;
+  // A.sav sudah punya 100 dari uji DB-001 (expense ber-savings_goal_id) -> +200 dari dua sisi transfer = 300.
+  console.log(`  DITUNDA DB-002: v_savings_progress.saved=${sv} (transfer 100 dihitung dua kali; model benar menunggu K2). Tidak dihitung lulus/gagal.`);
+  deferred++;
+});
+
+console.log("== RLS: isolasi baca/tulis di SEMUA tabel + owner_id tak bisa diubah ==");
+const ALL = ["accounts","categories","bills","debts","savings_goals","transactions","budgets","habits","habit_checkins","goals","milestones","goal_logs","goal_task_links","journal_entries","assets","health_logs","agenda_items","app_settings","backup_runs"];
+await db.exec(`insert into public.backup_runs(owner_id,kind,status) values ('${OWNER}','manual','ok')`);   // sebagai superuser (meniru job backup)
+await as("authenticated", OWNER, async () => {
+  for (const t of ALL) {
+    const n = (await q(`select count(*)::int n from public.${t}`))[0].n;
+    if (n === 0) { bad(`owner punya data di ${t} (untuk uji owner_id)`, "tabel kosong"); continue; }
+    await expectErr(`ubah owner_id di ${t} ditolak`, "*", () => q(`update public.${t} set owner_id = $1`, [OTHER]));
+  }
+});
+await as("authenticated", OTHER, async () => {
+  for (const t of ALL) {
+    eq(`B tak melihat baris milik A di ${t}`, (await q(`select count(*)::int n from public.${t} where owner_id = $1`, [OWNER]))[0].n, 0);
+    if (t === "backup_runs") continue;
+    eq(`B tak bisa mengubah baris A di ${t}`, (await q(`update public.${t} set owner_id = owner_id where owner_id = $1 returning 1 x`, [OWNER])).length, 0);
+  }
+});
+await as("anon", null, async () => {
+  for (const t of ALL) await expectErr(`anon tak bisa SELECT ${t}`, "42501", () => q(`select 1 from public.${t} limit 1`));
+  for (const v of ["v_account_balances","v_monthly_cashflow","v_budget_realization","v_debt_progress","v_savings_progress"])
+    await expectErr(`anon tak bisa SELECT ${v}`, "42501", () => q(`select 1 from public.${v} limit 1`));
+  await expectErr("anon tak bisa INSERT accounts", "42501", () => q("insert into public.accounts(owner_id,name,type) values ($1,'x','bank')", [OWNER]));
+  await expectErr("anon tak bisa archive_transfer", "42501", () => q("select public.archive_transfer(gen_random_uuid())"));
+  await expectErr("anon tak bisa jakarta_today (DB-009)", "42501", () => q("select public.jakarta_today()"));
+  await expectErr("anon tak bisa memanggil fungsi trigger langsung", "42501", () => q("select public.tx_validate()"));
+});
+
+console.log("== DB-006: backup_runs tidak bisa ditulis klien ==");
+await as("authenticated", OWNER, async () => {
+  await expectErr("authenticated INSERT backup_runs ditolak", "42501", () => q("insert into public.backup_runs(owner_id,kind,status) values ($1,'manual','ok')", [OWNER]));
+  await expectErr("authenticated UPDATE backup_runs ditolak", "42501", () => q("update public.backup_runs set status='ok'"));
+  await expectErr("authenticated DELETE backup_runs ditolak", "42501", () => q("delete from public.backup_runs"));
+  eq("authenticated tetap bisa MEMBACA backup_runs miliknya", (await q("select count(*)::int n from public.backup_runs"))[0].n, 1);
+});
+await as("service_role", null, async () => {
+  await q("insert into public.backup_runs(owner_id,kind,status) values ($1,'weekly','ok')", [OWNER]);
+  ok("service_role (job backup) tetap bisa menulis backup_runs");
+});
+
+console.log("== izin EXECUTE fungsi/RPC (DB-009) ==");
+{
+  const fns = await q(`select p.oid, p.proname n, p.prosecdef def, p.proconfig cfg,
+      has_function_privilege('anon', p.oid, 'execute') anon, has_function_privilege('authenticated', p.oid, 'execute') auth,
+      has_function_privilege('supabase_auth_admin', p.oid, 'execute') authadm,
+      exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0 and a.privilege_type = 'EXECUTE') pub
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'`);
+  const byName = Object.fromEntries(fns.map((f) => [f.n, f]));
+  eq("tidak ada fungsi public yang dapat di-EXECUTE oleh PUBLIC", fns.filter((f) => f.pub).map((f) => f.n), []);
+  eq("satu-satunya fungsi yang boleh anon = keepalive", fns.filter((f) => f.anon).map((f) => f.n), ["keepalive"]);
+  eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","jakarta_today","keepalive","record_transfer"]);
+  eq("hook hanya untuk supabase_auth_admin", [byName.hook_before_user_created.anon, byName.hook_before_user_created.auth, byName.hook_before_user_created.authadm], [false, false, true]);
+  eq("satu-satunya SECURITY DEFINER = keepalive", fns.filter((f) => f.def).map((f) => f.n), ["keepalive"]);
+  eq("semua fungsi memakai search_path kosong", fns.filter((f) => !(f.cfg ?? []).some((c) => c.startsWith("search_path="))).map((f) => f.n), []);
+}
+await as("authenticated", OWNER, async () => {
+  await expectErr("authenticated tak bisa memanggil fungsi trigger sebagai RPC", "42501", () => q("select public.forbid_owner_change()"));
+  await q("insert into public.accounts(name,type) values ('A tes default jakarta_today','cash')"); ok("insert accounts (default jakarta_today + trigger) tetap jalan untuk authenticated");
+});
+
+console.log("== idempotensi migrasi 7-9: data & pilihan pemilik tidak berubah ==");
+{
+  const snapAll = async () => {
+    const out = {};
+    for (const t of [...ALL, "owner_allowlist"]) out[t] = (await q(`select md5(coalesce(string_agg(x::text, ',' order by x::text), '')) h from public.${t} x`))[0].h;
+    return out;
+  };
+  const shape = async () => ({
+    constraints: (await q("select count(*)::int n from pg_constraint where connamespace='public'::regnamespace"))[0].n,
+    policies: (await q("select count(*)::int n from pg_policies where schemaname='public'"))[0].n,
+    triggers: (await q("select count(*)::int n from pg_trigger t join pg_class c on c.oid=t.tgrelid where c.relnamespace='public'::regnamespace and not t.tgisinternal"))[0].n,
+    backupPol: (await q("select string_agg(policyname||':'||cmd, ',' order by policyname) s from pg_policies where tablename='backup_runs'"))[0].s,
+  });
+  const beforeData = await snapAll(), beforeShape = await shape();
+  for (const m of migrations) await db.exec(readFileSync(join(sdir, "migrations", m), "utf8"));
+  eq("seluruh migrasi dijalankan lagi: data tidak berubah", await snapAll(), beforeData);
+  eq("... jumlah constraint/policy/trigger tidak bertambah", await shape(), beforeShape);
+  await as("authenticated", OWNER, async () => {
+    await expectErr("... backup_runs tetap tidak bisa ditulis klien setelah re-run", "42501", () => q("insert into public.backup_runs(owner_id,kind,status) values ($1,'manual','ok')", [OWNER]));
+  });
+}
+
+console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat supabase/README.md 'Staging test checklist') ==");
+console.log("  - klaim JWT nyata (request.jwt.claims JSON), peran supabase_admin/authenticator, PostgREST, default ACL Supabase");
+console.log("  - hook Before User Created terpasang di Auth, alur OAuth Google; concurrency dua koneksi pada advisory lock record_transfer");
+
+console.log(`\nHASIL: ${pass} lulus, ${fail} gagal, ${deferred} ditunda (DB-002, menunggu K2)`);
 process.exit(fail ? 1 : 0);
