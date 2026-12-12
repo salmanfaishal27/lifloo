@@ -100,6 +100,11 @@ Catatan teknis: `DATA_MODE` dibaca **saat runtime** (`process.env`), jadi tidak 
 - **Rollback**: dashboard → Worker → *Deployments* → pilih versi sebelumnya → *Rollback*; atau `npx wrangler rollback` (tambah `--env staging`). Rollback kode saja; data Supabase tidak ikut kembali. Perbaikan permanen: revert commit di `main` (lewat PR, digabung pemilik); deploy otomatis ikut jalan setelah cek lulus. Rollback lewat dashboard bersifat sementara: push berikutnya ke `main` menimpanya lagi.
 - Tes DB lokal: `npm run test:db` (PGlite, tanpa akun cloud).
 
+## 5.1 Staging opsional, backup, dan keep-alive
+
+- **Staging tidak ada** (belum ada proyek/worker staging). Job `deploy-staging` hanya jalan bila variabel **repo** `STAGING_ENABLED` = `true`; jika tidak, job `Staging dilewati (tidak dikonfigurasi)` menulis notice + ringkasan dan `deploy-staging` berstatus *skipped* (abu-abu), sehingga run `develop` tidak lagi merah. Jalur produksi (`main`) tidak berubah. Variabel di tingkat Environment tidak terbaca oleh syarat `if` job, jadi isi di tingkat repo.
+- **Backup mingguan + keep-alive harian**: `.github/workflows/backup.yml` dan `keepalive.yml` (berjalan dari `main`). Langkah satu kali, nama secret/variabel, restore dan uji pemulihan: **`docs/BACKUP-RESTORE.md`**. Peringatan: job backup memakai Environment `production` (atau `BACKUP_ENVIRONMENT`); bila `production` memakai *Required reviewers*, run terjadwal menunggu persetujuan — gunakan Environment `backup` terpisah.
+
 ## 6. Batas paket Free dan hasil ukur
 
 Batas (halaman resmi limits, 2026-11-25, lihat DATA-ARCHITECTURE §5.1): **CPU 10 ms/request**, 100.000 request/hari, 128 MB memori, startup 1 detik, ukuran Worker 64 MiB tidak terkompresi (dokumen OpenNext menyebut 3 MiB terkompresi untuk Free — bertentangan; yang berlaku ditentukan wrangler saat deploy sungguhan).
