@@ -146,8 +146,8 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
         </button>
         <div className="stats sec">
           <Stat label="Total balance" value={rp(total)} />
-          <Stat label="Income {monthLabel(MONTH)}" value={rp(inc)} />
-          <Stat label="Expenses {monthLabel(MONTH)}" value={rp(ex)} />
+          <Stat label={`Income ${monthLabel(MONTH)}`} value={rp(inc)} />
+          <Stat label={`Expenses ${monthLabel(MONTH)}`} value={rp(ex)} />
           <Stat label="Net cash flow" value={`${inc - ex >= 0 ? "+ " : ""}${rp(inc - ex)}`} />
         </div>
         <div className="cols">
