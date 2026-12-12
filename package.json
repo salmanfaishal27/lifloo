@@ -13,6 +13,9 @@
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "build:cf": "opennextjs-cloudflare build",
     "check:bundle": "node scripts/check-client-bundle.mjs",
+    "backup": "tsx lib/jobs/backup/cli.ts",
+    "restore": "tsx scripts/restore/cli.ts",
+    "backup:demo": "tsx scripts/backup-demo.ts",
     "deploy": "node scripts/check-build-env.mjs production && opennextjs-cloudflare build && node scripts/check-client-bundle.mjs && opennextjs-cloudflare deploy",
     "deploy:staging": "node scripts/check-build-env.mjs staging && opennextjs-cloudflare build && node scripts/check-client-bundle.mjs && opennextjs-cloudflare deploy --env staging",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts --include-runtime false"
@@ -36,6 +39,7 @@
     "eslint": "^9.0.0",
     "eslint-config-next": "^15.1.0",
     "tailwindcss": "^4.0.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.0",
     "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
