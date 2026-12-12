@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { PageHead, Widget } from "@/components/ui/blocks";
+import { Empty, PageHead, Widget } from "@/components/ui/blocks";
 import { Icon } from "@/components/ui/icon";
 import { Metric } from "@/components/ui/metric";
 import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { SelectField, TextAreaField, TextField, useForm, FormError, type Errors } from "@/components/modal/form";
-import { addDays, adherence, dayOfWeek, DAY_SHORT, hasCheckin, isScheduled, streak, type Habit } from "@/lib/domain";
+import { addDays, adherence, dayOfWeek, DAY_SHORT, hasCheckin, isScheduled, streak, timeInJakarta, type Habit } from "@/lib/domain";
 
 function DayPicker() {
   const f = useForm();
@@ -82,9 +82,10 @@ export function HabitsView() {
         </>
       ),
       onSubmit: async (d) => {
-        await repos.checkins.add({ habitId: h.id, date, note: String(d.note).trim(), time: "09:41" });
+        const time = timeInJakarta();
+        await repos.checkins.add({ habitId: h.id, date, note: String(d.note).trim(), time });
         await refresh();
-        toast(`Check-in saved at 09:41. ${h.name} streak: ${streak(h, new Set([...checkinSet, `${h.id}|${date}`]), today)} days.`, "flame");
+        toast(`Check-in saved at ${time}. ${h.name} streak: ${streak(h, new Set([...checkinSet, `${h.id}|${date}`]), today)} days.`, "flame");
       },
     });
   }
@@ -114,7 +115,7 @@ export function HabitsView() {
           <button type="button" className="ibtn" onClick={() => habitDialog(h.id)} aria-label={`Edit habit ${h.name}`}><Icon name="edit" size={16} /></button>
           <button type="button" className="ibtn" onClick={async () => { await repos.habits.update(h.id, { archived: true }); await refresh(); toast("Habit archived", "arch"); }} aria-label={`Archive habit ${h.name}`}><Icon name="arch" size={16} /></button>
           <button type="button" className="ibtn" aria-label={`Delete habit ${h.name}`}
-            onClick={() => dlg.confirm("Delete habit?", <><b>{h.name}</b> and all of its check-in history will be deleted. Consider archiving to keep the history.</>, "Delete", async () => {
+            onClick={() => dlg.confirm("Delete habit?", <><b>{h.name}</b> and all of its check-in history will be deleted. Consider archiving to keep the history. (With saved data, deleting archives the habit and keeps its check-in history.)</>, "Delete", async () => {
               await repos.habits.remove(h.id); await repos.checkins.removeAllForHabit(h.id); await refresh(); toast("Habit deleted", "trash");
             })}><Icon name="trash" size={16} /></button>
         </div>
@@ -136,6 +137,12 @@ export function HabitsView() {
           </button>
         ))}
       </div>
+      {!hs.length && !arch.length && (
+        <Empty>
+          <p style={{ marginBottom: 10 }}>No habits yet. Start with one small daily habit; streaks and adherence are calculated from your check-ins.</p>
+          <button type="button" className="btn pri" onClick={() => habitDialog()}><Icon name="plus" size={15} /> Create your first habit</button>
+        </Empty>
+      )}
       <div className="g">{hs.map(card)}</div>
       {arch.length > 0 && (
         <div className="sec" style={{ marginTop: 20 }}>

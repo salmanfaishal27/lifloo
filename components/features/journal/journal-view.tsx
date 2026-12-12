@@ -6,7 +6,7 @@ import { Icon } from "@/components/ui/icon";
 import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
-import { DAY_NAMES, dayOfWeek } from "@/lib/domain";
+import { DAY_NAMES, dayOfWeek, searchEntries } from "@/lib/domain";
 import { useJournalDialogs } from "./dialogs";
 
 export function JournalView() {
@@ -18,9 +18,7 @@ export function JournalView() {
   const [tag, setTag] = useState("");
   const [mood, setMood] = useState("");
   const tags = [...new Set(data.journal.flatMap((j) => j.tags))].sort();
-  const l = data.journal
-    .filter((j) => (!q || (j.title + j.text).toLowerCase().includes(q.toLowerCase())) && (!tag || j.tags.includes(tag)) && (!mood || String(j.mood) === mood))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const l = searchEntries(data.journal, { q, tag, mood });
 
   return (
     <>
@@ -54,7 +52,13 @@ export function JournalView() {
           </section>
         ))}
       </div>
-      {!l.length && <Empty>No entries match. <button type="button" className="btn sm" onClick={() => { setQ(""); setTag(""); setMood(""); }}>Reset search</button></Empty>}
+      {!data.journal.length && (
+        <Empty>
+          <p style={{ marginBottom: 10 }}>Your journal is empty. Write the first entry; mood and tags are optional.</p>
+          <button type="button" className="btn pri" onClick={() => journalDialog()}><Icon name="plus" size={15} /> Write your first entry</button>
+        </Empty>
+      )}
+      {!!data.journal.length && !l.length && <Empty>No entries match. <button type="button" className="btn sm" onClick={() => { setQ(""); setTag(""); setMood(""); }}>Reset search</button></Empty>}
     </>
   );
 }

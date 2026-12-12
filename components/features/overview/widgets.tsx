@@ -11,7 +11,7 @@ import { useToast } from "@/components/providers/toast";
 import { useTaskActions } from "@/components/features/activities/use-task-actions";
 import {
   addDays, budgetPercent, budgetStatus, dayOfWeek, DAY_NAMES, dueLabel, goalProgress, hasCheckin, isOverdue, isScheduled,
-  accountBalance, activeAccounts, MONTHS_LONG, monthRange, rp, spentInCategory, streak, sumByKind, totalBalance,
+  accountBalance, activeAccounts, MONTHS_LONG, monthRange, rp, spentInCategory, streak, sumByKind, timeInJakarta, totalBalance,
   type Snapshot,
 } from "@/lib/domain";
 
@@ -185,7 +185,7 @@ export function HabitsWidget() {
       await refresh();
       toast(`Check-in undone: ${h.name}`, "info");
     } else {
-      await repos.checkins.add({ habitId: id, date: today, note: "", time: "09:41" });
+      await repos.checkins.add({ habitId: id, date: today, note: "", time: timeInJakarta() });
       await refresh();
       // streak setelah check-in: hitung dengan himpunan yang sudah ditambah
       const s = streak(h, new Set([...checkinSet, `${id}|${today}`]), today);
@@ -194,6 +194,7 @@ export function HabitsWidget() {
   }
   return (
     <>
+      {!hs.length && <Empty>No habits yet. <Link href="/habits" className="btn sm">Create your first habit</Link></Empty>}
       <div className="hg">
         {hs.map((h) => {
           const sc = isScheduled(h, today), c = hasCheckin(h, today, checkinSet), st = streak(h, checkinSet, today);
@@ -231,7 +232,7 @@ export function GoalsWidget() {
             </div>
           );
         })}
-        {!gs.length && <Empty>No active goals yet.</Empty>}
+        {!gs.length && <Empty>No active goals yet. <Link href="/goals" className="btn sm">Create a goal</Link></Empty>}
       </div>
       <Link href="/goals" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>Open Goals <Icon name="chr" size={14} /></Link>
     </>

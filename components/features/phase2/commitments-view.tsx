@@ -1,7 +1,7 @@
 "use client";
 
 import { BillStatusBadge, Badge } from "@/components/ui/badge";
-import { PageHead, Phase2Note, Stat } from "@/components/ui/blocks";
+import { Empty, PageHead, Phase2Note, Stat } from "@/components/ui/blocks";
 import { Icon } from "@/components/ui/icon";
 import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
@@ -61,6 +61,12 @@ export function CommitmentsView() {
         <Stat label="Overdue" value={`${data.bills.filter((b) => billStatus(b, today) === "Overdue").length} ${data.bills.filter((b) => billStatus(b, today) === "Overdue").length === 1 ? "bill" : "bills"}`} />
         <Stat label="Monthly subscriptions" value={rp(sub)} />
       </div>
+      {!bs.length && (
+        <Empty>
+          <p style={{ marginBottom: 10 }}>No bills or subscriptions yet. Add the ones that recur so due dates are never missed.</p>
+          <button type="button" className="btn pri" onClick={newBill}><Icon name="plus" size={15} /> Add your first bill</button>
+        </Empty>
+      )}
       <section className="w" aria-label="Bill list">
         <div className="list">
           {bs.map((b) => (
