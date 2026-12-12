@@ -9,7 +9,7 @@ import { useFinanceDialogs } from "@/components/features/finance/dialogs";
 import { useTaskDialogs } from "@/components/features/activities/dialogs";
 import { useJournalDialogs } from "@/components/features/journal/dialogs";
 import { billStatus, DAY_NAMES, dayOfWeek, diffDays, dueLabel, isOverdue, rp } from "@/lib/domain";
-import { endDemoSession } from "@/lib/auth/demo-session";
+import { signOutAndRedirect } from "@/lib/auth/client";
 import { NAV } from "./nav";
 
 type Pop = null | "qc" | "bell" | "user";
@@ -89,8 +89,7 @@ export function Header() {
   }
 
   function logout() {
-    endDemoSession();
-    window.location.assign("/login?loggedout=1");
+    void signOutAndRedirect();
   }
 
   const quick = (fn: () => void) => () => { setPop(null); fn(); };
