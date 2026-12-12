@@ -13,7 +13,7 @@ import { createSeed } from "./seed";
 
 export class NotFoundError extends Error {
   constructor(what: string) {
-    super(`${what} tidak ditemukan`);
+    super(`${what} not found`);
     this.name = "NotFoundError";
   }
 }

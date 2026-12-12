@@ -19,7 +19,7 @@ export function goalProgress(g: Goal, linkedBalance?: number): GoalProgress {
     const done = g.milestones.filter((m) => m.done).length;
     return {
       pct: total ? Math.round((done / total) * 100) : 0,
-      label: total ? `${done} dari ${total} milestone selesai` : "Belum ada milestone",
+      label: total ? `${done} of ${total} milestones done` : "No milestones yet",
     };
   }
   const target = g.target ?? 0;
@@ -28,6 +28,6 @@ export function goalProgress(g: Goal, linkedBalance?: number): GoalProgress {
   return {
     pct,
     current,
-    label: g.unit === "Rp" ? `${rp(current)} dari ${rp(target)}` : `${current} dari ${target} ${g.unit ?? ""}`.trim(),
+    label: g.unit === "Rp" ? `${rp(current)} of ${rp(target)}` : `${current} of ${target} ${g.unit ?? ""}`.trim(),
   };
 }

@@ -4,7 +4,7 @@
  */
 
 /* ---------- Keuangan (Google Sheets) ---------- */
-export type AccountType = "Bank" | "Tunai" | "E-wallet" | "Tabungan" | "Investasi";
+export type AccountType = "Bank" | "Cash" | "E-wallet" | "Savings" | "Investment";
 export interface Account {
   id: string;
   name: string;
@@ -46,15 +46,15 @@ export interface Bill {
   name: string;
   amount: number;
   dueDate: string;
-  frequency: "Sekali" | "Bulanan" | "3 bulanan" | "Tahunan";
+  frequency: "One-time" | "Monthly" | "Quarterly" | "Yearly";
   paid: boolean;
   paidOn?: string;
   subscription?: boolean;
 }
 
 /* ---------- Pekerjaan (Notion) ---------- */
-export type TaskStatus = "Belum mulai" | "Berjalan" | "Selesai";
-export type Priority = "Tinggi" | "Sedang" | "Rendah";
+export type TaskStatus = "Not started" | "In progress" | "Done";
+export type Priority = "High" | "Medium" | "Low";
 export interface Task {
   id: string;
   title: string;
@@ -101,7 +101,7 @@ export interface HabitCheckin {
 }
 
 /* ---------- Goals ---------- */
-export type GoalStatus = "Direncanakan" | "Aktif" | "Dijeda" | "Selesai" | "Dibatalkan";
+export type GoalStatus = "Planned" | "Active" | "Paused" | "Done" | "Cancelled";
 export interface Milestone {
   id: string;
   title: string;

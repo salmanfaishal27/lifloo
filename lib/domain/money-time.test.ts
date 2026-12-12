@@ -5,14 +5,14 @@ import { dueLabel, isOverdue } from "./tasks";
 
 describe("rupiah", () => {
   it("format", () => {
-    expect(rp(1250000)).toBe("Rp 1.250.000");
+    expect(rp(1250000)).toBe("Rp 1,250,000");
     expect(rp(0)).toBe("Rp 0");
-    expect(rp(-85000)).toBe("−Rp 85.000");
+    expect(rp(-85000)).toBe("−Rp 85,000");
   });
   it("parse", () => {
     expect(parseAmount("150000")).toBe(150000);
-    expect(parseAmount("150.000")).toBe(150000);
-    expect(parseAmount("Rp 1.250.000")).toBe(1250000);
+    expect(parseAmount("150,000")).toBe(150000);
+    expect(parseAmount("Rp 1,250,000")).toBe(1250000);
     expect(parseAmount("")).toBeNaN();
     expect(parseAmount("abc")).toBeNaN();
   });
@@ -30,7 +30,7 @@ describe("tanggal", () => {
     expect(isValidDate("12/12/2026")).toBe(false);
   });
   it("format", () => {
-    expect(formatDate("2026-12-12")).toBe("12 Des 2026");
+    expect(formatDate("2026-12-12")).toBe("12 Dec 2026");
     expect(formatDate("2026-12-12", "dmy")).toBe("12/12/2026");
     expect(formatDate("")).toBe("–");
   });
@@ -40,14 +40,14 @@ describe("tanggal", () => {
 });
 
 describe("tugas", () => {
-  const t = { id: "k", title: "t", description: "", status: "Berjalan" as const, priority: "Tinggi" as const, area: "x", startDate: "", dueDate: "2026-12-10" };
+  const t = { id: "k", title: "t", description: "", status: "In progress" as const, priority: "High" as const, area: "x", startDate: "", dueDate: "2026-12-10" };
   it("terlambat", () => {
     expect(isOverdue(t, "2026-12-12")).toBe(true);
-    expect(dueLabel(t.dueDate, false, "2026-12-12")).toBe("Terlambat 2 hari");
+    expect(dueLabel(t.dueDate, false, "2026-12-12")).toBe("2 days overdue");
   });
-  it("selesai tidak terlambat", () => expect(isOverdue({ ...t, status: "Selesai" }, "2026-12-12")).toBe(false));
+  it("selesai tidak terlambat", () => expect(isOverdue({ ...t, status: "Done" }, "2026-12-12")).toBe(false));
   it("label hari ini/besok", () => {
-    expect(dueLabel("2026-12-12", false, "2026-12-12")).toBe("Hari ini");
-    expect(dueLabel("2026-12-13", false, "2026-12-12")).toBe("Besok");
+    expect(dueLabel("2026-12-12", false, "2026-12-12")).toBe("Today");
+    expect(dueLabel("2026-12-13", false, "2026-12-12")).toBe("Tomorrow");
   });
 });

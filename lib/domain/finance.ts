@@ -48,7 +48,7 @@ export type BudgetLevel = "aman" | "hampir" | "melebihi";
 export interface BudgetStatus {
   level: BudgetLevel;
   /** Teks status (tidak hanya warna). */
-  label: "Aman" | "Hampir habis" | "Melebihi anggaran";
+  label: "On track" | "Near limit" | "Over budget";
 }
 
 /** Persentase realisasi terhadap anggaran. Anggaran 0 → 0%. */
@@ -56,15 +56,15 @@ export function budgetPercent(spent: number, budget: number): number {
   return budget > 0 ? (spent / budget) * 100 : 0;
 }
 
-/** Aman < 80%, Hampir habis 80–100%, Melebihi > 100%. */
+/** On track < 80%, Near limit 80–100%, Over budget > 100%. */
 export function budgetStatus(percent: number): BudgetStatus {
-  if (percent > 100) return { level: "melebihi", label: "Melebihi anggaran" };
-  if (percent >= 80) return { level: "hampir", label: "Hampir habis" };
-  return { level: "aman", label: "Aman" };
+  if (percent > 100) return { level: "melebihi", label: "Over budget" };
+  if (percent >= 80) return { level: "hampir", label: "Near limit" };
+  return { level: "aman", label: "On track" };
 }
 
-export type BillStatus = "Dibayar" | "Terlambat" | "Belum dibayar";
+export type BillStatus = "Paid" | "Overdue" | "Unpaid";
 export function billStatus(b: Bill, today: string): BillStatus {
-  if (b.paid) return "Dibayar";
-  return b.dueDate < today ? "Terlambat" : "Belum dibayar";
+  if (b.paid) return "Paid";
+  return b.dueDate < today ? "Overdue" : "Unpaid";
 }

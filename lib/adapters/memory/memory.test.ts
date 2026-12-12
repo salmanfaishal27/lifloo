@@ -27,9 +27,9 @@ describe("adapter memory + data contoh", () => {
   it("create/update/remove tidak memutasi seed asli", async () => {
     const seed = createSeed();
     const repo = createMemoryRepositories(seed);
-    const t = await repo.tasks.create({ title: "x", description: "", status: "Belum mulai", priority: "Rendah", area: "Rumah", startDate: "", dueDate: "" });
-    await repo.tasks.update(t.id, { status: "Selesai" });
-    expect((await repo.tasks.list()).find((x) => x.id === t.id)?.status).toBe("Selesai");
+    const t = await repo.tasks.create({ title: "x", description: "", status: "Not started", priority: "Low", area: "Home", startDate: "", dueDate: "" });
+    await repo.tasks.update(t.id, { status: "Done" });
+    expect((await repo.tasks.list()).find((x) => x.id === t.id)?.status).toBe("Done");
     await repo.tasks.remove(t.id);
     expect(seed.tasks.some((x) => x.id === t.id)).toBe(false);
     await expect(repo.tasks.update("nope", {})).rejects.toThrow();

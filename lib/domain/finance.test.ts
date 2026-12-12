@@ -4,7 +4,7 @@ import type { Account, Transaction } from "./types";
 
 const acc = (id: string, openingBalance: number, archived = false): Account => ({ id, name: id, type: "Bank", openingBalance, archived });
 const tx = (p: Partial<Transaction> & Pick<Transaction, "kind" | "amount" | "accountId">): Transaction => ({
-  id: Math.random().toString(36), date: "2026-12-05", category: "Makan & Minum", subcategory: "", note: "", ...p,
+  id: Math.random().toString(36), date: "2026-12-05", category: "Food & Drink", subcategory: "", note: "", ...p,
 });
 
 describe("accountBalance", () => {
@@ -49,12 +49,12 @@ describe("transfer bukan pemasukan/pengeluaran", () => {
 describe("spentInCategory", () => {
   it("hanya pengeluaran kategori & bulan yang sama", () => {
     const txs = [
-      tx({ kind: "expense", amount: 100, accountId: "a1", category: "Hiburan" }),
-      tx({ kind: "expense", amount: 50, accountId: "a1", category: "Hiburan", date: "2026-11-30" }),
-      tx({ kind: "income", amount: 70, accountId: "a1", category: "Hiburan" }),
-      tx({ kind: "expense", amount: 20, accountId: "a1", category: "Belanja" }),
+      tx({ kind: "expense", amount: 100, accountId: "a1", category: "Entertainment" }),
+      tx({ kind: "expense", amount: 50, accountId: "a1", category: "Entertainment", date: "2026-11-30" }),
+      tx({ kind: "income", amount: 70, accountId: "a1", category: "Entertainment" }),
+      tx({ kind: "expense", amount: 20, accountId: "a1", category: "Shopping" }),
     ];
-    expect(spentInCategory(txs, "Hiburan", "2026-12")).toBe(100);
+    expect(spentInCategory(txs, "Entertainment", "2026-12")).toBe(100);
   });
 });
 
@@ -63,9 +63,9 @@ describe("status anggaran", () => {
     [0, "aman"], [79.99, "aman"], [80, "hampir"], [99, "hampir"], [100, "hampir"], [100.01, "melebihi"], [250, "melebihi"],
   ])("%s%% → %s", (p, level) => expect(budgetStatus(p).level).toBe(level));
   it("label teks tersedia (bukan hanya warna)", () => {
-    expect(budgetStatus(50).label).toBe("Aman");
-    expect(budgetStatus(90).label).toBe("Hampir habis");
-    expect(budgetStatus(120).label).toBe("Melebihi anggaran");
+    expect(budgetStatus(50).label).toBe("On track");
+    expect(budgetStatus(90).label).toBe("Near limit");
+    expect(budgetStatus(120).label).toBe("Over budget");
   });
   it("persentase; anggaran 0 → 0", () => {
     expect(budgetPercent(50, 200)).toBe(25);
@@ -74,8 +74,8 @@ describe("status anggaran", () => {
 });
 
 describe("billStatus", () => {
-  const b = { id: "c", name: "x", amount: 1, dueDate: "2026-12-10", frequency: "Bulanan" as const, paid: false };
-  it("terlambat bila lewat jatuh tempo", () => expect(billStatus(b, "2026-12-12")).toBe("Terlambat"));
-  it("belum dibayar bila belum jatuh tempo", () => expect(billStatus(b, "2026-12-10")).toBe("Belum dibayar"));
-  it("dibayar", () => expect(billStatus({ ...b, paid: true }, "2026-12-12")).toBe("Dibayar"));
+  const b = { id: "c", name: "x", amount: 1, dueDate: "2026-12-10", frequency: "Monthly" as const, paid: false };
+  it("terlambat bila lewat jatuh tempo", () => expect(billStatus(b, "2026-12-12")).toBe("Overdue"));
+  it("belum dibayar bila belum jatuh tempo", () => expect(billStatus(b, "2026-12-10")).toBe("Unpaid"));
+  it("dibayar", () => expect(billStatus({ ...b, paid: true }, "2026-12-12")).toBe("Paid"));
 });
