@@ -40,11 +40,56 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     transactions: () => ({ note: "", category_id: null, transfer_group_id: null, transfer_direction: null }),
     budgets: () => ({}),
     app_settings: () => ({}),
+    habits: () => ({ target: "", days: [0, 1, 2, 3, 4, 5, 6], kind: "build" }),
+    habit_checkins: () => ({ note: "", checked_at: new Date(clock).toISOString() }),
+    goals: () => ({ description: "", category: "", status: "planned", due_date: null, target_value: null, current_value: null, unit: "", linked_account_id: null }),
+    milestones: () => ({ due_date: null, done_at: null, sort_order: 0 }),
+    goal_logs: () => ({}),
+    journal_entries: () => ({ title: "", mood: 0, tags: [] }),
+    assets: () => ({ bought_on: null, price: null, warranty_until: null, next_service_date: null, next_service_title: "", estimated_value: null }),
+    health_logs: () => ({ unit: "", label: "" }),
   };
 
   /** Constraint & trigger yang ditiru. Mengembalikan error Postgres atau null. */
   function checkInsert(table: string, row: Row, selfIndex: number): Err {
     const others = tbl(table).filter((_, i) => i !== selfIndex);
+    if (others.some((o) => o.id === row.id)) return err("23505", `duplicate key ${table}_pkey`);
+    if (table === "habits") {
+      const days = row.days as number[];
+      if (!row.name || String(row.name).trim().length < 1 || String(row.name).length > 120) return err("23514", "check habits name");
+      if (!Array.isArray(days) || days.length < 1 || days.length > 7 || days.some((d) => d < 0 || d > 6)) return err("23514", "check habits days");
+      if (row.kind !== "build" && row.kind !== "reduce") return err("23514", "check habits kind");
+    }
+    if (table === "habit_checkins") {
+      if (!tbl("habits").some((h) => h.id === row.habit_id)) return err("23503", "habit");
+      if (String(row.note ?? "").length > 500) return err("23514", "check note");
+      if (others.some((o) => o.habit_id === row.habit_id && o.checkin_date === row.checkin_date)) return err("23505", "duplicate key habit_checkin_unique");
+    }
+    if (table === "goals") {
+      if (!row.name || String(row.name).trim().length < 1) return err("23514", "check goals name");
+      if (!["planned", "active", "paused", "done", "cancelled"].includes(String(row.status))) return err("23514", "check goals status");
+      if (row.method !== "milestone" && row.method !== "value") return err("23514", "check goals method");
+      if (row.method === "value" && (row.target_value === null || row.target_value === undefined)) return err("23514", "goals_value_needs_target");
+      if (row.target_value !== null && row.target_value !== undefined && !(Number(row.target_value) > 0)) return err("23514", "check target");
+      if (row.current_value !== null && row.current_value !== undefined && Number(row.current_value) < 0) return err("23514", "check current");
+      if (row.linked_account_id && !tbl("accounts").some((a) => a.id === row.linked_account_id)) return err("23503", "account");
+    }
+    if (table === "milestones" || table === "goal_logs") {
+      if (!tbl("goals").some((g) => g.id === row.goal_id)) return err("23503", "goal");
+      if (!String(table === "milestones" ? row.title : row.text ?? "").trim()) return err("23514", "check text");
+    }
+    if (table === "journal_entries") {
+      if (!String(row.body ?? "").trim()) return err("23514", "check journal body");
+      if (!(Number(row.mood) >= 0 && Number(row.mood) <= 5)) return err("23514", "check mood");
+    }
+    if (table === "assets") {
+      if (!row.name || String(row.name).trim().length < 1) return err("23514", "check assets name");
+      if ((row.price !== null && Number(row.price) < 0) || (row.estimated_value !== null && Number(row.estimated_value) < 0)) return err("23514", "check price");
+    }
+    if (table === "health_logs") {
+      if (!["weight", "sleep", "water", "exercise"].includes(String(row.kind))) return err("23514", "check kind");
+      if (!(Number(row.value) >= 0)) return err("23514", "check value");
+    }
     if (table === "accounts") {
       if (!row.name || String(row.name).trim().length < 1 || String(row.name).length > 80) return err("23514", "check accounts name");
       if (active(row) && others.some((o) => active(o) && o.owner_id === row.owner_id && lc(o.name) === lc(row.name))) return err("23505", "duplicate key accounts_name_active");
@@ -88,7 +133,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
   }
 
   class Q implements PromiseLike<Result> {
-    private op: "select" | "insert" | "update" = "select";
+    private op: "select" | "insert" | "update" | "delete" = "select";
     private filters: ((r: Row) => boolean)[] = [];
     private orders: { col: string; asc: boolean }[] = [];
     private rng: [number, number] | null = null;
@@ -101,6 +146,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     select() { if (this.op !== "select") this.returning = true; return this; }
     insert(p: Row | Row[]) { this.op = "insert"; this.payload = p; return this; }
     update(p: Row) { this.op = "update"; this.payload = p; return this; }
+    delete() { this.op = "delete"; return this; }
     eq(c: string, v: unknown) { this.filters.push((r) => r[c] === v); return this; }
     neq(c: string, v: unknown) { this.filters.push((r) => r[c] !== v); return this; }
     is(c: string, v: null) { this.filters.push((r) => (r[c] ?? null) === v); return this; }
@@ -158,6 +204,11 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
           made.push(row);
         }
         return this.returning ? this.shape(made) : { data: null, error: null };
+      }
+      if (this.op === "delete") {
+        const gone = tbl(this.table).filter(visible);
+        tables[this.table] = tbl(this.table).filter((r) => !gone.includes(r));
+        return { data: null, error: null };
       }
       // update
       const rows = tbl(this.table).filter(visible);

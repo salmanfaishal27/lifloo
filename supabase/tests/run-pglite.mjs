@@ -510,6 +510,50 @@ console.log("== idempotensi migrasi 7-9: data & pilihan pemilik tidak berubah ==
   });
 }
 
+console.log("== Slice 2: pola tulis adapter (Habits, Goals, Journal, Health, Assets) ==");
+await as("authenticated", OWNER, async () => {
+  const K1 = "aaaaaaaa-1111-4111-8111-000000000001", K2 = "aaaaaaaa-1111-4111-8111-000000000002";
+  const hb = (await q("insert into public.habits(name,target,days,kind) values ($1,$2,$3::smallint[],$4) returning id,days,kind", ["Run", "30 min", "{1,3,5}", "build"]))[0];
+  eq("habit: days smallint[] dan kind build tersimpan", [hb.days, hb.kind], [[1, 3, 5], "build"]);
+  await expectErr("habit: hari di luar 0-6 ditolak", "23514", () => q("insert into public.habits(name,days) values ('x','{7}')"));
+  await expectErr("habit: jenis di luar build/reduce ditolak", "23514", () => q("insert into public.habits(name,kind) values ('x','bangun')"));
+  await q("insert into public.habit_checkins(habit_id,checkin_date,note,checked_at) values ($1,'2026-12-12','ok','2026-12-12T09:41:00+07:00')", [hb.id]);
+  eq("check-in: waktu Jakarta tersimpan sebagai timestamptz", (await q("select to_char(checked_at at time zone 'Asia/Jakarta','HH24:MI') t from public.habit_checkins where habit_id=$1 and checkin_date='2026-12-12'", [hb.id]))[0].t, "09:41");
+  await expectErr("check-in ganda -> 23505 (adapter membaca baris yang ada)", "23505", () => q("insert into public.habit_checkins(habit_id,checkin_date) values ($1,'2026-12-12')", [hb.id]));
+  await q("update public.habits set archived_at = now() where id = $1", [hb.id]); ok("habit: diarsipkan (update) diizinkan");
+  await expectErr("habit: DELETE keras ditolak (arsip saja)", "42501", () => q("delete from public.habits where id = $1", [hb.id]));
+
+  await q("insert into public.journal_entries(id,entry_date,title,body,mood,tags) values ($1,'2026-12-12','t','isi proposal',3,$2::text[])", [K1, "{work,win}"]);
+  await expectErr("jurnal: id kunci idempotensi yang sama -> 23505 (adapter memutar ulang)", "23505", () => q("insert into public.journal_entries(id,entry_date,title,body) values ($1,'2026-12-12','t','isi')", [K1]));
+  await expectErr("jurnal: isi kosong ditolak", "23514", () => q("insert into public.journal_entries(entry_date,body) values ('2026-12-12','  ')"));
+  await expectErr("jurnal: mood di luar 0-5 ditolak", "23514", () => q("insert into public.journal_entries(entry_date,body,mood) values ('2026-12-12','x',6)"));
+  eq("jurnal: tag text[] kembali sebagai array", (await q("select tags from public.journal_entries where id=$1", [K1]))[0].tags, ["work", "win"]);
+  await q("update public.journal_entries set archived_at = now() where id = $1", [K1]); ok("jurnal: diarsipkan (update) diizinkan");
+  await expectErr("jurnal: DELETE keras ditolak", "42501", () => q("delete from public.journal_entries where id = $1", [K1]));
+
+  await expectErr("goal nilai tanpa target ditolak", "23514", () => q("insert into public.goals(name,method) values ('g','value')"));
+  const g = (await q("insert into public.goals(id,name,method,status,target_value,current_value,unit,due_date) values ($1,'Run','value','active',100,10.5,'km',null) returning target_value,current_value", [K2]))[0];
+  eq("goal: numeric(18,2) kembali sebagai teks angka (adapter memakai Number)", [Number(g.target_value), Number(g.current_value)], [100, 10.5]);
+  const gm = (await q("insert into public.milestones(goal_id,title,sort_order) values ($1,'Langkah',0) returning id", [K2]))[0].id;
+  await q("update public.milestones set done_at='2026-12-13T12:00:00+07:00' where id=$1", [gm]);
+  eq("milestone: tanggal selesai Jakarta", (await q("select to_char(done_at at time zone 'Asia/Jakarta','YYYY-MM-DD') d from public.milestones where id=$1", [gm]))[0].d, "2026-12-13");
+  await q("update public.milestones set archived_at=now() where id=$1", [gm]); ok("milestone: arsip (update) diizinkan");
+  await expectErr("milestone: DELETE keras ditolak", "42501", () => q("delete from public.milestones where id = $1", [gm]));
+  await expectErr("riwayat goal: DELETE keras ditolak", "42501", () => q("delete from public.goal_logs"));
+  await expectErr("goal: DELETE keras ditolak", "42501", () => q("delete from public.goals where id = $1", [K2]));
+
+  await q("insert into public.health_logs(kind,log_date,value,unit,label) values ('water','2026-12-13',0.25,'L','')");
+  await q("update public.health_logs set value=0.5 where kind='water' and log_date='2026-12-13' and archived_at is null");
+  eq("kesehatan: air hari ini satu baris diperbarui", (await q("select count(*)::int n, max(value) v from public.health_logs where kind='water' and log_date='2026-12-13'"))[0], { n: 1, v: "0.50" });
+  await expectErr("kesehatan: jenis tak dikenal ditolak", "23514", () => q("insert into public.health_logs(kind,log_date,value) values ('mood','2026-12-13',1)"));
+  await expectErr("kesehatan: nilai negatif ditolak", "23514", () => q("insert into public.health_logs(kind,log_date,value) values ('weight','2026-12-13',-1)"));
+  await expectErr("kesehatan: DELETE keras ditolak", "42501", () => q("delete from public.health_logs"));
+
+  await q("insert into public.assets(name,bought_on,price,warranty_until,next_service_date,estimated_value) values ('Laptop',null,15000000,null,null,null)"); ok("aset: tanggal/nominal kosong (NULL) diterima");
+  await expectErr("aset: harga negatif ditolak", "23514", () => q("insert into public.assets(name,price) values ('x',-1)"));
+  await expectErr("aset: DELETE keras ditolak", "42501", () => q("delete from public.assets"));
+});
+
 console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat supabase/README.md 'Staging test checklist') ==");
 console.log("  - klaim JWT nyata (request.jwt.claims JSON), peran supabase_admin/authenticator, PostgREST, default ACL Supabase");
 console.log("  - hook Before User Created terpasang di Auth, alur OAuth Google; concurrency dua koneksi pada advisory lock record_transfer");
