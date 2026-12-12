@@ -1,6 +1,6 @@
 # LIFLOO — Status Implementasi (UI) terhadap FRS
 
-> Cabang `develop`. Tahap ini = **UI + data contoh + lapisan data tiruan**. Belum ada Notion, Google Sheets, atau autentikasi nyata.
+> Cabang `develop`. Tahap ini = **UI + data contoh + lapisan data tiruan**. Belum ada Notion, Google Sheets, atau data Supabase; autentikasi Google (Supabase) sudah dikodekan tetapi belum teruji di staging.
 > Sumber FR: `docs/LIFLOO_Product_Foundation_v1.0.docx` (§4.2). Hanya FR prioritas **Must** yang dirinci di sini.
 
 **Legenda:** ✅ UI sudah ada dan berfungsi terhadap data contoh · 🟡 UI ada tetapi perilakunya simulasi/sebagian · ⏳ belum (butuh backend/keputusan).
@@ -8,10 +8,10 @@
 
 | FR | Ringkasan | UI | Catatan / menunggu backend |
 |---|---|---|---|
-| FR-AUTH-001 | Halaman login privat | ✅ | `/login`. Autentikasi nyata (Google Sign-In satu email) belum dibuat. |
-| FR-AUTH-002 | Validasi kredensial sebelum akses | 🟡 | **Simulasi**: kata sandi apa saja ≥ 8 karakter diterima. Validasi nyata menunggu auth. |
-| FR-AUTH-003 | Logout & akhiri sesi | 🟡 | Menghapus cookie penanda demo. Pengakhiran sesi server menunggu auth. |
-| FR-AUTH-005 | Akses data hanya untuk pemilik | ⏳ | Guard route (`middleware.ts`) hanya memeriksa cookie yang bisa dibuat siapa pun. Penegakan nyata di server/API menunggu auth. |
+| FR-AUTH-001 | Halaman login privat | 🟡 | `/login` dengan **Continue with Google** (kode siap; **perlu uji di staging**). Mode demo hanya `APP_ENV=development`. Lihat `docs/AUTH-SETUP.md`. |
+| FR-AUTH-002 | Validasi kredensial sebelum akses | 🟡 | Google OAuth (PKCE) + allowlist satu email lewat hook DB. Terverifikasi di runtime Workers lokal sampai pengalihan ke Google; penukaran kode/allowlist **perlu uji di staging**. Form demo hanya di development. |
+| FR-AUTH-003 | Logout & akhiri sesi | 🟡 | `POST /auth/signout` mengakhiri sesi Supabase dan menghapus cookie; perlu uji di staging. |
+| FR-AUTH-005 | Akses data hanya untuk pemilik | 🟡 | `middleware.ts` menyegarkan & memvalidasi sesi (`getClaims`) untuk semua rute; fail closed bila konfigurasi salah. Data masih memory (adapter Supabase belum ada); pemeriksaan ulang di server action: `lib/auth/session.ts`. |
 | FR-DASH-001 | Ringkasan aktivitas tanggal terpilih | ✅ | Widget Monthly Grid + Radar Hari Ini. |
 | FR-DASH-002 | Tugas prioritas / mendekati deadline | ✅ | Widget Tugas Prioritas. |
 | FR-DASH-003 | Ringkasan pemasukan, pengeluaran, saldo | ✅ | Widget Ringkasan Keuangan (dihitung dari transaksi). |

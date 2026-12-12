@@ -10,7 +10,7 @@ import { useToast } from "@/components/providers/toast";
 import { FormError, TextField, useForm, type Errors } from "@/components/modal/form";
 import { HealthSettings } from "@/components/features/finance/health/health-settings";
 import { useLayoutDialog } from "@/components/features/overview/overview-view";
-import { endDemoSession } from "@/lib/auth/demo-session";
+import { signOutAndRedirect } from "@/lib/auth/client";
 import { formatDate, rp, type BackupRecord, type Preferences, type Snapshot } from "@/lib/domain";
 
 type STab = "pref" | "sec" | "priv" | "data" | "health";
@@ -182,7 +182,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
 
   const openExport = (f: "csv" | "json") => dlg.open({ title: `Export ${f.toUpperCase()} data`, wide: true, nofoot: true, render: (fm) => <ExportBody initialFormat={f} onClose={fm.close} /> });
   const backups: BackupRecord[] = data.workspace.backups;
-  const logout = () => { endDemoSession(); window.location.assign("/login?loggedout=1"); };
+  const logout = () => { void signOutAndRedirect(); };
   const sel = (id: string, label: string, hint: React.ReactNode, value: string, opts: [string, string][], onChange: (v: string) => void, disabled?: string[]) => (
     <div className="fld"><label htmlFor={id}>{label}</label>
       <select id={id} className="in" value={value} onChange={(e) => onChange(e.target.value)}>{opts.map(([v, l]) => <option key={v} value={v} disabled={disabled?.includes(v)}>{l}</option>)}</select>

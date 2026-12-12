@@ -1,22 +1,49 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { decideAccess } from "@/lib/auth/guard";
 import { DEMO_SESSION_COOKIE } from "@/lib/auth/demo-session";
+import { readAuthEnv, resolveAuthMode } from "@/lib/auth/mode";
+import { carryOver, hasSupabaseCookie, updateSession } from "@/lib/supabase/middleware";
 
 /**
- * Guard route SIMULASI: hanya memeriksa cookie penanda demo (lib/auth/demo-session.ts).
- * Autentikasi nyata (Google Sign-In satu email) belum dibuat — lihat docs/DATA-ARCHITECTURE.md §7.
+ * Melindungi SEMUA rute aplikasi. Mode `supabase`: sesi disegarkan dan divalidasi di server
+ * (getClaims). Mode `demo`: hanya development. Konfigurasi salah → 503 (fail closed).
+ * Hanya API Web; tidak ada API khusus Node.
  */
-export function middleware(req: NextRequest) {
-  const authed = req.cookies.get(DEMO_SESSION_COOKIE)?.value === "1";
-  const { pathname } = req.nextUrl;
-  if (pathname === "/login") {
-    if (authed) return NextResponse.redirect(new URL("/overview", req.url));
-    return NextResponse.next();
+export async function middleware(req: NextRequest) {
+  const env = readAuthEnv();
+  const m = resolveAuthMode(env);
+  const { pathname, search } = req.nextUrl;
+
+  if (!m.ok) return refuse();
+
+  let supabase: Awaited<ReturnType<typeof updateSession>> | null = null;
+  if (m.mode === "supabase") {
+    supabase = await updateSession(req);
+    if (!supabase.configured) return refuse();
   }
-  if (!authed) {
-    const url = new URL("/login", req.url);
-    return NextResponse.redirect(url);
+
+  const decision = decideAccess({
+    env,
+    pathname,
+    search,
+    demoCookie: m.mode === "demo" ? req.cookies.get(DEMO_SESSION_COOKIE)?.value : undefined,
+    hasSupabaseSession: supabase?.authenticated ?? false,
+    hadSupabaseCookie: supabase?.hadCookie ?? hasSupabaseCookie(req),
+  });
+
+  if (decision.type === "refuse") return refuse();
+  if (decision.type === "redirect") {
+    const res = NextResponse.redirect(new URL(decision.to, req.url));
+    return supabase ? carryOver(supabase.response, res) : res;
   }
-  return NextResponse.next();
+  return supabase ? supabase.response : NextResponse.next();
+}
+
+function refuse() {
+  return new NextResponse("Service unavailable: authentication is misconfigured.", {
+    status: 503,
+    headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" },
+  });
 }
 
 export const config = {

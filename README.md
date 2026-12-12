@@ -59,8 +59,10 @@ lib/
   repositories/              ANTARMUKA repository per modul (satu-satunya yang dikenal UI)
   adapters/memory/           implementasi tiruan in-memory + data contoh (seed) dari mockup
   container.ts               composition root: memilih adapter
-  auth/demo-session.ts       cookie penanda sesi DEMO (bukan autentikasi)
-middleware.ts                guard route simulasi
+  auth/                      mode (supabase|demo), guard, redirect aman, sesi; demo-session = cookie DEMO (hanya development)
+  supabase/                  klien server/middleware (kunci publishable saja)
+middleware.ts                guard semua rute: refresh+validasi sesi Supabase (getClaims); fail closed
+app/auth/{callback,signout}  OAuth PKCE callback dan sign-out (POST)
 ```
 
 ### Lapisan data (siap diganti)

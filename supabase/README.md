@@ -10,6 +10,10 @@ Rancangan lengkap: [`docs/DATA-ARCHITECTURE.md`](../docs/DATA-ARCHITECTURE.md) (
 | `migrations/20261212010300_views_and_rpc.sql` | `v_account_balances`, `v_monthly_cashflow`, `v_budget_realization`, `v_debt_progress`, `v_savings_progress`, RPC `record_transfer`, `archive_transfer` |
 | `migrations/20261212010400_rls_triggers_grants.sql` | RLS owner-only di semua tabel, trigger `updated_at`, `owner_id` tak bisa diubah, hak akses (anon nol; DELETE dicabut untuk data inti) |
 | `migrations/20261212020000_financial_health_columns.sql` | Financial Health: `accounts.purpose` (spendable/emergency/other, backfill dari jenis akun, default aman `other`) dan `categories.is_essential/is_fixed/is_debt` (default false); aman dijalankan ulang |
+| `migrations/20261212030000_cross_owner_integrity.sql` | **DB-001**: unique `(id, owner_id)` di tabel induk + 10 FK komposit `(kolom, owner_id)` (dibuat `NOT VALID` lalu divalidasi; data lama yang melanggar hanya memicu WARNING, tidak menggagalkan migrasi) |
+| `migrations/20261212030100_hardening_triggers_rpc.sql` | **DB-003/004/005** + `bills_validate`: kategori maksimal satu tingkat & jenis konsisten, akun/kategori terarsip ditolak pada UPDATE, `record_transfer` menolak replay setelah arsip (errcode 55000) |
+| `migrations/20261212030200_hardening_grants.sql` | **DB-006/009**: `backup_runs` SELECT-only untuk klien; EXECUTE fungsi non-RPC dicabut dari PUBLIC/anon |
+| `migrations/20261212030300_debt_savings_progress.sql` | **DB-002 (K2)**: CHECK `debt_id` ⇒ expense, `savings_goal_id` ⇒ sisi masuk transfer; trigger akun tertaut; view utang hanya expense, view tabungan hanya sisi masuk; `record_transfer(..., p_savings_goal_id)` opsional |
 | `config.toml` | CLI: Google aktif, signup mati, hook terdaftar; client id/secret lewat `env(...)` |
 | `seed.sql` | Data contoh **khusus proyek UJI** (dibangkitkan dari mockup; ada pengaman) |
 | `tools/generate-seed.ts` | Pembangkit `seed.sql` dari `lib/adapters/memory/seed.ts` |
@@ -28,7 +32,7 @@ npx supabase link --project-ref <REF>   # REF = ID proyek di Dashboard > Setting
 npx supabase db push --dry-run          # lihat dulu migrasi apa yang akan diterapkan
 npx supabase db push
 ```
-**B. SQL Editor (Dashboard)**: buka tiap berkas di `migrations/` **berurutan menurut nama** (1 → 6), tempel, Run. Berkas dapat dijalankan ulang tanpa error, tetapi urutan tetap wajib.
+**B. SQL Editor (Dashboard)**: buka tiap berkas di `migrations/` **berurutan menurut nama** (1 → 10), tempel, Run. Berkas dapat dijalankan ulang tanpa error, tetapi urutan tetap wajib.
 
 ## 2. Setup sekali setelah migrasi
 
@@ -55,14 +59,16 @@ npx supabase db push
 
 ## 3. Menguji RLS
 
-**Tanpa akun cloud (sudah dijalankan; 85 pemeriksaan):**
+**Tanpa akun cloud (sudah dijalankan; 263 pemeriksaan lulus, 0 gagal):**
 ```powershell
 $T = Join-Path $env:TEMP "lifloo-pglite"; New-Item -ItemType Directory -Force $T | Out-Null
 Push-Location $T; npm init -y | Out-Null; npm i @electric-sql/pglite; Pop-Location
 Copy-Item supabase/tests/run-pglite.mjs $T/run.mjs
 node $T/run.mjs (Get-Location).Path     # dijalankan dari akar repo; keluaran "HASIL: N lulus, 0 gagal"
 ```
-Cakupan: saldo akun, transfer netral di arus kas, transfer ganda idempoten, nominal ≤ 0 ditolak, check-in ganda ditolak, RLS (pengguna lain = 0 baris & tak bisa menulis, anon ditolak, `auth.uid()` kosong = 0 baris), hak DELETE dicabut, hook allowlist, seed ber-pengaman, migrasi dapat diulang.
+Cakupan: saldo akun, transfer netral di arus kas, transfer ganda idempoten, nominal ≤ 0 ditolak, check-in ganda ditolak, RLS (pengguna lain = 0 baris & tak bisa menulis, anon ditolak, `auth.uid()` kosong = 0 baris), hak DELETE dicabut, hook allowlist, seed ber-pengaman, migrasi dapat diulang, **referensi lintas-owner ditolak (10 relasi, dua owner)**, isolasi RLS baca/tulis di 19 tabel, `owner_id` tak bisa diubah di semua tabel, anon ditolak (tabel/view/RPC), transfer atomik/duplikat/replay setelah arsip, `backup_runs` tak bisa ditulis klien, izin EXECUTE semua fungsi, idempotensi migrasi 7-9 (data tak berubah), migrasi 7 pada data lama yang melanggar.
+
+**DB-002** (K2: utang = expense, setoran tabungan = sisi masuk transfer ke akun tertaut) diperbaiki di migrasi 10 dan diuji (termasuk data lama yang melanggar).
 
 **Di proyek Supabase uji (belum dijalankan — wajib sebelum produksi):** dengan dua akun Google (pemilik + akun uji yang sementara diizinkan), pastikan di SQL Editor:
 ```sql
@@ -82,3 +88,17 @@ dan dari aplikasi/`curl` dengan *publishable key tanpa sesi login*: `GET /rest/v
 
 ## 5. Memperbarui seed
 `seed.sql` dibangkitkan dari `lib/adapters/memory/seed.ts` (data dan enum UI berbahasa Inggris; uji PGlite memakai nama Inggris itu). Bila data/enum mockup berubah, perbarui peta di `tools/generate-seed.ts`, jalankan `npx tsx supabase/tools/generate-seed.ts > supabase/seed.sql`, lalu ulangi uji PGlite (angka saldo di `run-pglite.mjs` bergantung pada data ini).
+
+## 6. Staging test checklist (WAJIB di proyek Supabase staging; tidak dapat direproduksi di PGlite)
+PGlite = Postgres asli tetapi **bukan** Supabase: tidak ada klaim JWT nyata, peran bawaan, PostgREST, Auth, atau default ACL Supabase. Jalankan ini di proyek **staging** (bukan production) setelah `db push`, lalu catat hasilnya:
+
+1. **Migrasi** — `npx supabase db push --dry-run` lalu push berurutan 1-10 tanpa error; jalankan ulang migrasi 7-10 (SQL Editor) tanpa error. Cek `select conname, convalidated from pg_constraint where conname like '%_owner_fk'` → 10 baris, semua `true` (bila ada WARNING "Data lama melanggar", perbaiki data lalu jalankan ulang migrasi 7).
+2. **Default ACL (DB-009)** — `select p.proname, has_function_privilege('anon', p.oid,'execute') anon, has_function_privilege('authenticated', p.oid,'execute') auth from pg_proc p where p.pronamespace='public'::regnamespace and p.prokind='f'`: `anon` hanya `true` untuk `keepalive`; fungsi trigger tidak boleh di-EXECUTE anon. Cek juga `select * from pg_default_acl`. Panggil `POST /rest/v1/rpc/tx_validate` dengan publishable key tanpa login → harus ditolak/404.
+3. **Klaim JWT & RLS lewat PostgREST** — dengan dua akun (pemilik + akun uji sementara di allowlist), dari klien nyata: A tidak melihat/mengubah baris B di semua 19 tabel; `anon` (publishable key tanpa sesi) mendapat 401/permission denied untuk tabel, view, dan `rpc/record_transfer`; `UPDATE ... SET owner_id` ditolak. Ulangi dengan SQL: `set local role authenticated; select set_config('request.jwt.claims','{"sub":"<uuid>","role":"authenticated"}', true);`.
+4. **Referensi lintas-owner lewat API** — sebagai A, `POST /rest/v1/habit_checkins` dengan `habit_id` milik B → 409/23503 (ulangi untuk 10 relasi di migrasi 7).
+5. **Hook Auth** — hook "Before User Created" terpasang ke `public.hook_before_user_created`; email non-allowlist ditolak (403) pada login Google; email pemilik lolos; perilaku toggle *Allow new users to sign up* untuk OAuth (bootstrap §2).
+6. **Concurrency transfer** — dua koneksi paralel memanggil `record_transfer` dengan `p_op_id` sama (mis. dua tab/skrip `Promise.all` lewat RPC): hasil tepat 2 baris. Juga: transfer + `archive_transfer` bersamaan tidak meninggalkan pasangan separuh.
+7. **Replay setelah arsip (DB-005)** — lewat RPC: `record_transfer` ulang dengan op_id yang sudah diarsipkan → error `55000` (HTTP 400/409 dengan kode itu), tanpa transfer aktif baru.
+8. **backup_runs (DB-006)** — sebagai pengguna login: `POST /rest/v1/backup_runs` ditolak (42501); `GET` mengembalikan baris miliknya; job backup dengan kunci secret (service_role) tetap bisa menulis.
+9. **Advisors** — Dashboard → Advisors (Security & Performance): tidak ada "RLS disabled", "function search_path mutable", atau "security definer view"; catat peringatan sisa.
+10. **Batas baris PostgREST** — pastikan respons tabel besar tidak terpotong diam-diam (default 1000 baris) bila adapter nanti memuat semua data.
