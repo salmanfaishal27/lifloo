@@ -67,9 +67,14 @@ function LayoutEditor({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Membuka dialog Atur Layout (dipakai Overview dan Settings). */
+export function useLayoutDialog() {
+  const dlg = useDialog();
+  return () => dlg.open({ title: "Atur layout Overview", nofoot: true, render: (f) => <LayoutEditor onClose={f.close} /> });
+}
+
 export function OverviewView() {
   const { data, today, fmt, repos, refresh } = useApp();
-  const dlg = useDialog();
   const toast = useToast();
   const [date, setDate] = useState(today);
   const [focusMode, setFocusMode] = useState(false);
@@ -92,7 +97,7 @@ export function OverviewView() {
 
   const vis = data.workspace.widgets.filter((w) => w.on);
   const list = focusMode ? vis.filter((w) => ["focus", "focusmode", "priority", "habits"].includes(w.id)) : vis;
-  const openLayout = () => dlg.open({ title: "Atur layout Overview", nofoot: true, render: (f) => <LayoutEditor onClose={f.close} /> });
+  const openLayout = useLayoutDialog();
 
   return (
     <>
