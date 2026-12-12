@@ -31,6 +31,8 @@ Masuk dengan nama pengguna apa saja dan kata sandi apa saja **minimal 8 karakter
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | Tes unit (Vitest) untuk perhitungan inti di `lib/` |
 
+> `npm run build` mengunduh font Inter dari Google Fonts lewat `next/font`, jadi perlu koneksi internet (kegagalan jaringan sesaat dapat menggagalkan build; ulangi).
+
 > Catatan Windows + OneDrive: bila `next dev` gagal dengan error `EINVAL ... readlink ... .next`, hapus folder `.next` lalu jalankan ulang.
 
 ## Teknologi
