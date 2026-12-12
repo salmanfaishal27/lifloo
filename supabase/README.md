@@ -9,6 +9,7 @@ Rancangan lengkap: [`docs/DATA-ARCHITECTURE.md`](../docs/DATA-ARCHITECTURE.md) (
 | `migrations/20261212010200_life_tables.sql` | habits, habit_checkins, goals, milestones, goal_logs, **goal_task_links**, journal_entries, assets, health_logs, agenda_items, app_settings, backup_runs |
 | `migrations/20261212010300_views_and_rpc.sql` | `v_account_balances`, `v_monthly_cashflow`, `v_budget_realization`, `v_debt_progress`, `v_savings_progress`, RPC `record_transfer`, `archive_transfer` |
 | `migrations/20261212010400_rls_triggers_grants.sql` | RLS owner-only di semua tabel, trigger `updated_at`, `owner_id` tak bisa diubah, hak akses (anon nol; DELETE dicabut untuk data inti) |
+| `migrations/20261212020000_financial_health_columns.sql` | Financial Health: `accounts.purpose` (spendable/emergency/other, backfill dari jenis akun, default aman `other`) dan `categories.is_essential/is_fixed/is_debt` (default false); aman dijalankan ulang |
 | `config.toml` | CLI: Google aktif, signup mati, hook terdaftar; client id/secret lewat `env(...)` |
 | `seed.sql` | Data contoh **khusus proyek UJI** (dibangkitkan dari mockup; ada pengaman) |
 | `tools/generate-seed.ts` | Pembangkit `seed.sql` dari `lib/adapters/memory/seed.ts` |
@@ -27,7 +28,7 @@ npx supabase link --project-ref <REF>   # REF = ID proyek di Dashboard > Setting
 npx supabase db push --dry-run          # lihat dulu migrasi apa yang akan diterapkan
 npx supabase db push
 ```
-**B. SQL Editor (Dashboard)**: buka tiap berkas di `migrations/` **berurutan menurut nama** (1 → 5), tempel, Run. Berkas dapat dijalankan ulang tanpa error, tetapi urutan tetap wajib.
+**B. SQL Editor (Dashboard)**: buka tiap berkas di `migrations/` **berurutan menurut nama** (1 → 6), tempel, Run. Berkas dapat dijalankan ulang tanpa error, tetapi urutan tetap wajib.
 
 ## 2. Setup sekali setelah migrasi
 
@@ -54,7 +55,7 @@ npx supabase db push
 
 ## 3. Menguji RLS
 
-**Tanpa akun cloud (sudah dijalankan; 72 pemeriksaan):**
+**Tanpa akun cloud (sudah dijalankan; 85 pemeriksaan):**
 ```powershell
 $T = Join-Path $env:TEMP "lifloo-pglite"; New-Item -ItemType Directory -Force $T | Out-Null
 Push-Location $T; npm init -y | Out-Null; npm i @electric-sql/pglite; Pop-Location

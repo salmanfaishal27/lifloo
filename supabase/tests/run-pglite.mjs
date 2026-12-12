@@ -169,5 +169,51 @@ await as("anon", null, async () => {
 await as("authenticated", null, async () => eq("authenticated tanpa sub (auth.uid() null) melihat 0 baris", (await q("select count(*)::int n from public.accounts"))[0].n, 0));
 await as("authenticated", OWNER, async () => eq("owner melihat datanya", (await q("select count(*)::int n from public.accounts"))[0].n, 5));
 
+console.log("== Financial Health: kolom baru ==");
+await as("authenticated", OWNER, async () => {
+  const purp = (await q("select name, purpose from public.accounts order by name")).map((r) => `${r.name}=${r.purpose}`);
+  eq("seed: tujuan akun", purp, ["BCA Main=spendable", "Cash Wallet=spendable", "Emergency Fund (Jago)=emergency", "GoPay=spendable", "Old Mandiri Account=other"]);
+  const fl = (await q("select name, is_essential e, is_fixed f, is_debt d from public.categories where parent_id is null and kind='expense' order by sort_order"))
+    .map((r) => `${r.name}:${+r.e}${+r.f}${+r.d}`);
+  eq("seed: penanda kategori essential/fixed/debt", fl, ["Food & Drink:100", "Transport:100", "Bills:110", "Entertainment:000", "Shopping:000", "Health:100", "Debt & Installments:111"]);
+  eq("seed: tagihan cicilan terhubung ke kategori utang",
+    (await q("select c.name from public.bills b join public.categories c on c.id=b.category_id where b.name like 'Phone installment%'"))[0].name, "Debt & Installments");
+  eq("seed: ambang Financial Health tersimpan di app_settings", (await q("select value->>'saveGood' v from public.app_settings where key='financeHealth'"))[0].v, "20");
+  const ac = await q("insert into public.accounts(name,type) values ('Tes tanpa tujuan','bank') returning purpose");
+  eq("akun baru tanpa tujuan eksplisit → default aman 'other'", ac[0].purpose, "other");
+  const cf = await q("insert into public.categories(name,kind) values ('Tes kategori','expense') returning is_essential e, is_fixed f, is_debt d");
+  eq("kategori baru → semua penanda false", [cf[0].e, cf[0].f, cf[0].d], [false, false, false]);
+  await expectErr("tujuan akun di luar daftar ditolak", "23514", () => q("insert into public.accounts(name,type,purpose) values ('X','bank','investing')"));
+  await q("update public.accounts set purpose='emergency' where name='Tes tanpa tujuan'");
+  eq("tujuan akun dapat diubah pemilik", (await q("select purpose from public.accounts where name='Tes tanpa tujuan'"))[0].purpose, "emergency");
+  await q("update public.categories set is_essential = true, is_fixed = true where name='Tes kategori'");
+  eq("penanda kategori dapat diubah pemilik", (await q("select is_essential e, is_fixed f from public.categories where name='Tes kategori'"))[0], { e: true, f: true });
+});
+await as("authenticated", OTHER, async () => {
+  eq("pengguna lain tidak melihat tujuan akun owner", (await q("select count(*)::int n from public.accounts where purpose <> 'other'"))[0].n, 0);
+});
+
+console.log("== Financial Health: migrasi 6 pada data yang sudah ada ==");
+{
+  const old = new PGlite();
+  await old.exec(readFileSync(join(sdir, "tests/prelude_pglite.sql"), "utf8"));
+  for (const m of migrations.filter((f) => !f.startsWith("20261212020000"))) await old.exec(readFileSync(join(sdir, "migrations", m), "utf8"));
+  await old.exec(`insert into auth.users(id,email) values ('${OWNER}','owner@example.test');
+    insert into public.accounts(owner_id,name,type) values
+      ('${OWNER}','Bank lama','bank'),('${OWNER}','Tunai lama','cash'),('${OWNER}','Dompet lama','ewallet'),('${OWNER}','Tabungan lama','savings'),('${OWNER}','Investasi lama','investment');
+    insert into public.categories(owner_id,name,kind) values ('${OWNER}','Makan','expense');`);
+  const mig6 = readFileSync(join(sdir, "migrations/20261212020000_financial_health_columns.sql"), "utf8");
+  await old.exec(mig6);
+  const rows = (await old.query("select name, purpose from public.accounts order by name")).rows;
+  eq("backfill: bank/tunai/e-wallet → spendable; lainnya → other", rows.map((r) => `${r.name}=${r.purpose}`),
+    ["Bank lama=spendable", "Dompet lama=spendable", "Investasi lama=other", "Tabungan lama=other", "Tunai lama=spendable"]);
+  eq("kategori lama: semua penanda false", (await old.query("select is_essential e, is_fixed f, is_debt d from public.categories")).rows[0], { e: false, f: false, d: false });
+  await old.exec("update public.accounts set purpose = 'other' where name = 'Bank lama'; update public.categories set is_debt = true");
+  await old.exec(mig6);
+  eq("menjalankan ulang migrasi 6 tidak menimpa pilihan pemilik",
+    [(await old.query("select purpose from public.accounts where name='Bank lama'")).rows[0].purpose, (await old.query("select is_debt d from public.categories")).rows[0].d], ["other", true]);
+  await old.close();
+}
+
 console.log(`\nHASIL: ${pass} lulus, ${fail} gagal`);
 process.exit(fail ? 1 : 0);

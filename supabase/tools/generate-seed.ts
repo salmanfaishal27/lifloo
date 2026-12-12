@@ -1,6 +1,6 @@
 /**
  * Membangkitkan supabase/seed.sql dari data mockup (lib/adapters/memory/seed.ts).
- * Jalankan dari akar repo:  npx tsx supabase/tools/generate-seed.ts > supabase/seed.sql
+ * Jalankan dari akar repo:  npx tsx supabase/tools/generate-seed.ts > supabase/seed.sql   (PowerShell: tambahkan  | Set-Content -Encoding utf8 supabase/seed.sql  bila `>` menghasilkan UTF-16)
  * (tsx tidak perlu dipasang permanen; npx mengunduhnya sementara.)
  * CATATAN: seed.sql yang di-commit dibangkitkan dari data mockup berbahasa Inggris (enum UI Inggris; habit kind `bangun`/`kurangi` dan goal method `nilai` tetap Indonesia). Bila data/enum
  * mockup berubah (mis. diterjemahkan), sesuaikan peta acctType/freq/goalStatus di bawah, bangkitkan ulang, dan jalankan tests/run-pglite.mjs.
@@ -46,14 +46,14 @@ create temp table _seed_owner as select id from auth.users limit 1;
 create function pg_temp.sid(k text) returns uuid language sql immutable as $f$ select md5('lifloo-seed:' || k)::uuid $f$;
 `);
 
-emit("accounts", "id, name, type, opening_balance, opening_date, sort_order, archived_at",
-  s.accounts.map((a, i) => `${id(a.id)}, ${q(a.name)}, ${q(acctType[a.type])}, ${a.openingBalance}, '2026-01-01', ${i}, ${a.archived ? "now()" : "null"}`));
+emit("accounts", "id, name, type, purpose, opening_balance, opening_date, sort_order, archived_at",
+  s.accounts.map((a, i) => `${id(a.id)}, ${q(a.name)}, ${q(acctType[a.type])}, ${q(a.purpose)}, ${a.openingBalance}, '2026-01-01', ${i}, ${a.archived ? "now()" : "null"}`));
 
 const cats: string[] = [];
 s.categories.forEach((c, i) => {
-  cats.push(`${catId(c.name)}, ${q(c.name)}, ${q(c.kind)}, null, ${i}`);
+  cats.push(`${catId(c.name)}, ${q(c.name)}, ${q(c.kind)}, null, ${i}, ${c.essential}, ${c.fixed}, ${c.debt}`);
 });
-emit("categories", "id, name, kind, parent_id, sort_order", cats);
+emit("categories", "id, name, kind, parent_id, sort_order, is_essential, is_fixed, is_debt", cats);
 const subs: string[] = [];
 s.categories.forEach((c) => c.subcategories.forEach((sc, j) => subs.push(`${catId(c.name, sc)}, ${q(sc)}, ${q(c.kind)}, ${catId(c.name)}, ${j}`)));
 emit("categories", "id, name, kind, parent_id, sort_order", subs);
@@ -72,8 +72,8 @@ for (const t of s.transactions) {
 }
 emit("transactions", "id, tx_date, type, account_id, category_id, amount, transfer_group_id, transfer_direction, note", txRows);
 
-emit("bills", "id, name, amount, due_date, frequency, is_subscription, paid, paid_on",
-  s.bills.map((b) => `${id(b.id)}, ${q(b.name)}, ${b.amount}, ${d(b.dueDate)}, ${q(freq[b.frequency])}, ${!!b.subscription}, ${b.paid}, ${b.paid ? d(b.paidOn) : "null"}`));
+emit("bills", "id, name, amount, due_date, frequency, is_subscription, paid, paid_on, category_id",
+  s.bills.map((b) => `${id(b.id)}, ${q(b.name)}, ${b.amount}, ${d(b.dueDate)}, ${q(freq[b.frequency])}, ${!!b.subscription}, ${b.paid}, ${b.paid ? d(b.paidOn) : "null"}, ${b.category ? catId(b.category) : "null"}`));
 
 emit("habits", "id, name, target, days, kind",
   s.habits.map((h) => `${id(h.id)}, ${q(h.name)}, ${q(h.target)}, array[${h.days.join(",")}]::smallint[], ${q(h.kind === "bangun" ? "build" : "reduce")}`));
@@ -107,7 +107,7 @@ emit("agenda_items", "item_date, item_time, title, done",
 
 const w = s.workspace;
 const prefs = { ...w.prefs, backupSchedule: "mingguan" };
-const settings: [string, unknown][] = [["prefs", prefs], ["widgets", w.widgets], ["top3", w.top3], ["focusRefs", w.focusRefs], ["links", w.links]];
+const settings: [string, unknown][] = [["prefs", prefs], ["widgets", w.widgets], ["top3", w.top3], ["focusRefs", w.focusRefs], ["links", w.links], ["financeHealth", w.financeHealth]];
 emit("app_settings", "key, value", settings.map(([k, v]) => `${q(k)}, ${q(JSON.stringify(v))}::jsonb`));
 
 out.push("drop table _seed_owner;");

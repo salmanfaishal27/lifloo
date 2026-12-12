@@ -17,23 +17,24 @@ end $$;
 create temp table _seed_owner as select id from auth.users limit 1;
 create function pg_temp.sid(k text) returns uuid language sql immutable as $f$ select md5('lifloo-seed:' || k)::uuid $f$;
 
-insert into public.accounts (owner_id, id, name, type, opening_balance, opening_date, sort_order, archived_at) values
-  ((select id from _seed_owner), pg_temp.sid('a1'), 'BCA Main', 'bank', 12500000, '2026-01-01', 0, null),
-  ((select id from _seed_owner), pg_temp.sid('a2'), 'Cash Wallet', 'cash', 850000, '2026-01-01', 1, null),
-  ((select id from _seed_owner), pg_temp.sid('a3'), 'GoPay', 'ewallet', 325000, '2026-01-01', 2, null),
-  ((select id from _seed_owner), pg_temp.sid('a4'), 'Emergency Fund (Jago)', 'savings', 20000000, '2026-01-01', 3, null),
-  ((select id from _seed_owner), pg_temp.sid('a5'), 'Old Mandiri Account', 'bank', 0, '2026-01-01', 4, now());
+insert into public.accounts (owner_id, id, name, type, purpose, opening_balance, opening_date, sort_order, archived_at) values
+  ((select id from _seed_owner), pg_temp.sid('a1'), 'BCA Main', 'bank', 'spendable', 12500000, '2026-01-01', 0, null),
+  ((select id from _seed_owner), pg_temp.sid('a2'), 'Cash Wallet', 'cash', 'spendable', 850000, '2026-01-01', 1, null),
+  ((select id from _seed_owner), pg_temp.sid('a3'), 'GoPay', 'ewallet', 'spendable', 325000, '2026-01-01', 2, null),
+  ((select id from _seed_owner), pg_temp.sid('a4'), 'Emergency Fund (Jago)', 'savings', 'emergency', 20000000, '2026-01-01', 3, null),
+  ((select id from _seed_owner), pg_temp.sid('a5'), 'Old Mandiri Account', 'bank', 'other', 0, '2026-01-01', 4, now());
 
-insert into public.categories (owner_id, id, name, kind, parent_id, sort_order) values
-  ((select id from _seed_owner), pg_temp.sid('cat:Food & Drink'), 'Food & Drink', 'expense', null, 0),
-  ((select id from _seed_owner), pg_temp.sid('cat:Transport'), 'Transport', 'expense', null, 1),
-  ((select id from _seed_owner), pg_temp.sid('cat:Bills'), 'Bills', 'expense', null, 2),
-  ((select id from _seed_owner), pg_temp.sid('cat:Entertainment'), 'Entertainment', 'expense', null, 3),
-  ((select id from _seed_owner), pg_temp.sid('cat:Shopping'), 'Shopping', 'expense', null, 4),
-  ((select id from _seed_owner), pg_temp.sid('cat:Health'), 'Health', 'expense', null, 5),
-  ((select id from _seed_owner), pg_temp.sid('cat:Salary'), 'Salary', 'income', null, 6),
-  ((select id from _seed_owner), pg_temp.sid('cat:Freelance'), 'Freelance', 'income', null, 7),
-  ((select id from _seed_owner), pg_temp.sid('cat:Other'), 'Other', 'income', null, 8);
+insert into public.categories (owner_id, id, name, kind, parent_id, sort_order, is_essential, is_fixed, is_debt) values
+  ((select id from _seed_owner), pg_temp.sid('cat:Food & Drink'), 'Food & Drink', 'expense', null, 0, true, false, false),
+  ((select id from _seed_owner), pg_temp.sid('cat:Transport'), 'Transport', 'expense', null, 1, true, false, false),
+  ((select id from _seed_owner), pg_temp.sid('cat:Bills'), 'Bills', 'expense', null, 2, true, true, false),
+  ((select id from _seed_owner), pg_temp.sid('cat:Entertainment'), 'Entertainment', 'expense', null, 3, false, false, false),
+  ((select id from _seed_owner), pg_temp.sid('cat:Shopping'), 'Shopping', 'expense', null, 4, false, false, false),
+  ((select id from _seed_owner), pg_temp.sid('cat:Health'), 'Health', 'expense', null, 5, true, false, false),
+  ((select id from _seed_owner), pg_temp.sid('cat:Debt & Installments'), 'Debt & Installments', 'expense', null, 6, true, true, true),
+  ((select id from _seed_owner), pg_temp.sid('cat:Salary'), 'Salary', 'income', null, 7, false, false, false),
+  ((select id from _seed_owner), pg_temp.sid('cat:Freelance'), 'Freelance', 'income', null, 8, false, false, false),
+  ((select id from _seed_owner), pg_temp.sid('cat:Other'), 'Other', 'income', null, 9, false, false, false);
 
 insert into public.categories (owner_id, id, name, kind, parent_id, sort_order) values
   ((select id from _seed_owner), pg_temp.sid('cat:Food & Drink/Restaurants'), 'Restaurants', 'expense', pg_temp.sid('cat:Food & Drink'), 0),
@@ -49,7 +50,8 @@ insert into public.categories (owner_id, id, name, kind, parent_id, sort_order) 
   ((select id from _seed_owner), pg_temp.sid('cat:Shopping/Clothing'), 'Clothing', 'expense', pg_temp.sid('cat:Shopping'), 0),
   ((select id from _seed_owner), pg_temp.sid('cat:Shopping/Household'), 'Household', 'expense', pg_temp.sid('cat:Shopping'), 1),
   ((select id from _seed_owner), pg_temp.sid('cat:Health/Medicine'), 'Medicine', 'expense', pg_temp.sid('cat:Health'), 0),
-  ((select id from _seed_owner), pg_temp.sid('cat:Health/Doctor'), 'Doctor', 'expense', pg_temp.sid('cat:Health'), 1);
+  ((select id from _seed_owner), pg_temp.sid('cat:Health/Doctor'), 'Doctor', 'expense', pg_temp.sid('cat:Health'), 1),
+  ((select id from _seed_owner), pg_temp.sid('cat:Debt & Installments/Phone installment'), 'Phone installment', 'expense', pg_temp.sid('cat:Debt & Installments'), 0);
 
 insert into public.budgets (owner_id, period, category_id, amount) values
   ((select id from _seed_owner), '2026-12-01'::date, pg_temp.sid('cat:Food & Drink'), 2500000),
@@ -83,14 +85,14 @@ insert into public.transactions (owner_id, id, tx_date, type, account_id, catego
   ((select id from _seed_owner), pg_temp.sid('t20'), '2026-11-20'::date, 'expense', pg_temp.sid('a1'), pg_temp.sid('cat:Bills/Electricity'), 1250000, null, null, 'Electricity & internet'),
   ((select id from _seed_owner), pg_temp.sid('t21'), '2026-11-24'::date, 'expense', pg_temp.sid('a1'), pg_temp.sid('cat:Transport/Fuel'), 640000, null, null, 'Fuel & parking');
 
-insert into public.bills (owner_id, id, name, amount, due_date, frequency, is_subscription, paid, paid_on) values
-  ((select id from _seed_owner), pg_temp.sid('c1'), 'PLN electricity (postpaid)', 350000, '2026-12-20'::date, 'monthly', false, false, null),
-  ((select id from _seed_owner), pg_temp.sid('c2'), 'Home internet', 385000, '2026-12-03'::date, 'monthly', false, true, '2026-12-03'::date),
-  ((select id from _seed_owner), pg_temp.sid('c3'), 'Netflix', 186000, '2026-12-15'::date, 'monthly', true, false, null),
-  ((select id from _seed_owner), pg_temp.sid('c4'), 'Spotify', 55000, '2026-12-06'::date, 'monthly', true, true, '2026-12-06'::date),
-  ((select id from _seed_owner), pg_temp.sid('c5'), 'Phone installment (7/12)', 725000, '2026-12-10'::date, 'monthly', false, false, null),
-  ((select id from _seed_owner), pg_temp.sid('c6'), 'Health insurance premium', 1450000, '2026-12-28'::date, 'quarterly', false, false, null),
-  ((select id from _seed_owner), pg_temp.sid('c7'), 'Domain & hosting', 480000, '2027-01-05'::date, 'yearly', true, false, null);
+insert into public.bills (owner_id, id, name, amount, due_date, frequency, is_subscription, paid, paid_on, category_id) values
+  ((select id from _seed_owner), pg_temp.sid('c1'), 'PLN electricity (postpaid)', 350000, '2026-12-20'::date, 'monthly', false, false, null, pg_temp.sid('cat:Bills')),
+  ((select id from _seed_owner), pg_temp.sid('c2'), 'Home internet', 385000, '2026-12-03'::date, 'monthly', false, true, '2026-12-03'::date, pg_temp.sid('cat:Bills')),
+  ((select id from _seed_owner), pg_temp.sid('c3'), 'Netflix', 186000, '2026-12-15'::date, 'monthly', true, false, null, pg_temp.sid('cat:Entertainment')),
+  ((select id from _seed_owner), pg_temp.sid('c4'), 'Spotify', 55000, '2026-12-06'::date, 'monthly', true, true, '2026-12-06'::date, pg_temp.sid('cat:Entertainment')),
+  ((select id from _seed_owner), pg_temp.sid('c5'), 'Phone installment (7/12)', 725000, '2026-12-10'::date, 'monthly', false, false, null, pg_temp.sid('cat:Debt & Installments')),
+  ((select id from _seed_owner), pg_temp.sid('c6'), 'Health insurance premium', 1450000, '2026-12-28'::date, 'quarterly', false, false, null, pg_temp.sid('cat:Health')),
+  ((select id from _seed_owner), pg_temp.sid('c7'), 'Domain & hosting', 480000, '2027-01-05'::date, 'yearly', true, false, null, pg_temp.sid('cat:Bills'));
 
 insert into public.habits (owner_id, id, name, target, days, kind) values
   ((select id from _seed_owner), pg_temp.sid('h1'), 'Exercise 30 min', '30 min', array[0,1,3,5]::smallint[], 'build'),
@@ -316,9 +318,10 @@ insert into public.agenda_items (owner_id, item_date, item_time, title, done) va
 
 insert into public.app_settings (owner_id, key, value) values
   ((select id from _seed_owner), 'prefs', '{"timezone":"Asia/Jakarta","dateFormat":"short","currency":"IDR","density":"nyaman","autosave":true,"backupSchedule":"mingguan","aiEnabled":false,"aiScope":{"tx":false,"task":false,"jr":false,"hab":false}}'::jsonb),
-  ((select id from _seed_owner), 'widgets', '[{"id":"activity","on":true},{"id":"priority","on":true},{"id":"finance","on":true},{"id":"habits","on":true},{"id":"goals","on":true},{"id":"upcoming","on":true},{"id":"cal","on":true},{"id":"focus","on":true},{"id":"focusmode","on":true},{"id":"briefing","on":true},{"id":"inbox","on":true},{"id":"quote","on":true},{"id":"vision","on":true},{"id":"links","on":true},{"id":"values","on":true}]'::jsonb),
+  ((select id from _seed_owner), 'widgets', '[{"id":"activity","on":true},{"id":"priority","on":true},{"id":"finance","on":true},{"id":"finhealth","on":true},{"id":"habits","on":true},{"id":"goals","on":true},{"id":"upcoming","on":true},{"id":"cal","on":true},{"id":"focus","on":true},{"id":"focusmode","on":true},{"id":"briefing","on":true},{"id":"inbox","on":true},{"id":"quote","on":true},{"id":"vision","on":true},{"id":"links","on":true},{"id":"values","on":true}]'::jsonb),
   ((select id from _seed_owner), 'top3', '{"day":[["d1","Send Q1 client proposal"],["d2","Finish tax return"],["d3","Run 5 km"]],"week":[["w1","Test prototype with 5 users"],["w2","Add to emergency fund"],["w3","Weekly review & plan for next week"]]}'::jsonb),
   ((select id from _seed_owner), 'focusRefs', '["d1"]'::jsonb),
-  ((select id from _seed_owner), 'links', '[["ChatGPT","https://chatgpt.com"],["Google Calendar","https://calendar.google.com"],["Supabase","https://supabase.com"],["Google Gemini","https://gemini.google.com"],["n8n","https://n8n.io"],["YouTube","https://youtube.com"]]'::jsonb);
+  ((select id from _seed_owner), 'links', '[["ChatGPT","https://chatgpt.com"],["Google Calendar","https://calendar.google.com"],["Supabase","https://supabase.com"],["Google Gemini","https://gemini.google.com"],["n8n","https://n8n.io"],["YouTube","https://youtube.com"]]'::jsonb),
+  ((select id from _seed_owner), 'financeHealth', '{"minDays":14,"billDays":14,"saveGood":20,"saveRisk":5,"emTarget":6,"emRisk":1,"budNear":80,"budPace":110,"projWatch":100,"projRisk":125,"cashGood":1.5,"cashRisk":1,"debtWatch":15,"debtRisk":35,"essWatch":60,"essRisk":75,"trendPct":25,"trendMin":100000}'::jsonb);
 
 drop table _seed_owner;
