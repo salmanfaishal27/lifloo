@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createContainer, type Container } from "@/lib/container";
 import {
-  buildCheckinSet, formatDate, getToday, type CheckinSet, type Snapshot, type WidgetPref,
+  buildCheckinSet, formatDate, getToday, type CheckinSet, type Snapshot, type SuggestionDismissal, type WidgetPref,
 } from "@/lib/domain";
 import { loadSnapshot, type Repositories } from "@/lib/repositories";
 
@@ -16,6 +16,9 @@ interface AppContext {
   /** Format tanggal sesuai preferensi pengguna. */
   fmt(d?: string | null): string;
   checkinSet: CheckinSet;
+  /** Snooze/dismiss saran Financial Health (per perangkat, lewat DismissalRepository). */
+  dismissals: SuggestionDismissal[];
+  setDismissals(list: SuggestionDismissal[]): void;
 }
 const Ctx = createContext<AppContext | null>(null);
 export function useApp(): AppContext {
@@ -30,6 +33,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [container] = useState<Container>(() => createContainer());
   const [data, setData] = useState<Snapshot>(container.initial);
   const reposRef = useRef(container.repositories);
+  const [dismissals, setDismissals] = useState<SuggestionDismissal[]>([]);
 
   const refresh = useCallback(async () => {
     setData(await loadSnapshot(reposRef.current));
@@ -49,11 +53,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Dismissal dimuat setelah hidrasi (localStorage tidak ada saat SSR).
+  useEffect(() => {
+    let live = true;
+    reposRef.current.dismissals.list().then((l) => { if (live) setDismissals(l); }, () => {});
+    return () => { live = false; };
+  }, []);
+
   const value = useMemo<AppContext>(() => ({
-    data, repos: reposRef.current, refresh, today: getToday(),
+    data, repos: reposRef.current, refresh, today: getToday(), dismissals, setDismissals,
     fmt: (d) => formatDate(d, data.workspace.prefs.dateFormat),
     checkinSet: buildCheckinSet(data.checkins),
-  }), [data, refresh]);
+  }), [data, refresh, dismissals]);
 
   return (
     <Ctx.Provider value={value}>{children}</Ctx.Provider>

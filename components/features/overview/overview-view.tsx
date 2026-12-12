@@ -7,6 +7,7 @@ import { useApp, saveLayout } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { Alert } from "@/components/ui/blocks";
+import { FinancialHealthWidget } from "@/components/features/finance/health/health-widget";
 import {
   ActivityWidget, BriefingWidget, CalendarWidget, FinanceWidget, FocusModeWidget, FocusWidget, GoalsWidget, HabitsWidget,
   InboxWidget, LinksWidget, PriorityWidget, QuoteWidget, refTextOf, UpcomingWidget, ValuesWidget, VisionWidget, type WidgetCtx,
@@ -19,6 +20,7 @@ const DEFS: Record<string, WidgetDef> = {
   activity: { title: "Today's Radar", sub: "Activity summary for the selected date", render: (c) => <ActivityWidget ctx={c} /> },
   priority: { title: "Priority Tasks", sub: "Due soon and overdue", render: (c) => <PriorityWidget ctx={c} /> },
   finance: { title: "Finance Summary", sub: "December 2026", render: () => <FinanceWidget /> },
+  finhealth: { title: "Financial health", sub: "Status, indicators and top suggestion", render: () => <FinancialHealthWidget /> },
   habits: { title: "Habit Streaks", sub: "Today's check-ins & consistency", render: () => <HabitsWidget /> },
   goals: { title: "Active Goals", sub: "Goal & milestone progress", render: () => <GoalsWidget /> },
   upcoming: { title: "Upcoming Agenda & Bills", sub: "Next 7 days", render: () => <UpcomingWidget /> },

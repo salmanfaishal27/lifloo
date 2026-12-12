@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import { Alert, Empty, PageHead, Stat, Tabs, Widget } from "@/components/ui/blocks";
+import { HealthTab } from "./health/health-tab";
+import { OverallBadge } from "./health/shared";
+import { healthSummaryLine } from "./health/health-widget";
+import { useFinancialHealth } from "./health/use-financial-health";
 import { Badge, BudgetBadge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
 import { Metric, ProgressBar } from "@/components/ui/metric";
@@ -12,9 +16,9 @@ import {
   accountBalance, budgetPercent, budgetStatus, formatNumber, goalProgress, monthOf, rp,
   spentInCategory, sumByKind, totalBalance, type Transaction,
 } from "@/lib/domain";
-import { useFinanceDialogs } from "./dialogs";
+import { PURPOSE_LABELS, useFinanceDialogs } from "./dialogs";
 
-type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori";
+export type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori" | "health";
 const MONTH = "2026-12";
 const range = (m: string) => [`${m}-01`, `${m}-31`] as const;
 
@@ -74,27 +78,52 @@ function WeekBars({ month }: { month: string }) {
   );
 }
 
-export function FinanceView() {
+export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: { initialTab?: FTab; initialCategory?: string }) {
   const { data, repos, refresh } = useApp();
+  const fh = useFinancialHealth();
   const dlg = useDialog();
   const toast = useToast();
   const d = useFinanceDialogs();
-  const [tab, setTab] = useState<FTab>("ringkasan");
+  const [tab, setTab] = useState<FTab>(initialTab);
   const [showArch, setShowArch] = useState(false);
-  const [f, setF] = useState({ p: "2026-12", a: "", t: "", c: "", q: "" });
+  const [f, setF] = useState({ p: "2026-12", a: "", t: "", c: initialCategory, q: "" });
 
   const head = (
     <>
-      <PageHead sub="Accounts, transactions, budgets, and categories. Balances are calculated from opening balance + transactions.">
+      <PageHead sub="Accounts, transactions, budgets, categories, and financial health. Balances are calculated from opening balance + transactions.">
         <button type="button" className="btn" onClick={d.transferDialog}><Icon name="swap" size={15} /><span className="lb">Transfer</span></button>
         <button type="button" className="btn pri keep" onClick={() => d.txDialog()}><Icon name="plus" size={15} /><span className="lb">Transaction</span></button>
       </PageHead>
       <Tabs<FTab> value={tab} onChange={setTab} tabs={[
         { key: "ringkasan", label: "Summary" }, { key: "akun", label: "Accounts" }, { key: "transaksi", label: "Transactions" },
         { key: "anggaran", label: "Budgets" }, { key: "kategori", label: "Categories" },
-      ]} />
+        { key: "health", label: "Financial Health", adornment: (
+          <>
+            <span className={`bdg b-${fh.report.overall.key === "healthy" ? "ok" : fh.report.overall.key === "attention" ? "wn" : fh.report.overall.key === "risk" ? "er" : "in"}`} style={{ padding: "0 6px" }}>
+              <Icon name={fh.report.overall.key === "healthy" ? "shield" : fh.report.overall.key === "risk" ? "stop" : fh.report.overall.key === "attention" ? "alert" : "info"} size={12} />
+              <span className="sr">{fh.report.overall.label}</span>
+            </span>
+          </>
+        ) },
+      ]} label="Finance sections" />
     </>
   );
+
+  if (tab === "health") {
+    return (
+      <>
+        {head}
+        <HealthTab view={fh} onNavigate={(t, category) => {
+          const map = { accounts: "akun", transactions: "transaksi", budgets: "anggaran", categories: "kategori" } as const;
+          if (t in map) {
+            if (t === "transactions") setF({ p: "2026-12", a: "", t: "", c: category ?? "", q: "" });
+            setTab(map[t as keyof typeof map]);
+            window.scrollTo(0, 0);
+          }
+        }} />
+      </>
+    );
+  }
 
   if (tab === "ringkasan") {
     const r = range(MONTH);
@@ -106,6 +135,13 @@ export function FinanceView() {
     return (
       <>
         {head}
+        <button type="button" className="w hlink" onClick={() => setTab("health")} aria-label={`Open Financial Health: ${fh.report.overall.label}`}>
+          <span className="hl-main">
+            <OverallBadge k={fh.report.overall.key} label={fh.report.overall.label} />
+            <span><b>Financial health</b><br /><span className="sub">{healthSummaryLine(fh.report)}</span></span>
+          </span>
+          <span className="btn sm" aria-hidden="true">See details <Icon name="chr" size={14} /></span>
+        </button>
         <div className="stats sec">
           <Stat label="Total balance" value={rp(total)} />
           <Stat label="Income Dec 2026" value={rp(inc)} />
@@ -138,9 +174,9 @@ export function FinanceView() {
         <div className="g">
           {list.map((a) => (
             <section className="w" key={a.id} style={a.archived ? { opacity: 0.8 } : undefined} aria-label={a.name}>
-              <div className="wh"><div><h2>{a.name}</h2><p>{a.type}{a.archived ? " · Archived" : ""}</p></div>{a.archived && <Badge kind="mu" icon="arch">Archived</Badge>}</div>
+              <div className="wh"><div><h2>{a.name}</h2><p>{a.type}{a.archived ? " · Archived" : ""}</p></div>{a.archived ? <Badge kind="mu" icon="arch">Archived</Badge> : <Badge kind={a.purpose === "emergency" ? "ac" : "mu"} icon={a.purpose === "emergency" ? "shield" : a.purpose === "spendable" ? "wallet" : "dot"}>{PURPOSE_LABELS[a.purpose]}</Badge>}</div>
               <Stat label="Current balance" value={rp(accountBalance(a, data.transactions))} />
-              <p className="sub" style={{ margin: "8px 0" }}>Opening balance {rp(a.openingBalance)} + related transactions</p>
+              <p className="sub" style={{ margin: "8px 0" }}>Opening balance {rp(a.openingBalance)} + related transactions · Purpose: {PURPOSE_LABELS[a.purpose]}</p>
               <div style={{ display: "flex", gap: 8 }}>
                 <button type="button" className="btn sm" onClick={() => d.accountDialog(a.id)}><Icon name="edit" size={14} /> Edit</button>
                 <button type="button" className="btn sm" onClick={() => {
@@ -241,6 +277,7 @@ export function FinanceView() {
         <button type="button" className="btn" onClick={() => d.categoryDialog(true)}><Icon name="plus" size={15} /> Subcategory</button>
         <button type="button" className="btn pri" onClick={() => d.categoryDialog()}><Icon name="plus" size={15} /> Category</button>
       </div>
+      <p className="sub" style={{ marginBottom: 10 }}>Essential, Fixed and Debt flags on expense categories feed <b>Financial Health</b>: essential vs discretionary spending, fixed bills in projections, and debt payments vs income.</p>
       <div className="cols">
         {(["expense", "income"] as const).map((k) => {
           const cs = data.categories.filter((c) => c.kind === k);
@@ -256,6 +293,16 @@ export function FinanceView() {
                         {!c.subcategories.length && <span className="sub">No subcategories</span>}
                       </div>
                     </div>
+                    {k === "expense" && (
+                      <div className="flags" role="group" aria-label={`${c.name} flags for Financial Health`}>
+                        {([["essential", "Essential"], ["fixed", "Fixed"], ["debt", "Debt"]] as const).map(([flag, lb]) => (
+                          <label className="chk" key={flag}>
+                            <input type="checkbox" checked={c[flag]} onChange={async (e) => { await repos.categories.update(c.name, { [flag]: e.target.checked }); await refresh(); }} />
+                            {lb}
+                          </label>
+                        ))}
+                      </div>
+                    )}
                     <button type="button" className="ibtn" aria-label={`Delete category ${c.name}`} onClick={() => {
                       const n = data.transactions.filter((x) => x.category === c.name).length;
                       const hasBud = data.budgets.some((b) => b.category === c.name);

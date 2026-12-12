@@ -2,8 +2,8 @@ import {
   AlertTriangle, Annoyed, Archive, ArrowDown, ArrowLeftRight, ArrowUp, BarChart3, Bell, Book, BookOpen, Calendar,
   Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock, Cloud, Download, Droplet, ExternalLink, Eye, EyeOff,
   FileText, Flame, Frown, GripVertical, Heart, House, Info, Laugh, LayoutDashboard, Link2, ListChecks, Lock, LogOut,
-  Mail, Meh, Menu, Moon, MoreHorizontal, Package, Pause, Pencil, Plus, Receipt, Search, ShieldCheck,
-  SlidersHorizontal, Smartphone, Smile, Sparkles, Star, Target, Trash2, TrendingUp, Upload, Wallet, X, Zap,
+  Equal, Mail, Meh, Menu, Moon, MoreHorizontal, OctagonAlert, Package, Pause, Pencil, Plus, Receipt, RotateCcw, Search, ShieldCheck,
+  SlidersHorizontal, Smartphone, Smile, Sparkles, Star, Target, Trash2, TrendingUp, Undo2, Upload, Wallet, X, Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -15,6 +15,7 @@ const MAP = {
   ext: ExternalLink, up: ArrowUp, down: ArrowDown, eye: Eye, eyeoff: EyeOff, lock: Lock, out: LogOut, dl: Download,
   ul: Upload, alert: AlertTriangle, clock: Clock, swap: ArrowLeftRight, more: MoreHorizontal, layout: LayoutDashboard,
   shield: ShieldCheck, menu: Menu, arch: Archive, pause: Pause, info: Info, dot: Circle, file: FileText, mail: Mail,
+  stop: OctagonAlert, undo: Undo2, reset: RotateCcw, eq: Equal,
   phone: Smartphone, drop: Droplet, moon: Moon, star: Star, cloud: Cloud,
   m1: Frown, m2: Annoyed, m3: Meh, m4: Smile, m5: Laugh,
 } satisfies Record<string, LucideIcon>;

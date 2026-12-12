@@ -58,7 +58,7 @@ export function Phase2Note({ children }: { children: ReactNode }) {
   );
 }
 
-export interface TabDef<K extends string> { key: K; label: string; chip?: string; disabled?: boolean }
+export interface TabDef<K extends string> { key: K; label: string; chip?: string; disabled?: boolean; adornment?: ReactNode }
 export function Tabs<K extends string>({ tabs, value, onChange, label }: { tabs: TabDef<K>[]; value: K; onChange?: (k: K) => void; label?: string }) {
   return (
     <div className="tabs" role="tablist" aria-label={label}>
@@ -66,6 +66,7 @@ export function Tabs<K extends string>({ tabs, value, onChange, label }: { tabs:
         <button key={t.key} type="button" className="tab" role="tab" aria-selected={value === t.key} disabled={t.disabled}
           style={t.disabled ? { opacity: 0.6 } : undefined} onClick={() => onChange?.(t.key)}>
           {t.label}
+          {t.adornment}
           {t.chip && <span className="chip" style={{ lineHeight: 1.4 }}>{t.chip}</span>}
         </button>
       ))}

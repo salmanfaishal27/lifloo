@@ -8,11 +8,12 @@ import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { FormError, TextField, useForm, type Errors } from "@/components/modal/form";
+import { HealthSettings } from "@/components/features/finance/health/health-settings";
 import { useLayoutDialog } from "@/components/features/overview/overview-view";
 import { endDemoSession } from "@/lib/auth/demo-session";
 import { formatDate, rp, type BackupRecord, type Preferences, type Snapshot } from "@/lib/domain";
 
-type STab = "pref" | "sec" | "priv" | "data";
+type STab = "pref" | "sec" | "priv" | "data" | "health";
 
 /* ---------- ekspor ---------- */
 type Dataset = "transactions" | "tasks" | "habits" | "goals" | "journal";
@@ -193,7 +194,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
   return (
     <>
       <PageHead sub="Preferences, security, privacy, backup, export, and restore." />
-      <Tabs<STab> value={tab} onChange={setTab} tabs={[{ key: "pref", label: "Preferences" }, { key: "sec", label: "Security" }, { key: "priv", label: "Privacy & AI" }, { key: "data", label: "Data & backup" }]} />
+      <Tabs<STab> value={tab} onChange={setTab} tabs={[{ key: "pref", label: "Preferences" }, { key: "sec", label: "Security" }, { key: "priv", label: "Privacy & AI" }, { key: "data", label: "Data & backup" }, { key: "health", label: "Financial health" }]} />
       {tab === "pref" && (
         <div className="cols">
           <Widget title="General preferences" sub="Saved automatically when changed">
@@ -248,6 +249,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
           ))}
         </section>
       )}
+      {tab === "health" && <HealthSettings />}
       {tab === "data" && (
         <div className="cols">
           <Widget title="Backup" sub="Data copies for recovery">
