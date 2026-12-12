@@ -293,7 +293,7 @@ Saran urutan nyata: **7 (bagian CI-001/002) dikerjakan lebih awal** karena murah
 
 ---
 
-## 8. Status perbaikan DB (hardening, 2026-12-12) — migrasi 7-9
+## 8. Status perbaikan DB (hardening, 2026-12-12) — migrasi 7-10
 | ID | Status | Migrasi / catatan |
 |---|---|---|
 | DB-001 | **Diperbaiki** (uji PGlite) | `20261212030000_cross_owner_integrity.sql`: 10 FK komposit (9 relasi + `bills.category_id`), `NOT VALID`→validasi, tidak menggagalkan migrasi pada data lama |
@@ -303,7 +303,7 @@ Saran urutan nyata: **7 (bagian CI-001/002) dikerjakan lebih awal** karena murah
 | DB-006 | **Diperbaiki** | `…030200_hardening_grants.sql`: `backup_runs` SELECT-only untuk authenticated (K5 diasumsikan: hanya job service_role yang menulis) |
 | DB-009 | **Diperbaiki di PGlite; verifikasi staging wajib** | EXECUTE dicabut dari PUBLIC/anon untuk fungsi non-RPC dan `jakarta_today` |
 | bills.category kind | **Diperbaiki** | trigger `bills_validate` (kategori expense) |
-| DB-002 / DB-007 | **DITUNDA** | menunggu keputusan pemilik K2 (model pembayaran utang & kontribusi tabungan); runner mencetak baris `DITUNDA`, semantik tidak diubah |
+| DB-002 / DB-007 | **Diperbaiki** (keputusan K2) | `…030300_debt_savings_progress.sql`: utang = expense ber-debt_id; setoran tabungan = sisi masuk transfer ke akun tertaut (CHECK + trigger + view + `record_transfer` opsional `p_savings_goal_id`); income ber-debt_id ditolak |
 | DB-008 | Dilewati | teoretis (butuh pengguna kedua; hanya membocorkan keberadaan UUID acak) |
 | DB-010, INFO-001..007 | Dilewati | bukan perbaikan DB berisiko rendah (adapter/info); INFO-004 (`created_at` dapat ditimpa) dan indeks FK dibiarkan |
 

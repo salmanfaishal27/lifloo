@@ -9,7 +9,7 @@ import { join } from "node:path";
 const repo = process.argv[2] ?? ".";
 const sdir = join(repo, "supabase");
 const db = new PGlite();
-let pass = 0, fail = 0, deferred = 0;
+let pass = 0, fail = 0;
 const OWNER = "11111111-1111-1111-1111-111111111111";
 const OTHER = "22222222-2222-2222-2222-222222222222";
 
@@ -251,9 +251,8 @@ await as("authenticated", OWNER, async () => {
   const txWith = (col, id) => q(`insert into public.transactions(tx_date,type,account_id,category_id,amount,${col}) values ('2026-12-12','expense',$1,$2,100,$3)`, [A.acc, A.catE, id]);
   await expectErr("X8 transactions.bill_id -> tagihan owner lain", "23503", () => txWith("bill_id", B.bill));
   await expectErr("X9 transactions.debt_id -> utang owner lain", "23503", () => txWith("debt_id", B.debt));
-  await expectErr("X10 transactions.savings_goal_id -> tabungan owner lain", "23503", () => txWith("savings_goal_id", B.sav));
-  await txWith("bill_id", A.bill); await txWith("debt_id", A.debt); await txWith("savings_goal_id", A.sav);
-  ok("transactions -> bill/debt/savings milik sendiri diterima");
+  await txWith("bill_id", A.bill); await txWith("debt_id", A.debt);
+  ok("transactions -> bill/debt milik sendiri diterima (savings: lihat DB-002)");
   await expectErr("X1 habit_checkins.habit_id -> habit owner lain", "23503", () => q("insert into public.habit_checkins(habit_id,checkin_date) values ($1,'2026-12-01')", [B.habit]));
   await q("insert into public.habit_checkins(habit_id,checkin_date) values ($1,'2026-12-01')", [A.habit]); ok("habit_checkins -> habit sendiri diterima");
   await expectErr("X2 milestones.goal_id -> goal owner lain", "23503", () => q("insert into public.milestones(goal_id,title) values ($1,'x')", [B.goal]));
@@ -371,16 +370,64 @@ await as("authenticated", OWNER, async () => {
   eq("dua sisi 'out' pada grup sama ditolak (unique)", await tryPair(`insert into public.transactions(tx_date,type,account_id,amount,transfer_group_id,transfer_direction) values ('2026-12-12','transfer','${A.acc}',5,'${grp}','out'),('2026-12-12','transfer','${C2}',5,'${grp}','out')`), "23505");
 });
 
-console.log("== DB-002: DITUNDA (menunggu keputusan pemilik K2) - hanya mencatat perilaku saat ini ==");
-await as("authenticated", OWNER, async () => {
-  const G = "77777777-7777-7777-7777-777777777777";
-  await db.exec(`begin; insert into public.transactions(tx_date,type,account_id,amount,transfer_group_id,transfer_direction,savings_goal_id) values
-    ('2026-12-12','transfer','${A.acc}',100,'${G}','out','${A.sav}'),('2026-12-12','transfer','${(await q("select id from public.accounts where name='A akun transfer'"))[0].id}',100,'${G}','in','${A.sav}'); commit;`);
-  const sv = (await q("select saved::text s from public.v_savings_progress where savings_goal_id=$1", [A.sav]))[0].s;
-  // A.sav sudah punya 100 dari uji DB-001 (expense ber-savings_goal_id) -> +200 dari dua sisi transfer = 300.
-  console.log(`  DITUNDA DB-002: v_savings_progress.saved=${sv} (transfer 100 dihitung dua kali; model benar menunggu K2). Tidak dihitung lulus/gagal.`);
-  deferred++;
-});
+console.log("== DB-002 (K2): progres utang = expense; tabungan = sisi masuk transfer ke akun tertaut ==");
+{
+  const prog = async (v, col, id, val) => (await q(`select ${val}::text x from public.${v} where ${col}=$1`, [id]))[0].x;
+  await as("authenticated", OWNER, async () => {
+    const savAcc = own(await q("insert into public.accounts(name,type) values ('A akun tabungan','savings') returning id"));
+    const otherAcc = own(await q("insert into public.accounts(name,type) values ('A akun bukan tabungan','bank') returning id"));
+    const sg = own(await q("insert into public.savings_goals(name,target_amount,account_id) values ('A tabungan tertaut',1000,$1) returning id", [savAcc]));
+    const ins = (type, extra, vals) => q(`insert into public.transactions(tx_date,type,account_id,category_id,amount,${extra}) values ('2026-12-12',$1,$2,$3,100,$4)`, [type, A.acc, type === "income" ? A.catI : A.catE, vals]);
+    // utang
+    const d = own(await q("insert into public.debts(name,principal) values ('A utang K2',5000) returning id"));
+    await ins("expense", "debt_id", d);
+    eq("utang: expense ber-debt_id dihitung paid=100", await prog("v_debt_progress", "debt_id", d, "paid"), "100");
+    await expectErr("utang: income ber-debt_id ditolak", "23514", () => ins("income", "debt_id", d));
+    await expectErr("utang: transfer ber-debt_id ditolak", "23514", () => q("insert into public.transactions(tx_date,type,account_id,amount,transfer_group_id,transfer_direction,debt_id) values ('2026-12-12','transfer',$1,5,gen_random_uuid(),'in',$2)", [A.acc, d]));
+    await expectErr("utang: debt_id milik owner lain ditolak", "23503", () => ins("expense", "debt_id", B.debt));
+    await q("update public.transactions set archived_at=now() where debt_id=$1", [d]);
+    eq("utang: expense terarsip tidak dihitung", await prog("v_debt_progress", "debt_id", d, "paid"), "0");
+    eq("utang: remaining = principal - paid", await prog("v_debt_progress", "debt_id", d, "remaining"), "5000");
+    // tabungan
+    const op = "88888888-8888-8888-8888-888888888888";
+    await q("select public.record_transfer($1,$2,$3,100,'2026-12-12','setor',$4)", [op, A.acc, savAcc, sg]);
+    eq("tabungan: transfer 100 -> saved 100 (bukan 200)", await prog("v_savings_progress", "savings_goal_id", sg, "saved"), "100");
+    await q("select public.record_transfer($1,$2,$3,100,'2026-12-12','setor',$4)", [op, A.acc, savAcc, sg]);
+    eq("tabungan: replay idempoten -> tetap 100", await prog("v_savings_progress", "savings_goal_id", sg, "saved"), "100");
+    await expectErr("tabungan: replay dengan target berbeda -> 23505", "23505", () => q("select public.record_transfer($1,$2,$3,100,'2026-12-12','setor',null)", [op, A.acc, savAcc]));
+    await expectErr("tabungan: transfer ke akun yang tidak tertaut ditolak", "23514", () => q("select public.record_transfer(gen_random_uuid(),$1,$2,100,'2026-12-12','x',$3)", [A.acc, otherAcc, sg]));
+    await expectErr("tabungan: target milik owner lain ditolak", "23503", () => q("select public.record_transfer(gen_random_uuid(),$1,$2,100,'2026-12-12','x',$3)", [A.acc, savAcc, B.sav]));
+    await expectErr("tabungan: expense ber-savings_goal_id ditolak", "23514", () => ins("expense", "savings_goal_id", sg));
+    await expectErr("tabungan: income ber-savings_goal_id ditolak", "23514", () => ins("income", "savings_goal_id", sg));
+    await expectErr("tabungan: sisi KELUAR ber-savings_goal_id ditolak", "23514", () => q("insert into public.transactions(tx_date,type,account_id,amount,transfer_group_id,transfer_direction,savings_goal_id) values ('2026-12-12','transfer',$1,5,gen_random_uuid(),'out',$2)", [A.acc, sg]));
+    await q("select public.record_transfer(gen_random_uuid(),$1,$2,50,'2026-12-12','tanpa target')", [A.acc, savAcc]);
+    eq("tabungan: transfer ke akun tabungan tanpa savings_goal_id tidak dihitung", await prog("v_savings_progress", "savings_goal_id", sg, "saved"), "100");
+    await q("select public.record_transfer(gen_random_uuid(),$1,$2,40,'2026-12-12','setor 2',$3)", [A.acc, savAcc, sg]);
+    eq("tabungan: dua setoran 100 + 40 = 140", await prog("v_savings_progress", "savings_goal_id", sg, "saved"), "140");
+    await q("select public.archive_transfer($1)", [op]);
+    eq("tabungan: setelah arsip setoran pertama -> 40", await prog("v_savings_progress", "savings_goal_id", sg, "saved"), "40");
+  });
+  // FK komposit sebagai lapis kedua (semua trigger user dimatikan sementara oleh superuser, hanya di uji)
+  await db.exec("alter table public.transactions disable trigger user");
+  await expectErr("savings_goal_id owner lain ditolak FK komposit (trigger dimatikan)", "23503", () => db.query(
+    "insert into public.transactions(owner_id,tx_date,type,account_id,amount,transfer_group_id,transfer_direction,savings_goal_id) values ($1,'2026-12-12','transfer',$2,5,gen_random_uuid(),'in',$3)", [OWNER, A.acc, B.sav]));
+  await db.exec("alter table public.transactions enable trigger user");
+  // data lama yang melanggar
+  const old = new PGlite();
+  await old.exec(readFileSync(join(sdir, "tests/prelude_pglite.sql"), "utf8"));
+  for (const m of migrations.filter((f) => f < "20261212030300")) await old.exec(readFileSync(join(sdir, "migrations", m), "utf8"));
+  await old.exec(`insert into auth.users(id,email) values ('${OWNER}','a@example.test');
+    insert into public.accounts(id,owner_id,name,type) values ('cccccccc-0000-0000-0000-000000000001','${OWNER}','a','bank');
+    insert into public.categories(id,owner_id,name,kind) values ('cccccccc-0000-0000-0000-000000000002','${OWNER}','gaji','income');
+    insert into public.debts(id,owner_id,name,principal) values ('cccccccc-0000-0000-0000-000000000003','${OWNER}','u',1000);
+    insert into public.transactions(owner_id,tx_date,type,account_id,category_id,amount,debt_id) values ('${OWNER}','2026-01-01','income','cccccccc-0000-0000-0000-000000000001','cccccccc-0000-0000-0000-000000000002',700,'cccccccc-0000-0000-0000-000000000003');`);
+  const mig10 = readFileSync(join(sdir, "migrations/20261212030300_debt_savings_progress.sql"), "utf8");
+  try { await old.exec(mig10); ok("migrasi 10 tidak gagal walau data lama melanggar"); } catch (e) { bad("migrasi 10 pada data lama", e.message); }
+  eq("data lama utuh (1 transaksi income ber-debt_id)", (await old.query("select count(*)::int n from public.transactions")).rows[0].n, 1);
+  eq("constraint tx_debt_only_expense tetap NOT VALID", (await old.query("select convalidated c from pg_constraint where conname='tx_debt_only_expense'")).rows[0].c, false);
+  eq("view utang mengabaikan income lama secara eksplisit (paid=0)", (await old.query("select paid::text p from public.v_debt_progress")).rows[0].p, "0");
+  await old.close();
+}
 
 console.log("== RLS: isolasi baca/tulis di SEMUA tabel + owner_id tak bisa diubah ==");
 const ALL = ["accounts","categories","bills","debts","savings_goals","transactions","budgets","habits","habit_checkins","goals","milestones","goal_logs","goal_task_links","journal_entries","assets","health_logs","agenda_items","app_settings","backup_runs"];
@@ -467,5 +514,5 @@ console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat sup
 console.log("  - klaim JWT nyata (request.jwt.claims JSON), peran supabase_admin/authenticator, PostgREST, default ACL Supabase");
 console.log("  - hook Before User Created terpasang di Auth, alur OAuth Google; concurrency dua koneksi pada advisory lock record_transfer");
 
-console.log(`\nHASIL: ${pass} lulus, ${fail} gagal, ${deferred} ditunda (DB-002, menunggu K2)`);
+console.log(`\nHASIL: ${pass} lulus, ${fail} gagal`);
 process.exit(fail ? 1 : 0);
