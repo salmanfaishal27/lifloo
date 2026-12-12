@@ -1,0 +1,9 @@
+# Salin ke .dev.vars (di-gitignore) untuk `npm run preview`. Hanya NAMA; isi nilai sendiri, jangan di-commit.
+NEXTJS_ENV=development
+# --- Tahap Supabase (belum dipakai kode saat ini) ---
+# NEXT_PUBLIC_SUPABASE_URL=
+# NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+# NOTION_TOKEN=
+# NOTION_DB_KNOWLEDGE=
+# NOTION_DB_GROWTH=
+# NOTION_DB_TASKS_MIRROR=

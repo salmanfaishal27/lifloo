@@ -1,0 +1,36 @@
+name: CI
+
+# Tanpa rahasia. Jalan di setiap push dan pull request.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm test
+      - name: Build OpenNext (menjalankan `next build` di dalamnya)
+        run: npm run build:cf
+      - name: Ukur bundel Worker (dry-run, tanpa login/kirim)
+        run: |
+          npx wrangler deploy --dry-run --outdir .wrangler/dry-run | tee dry-run.txt
+          ls -l .wrangler/dry-run/worker.js
+          gzip -9 -c .wrangler/dry-run/worker.js | wc -c | xargs echo "worker.js gzip bytes:"
+          grep -E "Total Upload" dry-run.txt >> "$GITHUB_STEP_SUMMARY" || true
