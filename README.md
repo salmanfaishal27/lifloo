@@ -1,6 +1,6 @@
 # LIFLOO — Personal Life OS
 
-Aplikasi manajemen kehidupan pribadi (single-user), web responsif + PWA, Bahasa Indonesia, mata uang IDR.
+Aplikasi manajemen kehidupan pribadi (single-user), web responsif + PWA, mata uang IDR. **Antarmuka (UI) berbahasa Inggris**; dokumen di `docs/` tetap Bahasa Indonesia.
 Dokumen produk: [docs/LIFLOO_Product_Foundation_v1.0.docx](docs/LIFLOO_Product_Foundation_v1.0.docx) ·
 arsitektur data: [docs/DATA-ARCHITECTURE.md](docs/DATA-ARCHITECTURE.md) ·
 status implementasi: [docs/IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md).

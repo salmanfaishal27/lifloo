@@ -28,7 +28,7 @@ interface DialogApi {
 const Ctx = createContext<DialogApi | null>(null);
 export function useDialog(): DialogApi {
   const c = useContext(Ctx);
-  if (!c) throw new Error("DialogProvider tidak ditemukan");
+  if (!c) throw new Error("DialogProvider not found");
   return c;
 }
 
@@ -138,20 +138,20 @@ function DialogView({ id, cfg, currentRef, close }: { id: number; cfg: DialogCon
         <div ref={dlgRef} className={`dlg ${cfg.wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={`dlg-t-${id}`}>
           <div className="dh">
             <h2 id={`dlg-t-${id}`}>{cfg.title}</h2>
-            <button className="ibtn" type="button" onClick={close} aria-label="Tutup dialog"><Icon name="x" size={18} /></button>
+            <button className="ibtn" type="button" onClick={close} aria-label="Close dialog"><Icon name="x" size={18} /></button>
           </div>
           {errCount > 0 && (
             <div className="al" role="alert">
               <Icon name="alert" size={16} />
-              <div>Periksa {errCount} isian yang ditandai sebelum menyimpan. Tidak ada data yang disimpan.</div>
+              <div>Check the {errCount} highlighted {errCount === 1 ? "field" : "fields"} before saving. Nothing has been saved.</div>
             </div>
           )}
           <form onSubmit={submit} noValidate>
             {cfg.render(form)}
             {!nofoot && (
               <div className="df">
-                <button type="button" className="btn" onClick={close}>Batal</button>
-                <button type="submit" className={`btn ${cfg.danger ? "dng" : "pri"}`} disabled={busy}>{cfg.submit ?? "Simpan"}</button>
+                <button type="button" className="btn" onClick={close}>Cancel</button>
+                <button type="submit" className={`btn ${cfg.danger ? "dng" : "pri"}`} disabled={busy}>{cfg.submit ?? "Save"}</button>
               </div>
             )}
           </form>

@@ -15,24 +15,24 @@ import {
 interface WidgetDef { title: string; sub: string; span2?: boolean; optional?: boolean; render: (ctx: WidgetCtx) => ReactNode }
 
 const DEFS: Record<string, WidgetDef> = {
-  cal: { title: "Monthly Grid", sub: "Pilih tanggal untuk ringkasan", render: (c) => <CalendarWidget ctx={c} /> },
-  activity: { title: "Radar Hari Ini", sub: "Ringkasan aktivitas tanggal terpilih", render: (c) => <ActivityWidget ctx={c} /> },
-  priority: { title: "Tugas Prioritas", sub: "Mendekati deadline dan terlambat", render: (c) => <PriorityWidget ctx={c} /> },
-  finance: { title: "Ringkasan Keuangan", sub: "Desember 2026", render: () => <FinanceWidget /> },
-  habits: { title: "Habit Streaks", sub: "Check-in hari ini & konsistensi", render: () => <HabitsWidget /> },
-  goals: { title: "Tujuan Aktif", sub: "Progres tujuan & milestone", render: () => <GoalsWidget /> },
-  upcoming: { title: "Agenda & Tagihan Mendatang", sub: "7 hari ke depan", render: () => <UpcomingWidget /> },
-  focus: { title: "High-Level Focus", sub: "Top 3 hari ini dan minggu ini", span2: true, render: (c) => <FocusWidget ctx={c} /> },
-  focusmode: { title: "Focus Mode", sub: "Prioritas eksekusi hari ini", render: (c) => <FocusModeWidget ctx={c} /> },
-  briefing: { title: "Daily Briefing", sub: "Target eksekusi & metrik utama", render: () => <BriefingWidget /> },
-  inbox: { title: "Inbox", sub: "Catatan cepat untuk diproses", render: () => <InboxWidget /> },
-  quote: { title: "Daily Inspiration", sub: "Kutipan motivasi hari ini", optional: true, render: () => <QuoteWidget /> },
-  vision: { title: "Vision Board", sub: "Inspirasi visual jangka panjang", optional: true, render: () => <VisionWidget /> },
-  links: { title: "Favorite Links", sub: "Akses cepat", optional: true, render: () => <LinksWidget /> },
-  values: { title: "Core Values", sub: "Nilai yang memandu perilaku", optional: true, render: () => <ValuesWidget /> },
+  cal: { title: "Monthly Grid", sub: "Pick a date for its summary", render: (c) => <CalendarWidget ctx={c} /> },
+  activity: { title: "Today's Radar", sub: "Activity summary for the selected date", render: (c) => <ActivityWidget ctx={c} /> },
+  priority: { title: "Priority Tasks", sub: "Due soon and overdue", render: (c) => <PriorityWidget ctx={c} /> },
+  finance: { title: "Finance Summary", sub: "December 2026", render: () => <FinanceWidget /> },
+  habits: { title: "Habit Streaks", sub: "Today's check-ins & consistency", render: () => <HabitsWidget /> },
+  goals: { title: "Active Goals", sub: "Goal & milestone progress", render: () => <GoalsWidget /> },
+  upcoming: { title: "Upcoming Agenda & Bills", sub: "Next 7 days", render: () => <UpcomingWidget /> },
+  focus: { title: "High-Level Focus", sub: "Top 3 for today and this week", span2: true, render: (c) => <FocusWidget ctx={c} /> },
+  focusmode: { title: "Focus Mode", sub: "Today's execution priorities", render: (c) => <FocusModeWidget ctx={c} /> },
+  briefing: { title: "Daily Briefing", sub: "Execution targets & key metrics", render: () => <BriefingWidget /> },
+  inbox: { title: "Inbox", sub: "Quick notes to process", render: () => <InboxWidget /> },
+  quote: { title: "Daily Inspiration", sub: "Today's motivational quote", optional: true, render: () => <QuoteWidget /> },
+  vision: { title: "Vision Board", sub: "Long-term visual inspiration", optional: true, render: () => <VisionWidget /> },
+  links: { title: "Favorite Links", sub: "Quick access", optional: true, render: () => <LinksWidget /> },
+  values: { title: "Core Values", sub: "Values that guide behavior", optional: true, render: () => <ValuesWidget /> },
 };
 
-/** Isi dialog Atur Layout; memakai useApp agar daftar ikut berubah setelah tiap aksi. */
+/** Contents of the Arrange Layout dialog; memakai useApp agar daftar ikut berubah setelah tiap aksi. */
 function LayoutEditor({ onClose }: { onClose: () => void }) {
   const { data, repos, refresh } = useApp();
   const toast = useToast();
@@ -44,24 +44,24 @@ function LayoutEditor({ onClose }: { onClose: () => void }) {
   }
   return (
     <>
-      <p className="sub" style={{ marginBottom: 8 }}>Tampilkan, sembunyikan, atau ubah urutan widget. Perubahan tersimpan otomatis.</p>
+      <p className="sub" style={{ marginBottom: 8 }}>Show, hide, or reorder widgets. Changes are saved automatically.</p>
       <div className="list">
         {ws.map((w, i) => (
           <div className="li" key={w.id}>
             <label className="chk grow">
               <input type="checkbox" checked={w.on} onChange={(e) => save(ws.map((x) => (x.id === w.id ? { ...x, on: e.target.checked } : x)))} />
-              <span>{DEFS[w.id].title}{DEFS[w.id].optional && <> <span className="chip">opsional</span></>}</span>
+              <span>{DEFS[w.id].title}{DEFS[w.id].optional && <> <span className="chip">optional</span></>}</span>
             </label>
-            <button type="button" className="ibtn" disabled={i === 0} aria-label={`Naikkan ${DEFS[w.id].title}`}
+            <button type="button" className="ibtn" disabled={i === 0} aria-label={`Move up ${DEFS[w.id].title}`}
               onClick={() => { const n = [...ws]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; save(n); }}><Icon name="up" size={16} /></button>
-            <button type="button" className="ibtn" disabled={i === ws.length - 1} aria-label={`Turunkan ${DEFS[w.id].title}`}
+            <button type="button" className="ibtn" disabled={i === ws.length - 1} aria-label={`Move down ${DEFS[w.id].title}`}
               onClick={() => { const n = [...ws]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; save(n); }}><Icon name="down" size={16} /></button>
           </div>
         ))}
       </div>
       <div className="df" style={{ marginTop: 12 }}>
-        <button type="button" className="btn" onClick={async () => { await save(ws.map((w) => ({ id: w.id, on: true }))); toast("Layout dikembalikan ke default"); }}>Kembalikan default</button>
-        <button type="button" className="btn pri" onClick={onClose}>Selesai</button>
+        <button type="button" className="btn" onClick={async () => { await save(ws.map((w) => ({ id: w.id, on: true }))); toast("Layout reset to default"); }}>Reset to default</button>
+        <button type="button" className="btn pri" onClick={onClose}>Done</button>
       </div>
     </>
   );
@@ -70,7 +70,7 @@ function LayoutEditor({ onClose }: { onClose: () => void }) {
 /** Membuka dialog Atur Layout (dipakai Overview dan Settings). */
 export function useLayoutDialog() {
   const dlg = useDialog();
-  return () => dlg.open({ title: "Atur layout Overview", nofoot: true, render: (f) => <LayoutEditor onClose={f.close} /> });
+  return () => dlg.open({ title: "Arrange Overview layout", nofoot: true, render: (f) => <LayoutEditor onClose={f.close} /> });
 }
 
 export function OverviewView() {
@@ -86,9 +86,9 @@ export function OverviewView() {
       date, setDate, focusRefs,
       refText: (id) => refTextOf(data, id),
       addFocus: (id) => {
-        if (focusRefs.includes(id)) { toast("Sudah ada di Focus Mode", "info"); return; }
+        if (focusRefs.includes(id)) { toast("Already in Focus Mode", "info"); return; }
         setRefs([...focusRefs, id]);
-        toast("Ditambahkan ke Focus Mode", "zap");
+        toast("Added to Focus Mode", "zap");
       },
       removeFocus: (id) => setRefs(focusRefs.filter((x) => x !== id)),
       clearFocus: () => setRefs([]),
@@ -102,15 +102,15 @@ export function OverviewView() {
   return (
     <>
       <div className="bar2">
-        <div className="live"><i />LIFLOO PERSONAL COMMAND CENTER <span>· <Icon name="check" size={12} /> Tersimpan otomatis</span></div>
+        <div className="live"><i />LIFLOO PERSONAL COMMAND CENTER <span>· <Icon name="check" size={12} /> Autosaved</span></div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn" onClick={openLayout}><Icon name="layout" size={15} /> Layout</button>
           <button type="button" className={`btn ${focusMode ? "on" : ""}`} aria-pressed={focusMode} onClick={() => setFocusMode((x) => !x)}>
-            <Icon name="zap" size={15} />{focusMode ? "Keluar Focus Mode" : "Masuk Focus Mode"}
+            <Icon name="zap" size={15} />{focusMode ? "Exit Focus Mode" : "Enter Focus Mode"}
           </button>
         </div>
       </div>
-      {focusMode && <Alert kind="inf" icon="info" role="status">Focus Mode aktif: hanya menampilkan prioritas, tugas, dan habit. Widget lain tersembunyi sementara.</Alert>}
+      {focusMode && <Alert kind="inf" icon="info" role="status">Focus Mode is on: showing only priorities, tasks, and habits. Other widgets are temporarily hidden.</Alert>}
       {list.length ? (
         <div className="g">
           {list.map((w) => {
@@ -119,11 +119,11 @@ export function OverviewView() {
           })}
         </div>
       ) : (
-        <div className="empty">Semua widget disembunyikan. <button type="button" className="btn sm" onClick={openLayout}>Atur Layout</button></div>
+        <div className="empty">All widgets are hidden. <button type="button" className="btn sm" onClick={openLayout}>Arrange Layout</button></div>
       )}
       <footer className="sub" style={{ marginTop: 26, borderTop: "1px solid #2b2435", paddingTop: 12, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
         <span>LIFLOO · PERSONAL COMMAND CENTER</span>
-        <span>Data contoh · {fmt(today)}</span>
+        <span>Sample data · {fmt(today)}</span>
       </footer>
     </>
   );

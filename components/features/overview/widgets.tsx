@@ -43,10 +43,10 @@ export function CalendarWidget({ ctx }: { ctx: WidgetCtx }) {
   for (let i = 0; i < lead; i++) cells.push(<span key={`l${i}`} />);
   for (let d = 1; d <= dim; d++) {
     const ds = `${calM}-${String(d).padStart(2, "0")}`;
-    const ev = data.agenda.some((a) => a.date === ds) || data.tasks.some((t) => t.dueDate === ds && t.status !== "Selesai") || data.bills.some((b) => b.dueDate === ds && !b.paid);
+    const ev = data.agenda.some((a) => a.date === ds) || data.tasks.some((t) => t.dueDate === ds && t.status !== "Done") || data.bills.some((b) => b.dueDate === ds && !b.paid);
     cells.push(
       <button key={ds} type="button" className={`cd ${ds === today ? "td" : ""}`} aria-pressed={ds === ctx.date} onClick={() => ctx.setDate(ds)}
-        aria-label={`${d} ${MONTHS_LONG[m - 1]} ${y}${ds === today ? ", hari ini" : ""}${ev ? ", ada agenda" : ""}`}>
+        aria-label={`${d} ${MONTHS_LONG[m - 1]} ${y}${ds === today ? ", today" : ""}${ev ? ", has events" : ""}`}>
         {d}{ev && <i />}
       </button>,
     );
@@ -57,16 +57,16 @@ export function CalendarWidget({ ctx }: { ctx: WidgetCtx }) {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
           <b>{MONTHS_LONG[m - 1]} {y}</b>
           <span>
-            <button type="button" className="ibtn" onClick={() => shift(-1)} aria-label="Bulan sebelumnya"><Icon name="chl" size={16} /></button>
-            <button type="button" className="ibtn" onClick={() => shift(1)} aria-label="Bulan berikutnya"><Icon name="chr" size={16} /></button>
+            <button type="button" className="ibtn" onClick={() => shift(-1)} aria-label="Previous month"><Icon name="chl" size={16} /></button>
+            <button type="button" className="ibtn" onClick={() => shift(1)} aria-label="Next month"><Icon name="chr" size={16} /></button>
           </span>
         </div>
         <div className="cal">
-          {["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((x) => <span key={x} className="dn">{x}</span>)}
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => <span key={x} className="dn">{x}</span>)}
           {cells}
         </div>
       </div>
-      <p className="sub" style={{ marginTop: 10 }}><Icon name="dot" size={10} /> Titik kecil = ada agenda, tugas, atau tagihan. Dipilih: <ExtFmt d={ctx.date} /></p>
+      <p className="sub" style={{ marginTop: 10 }}><Icon name="dot" size={10} /> A small dot means an event, task, or bill is due. Selected: <ExtFmt d={ctx.date} /></p>
     </>
   );
 }
@@ -80,14 +80,14 @@ export function ActivityWidget({ ctx }: { ctx: WidgetCtx }) {
   const { data, today, fmt, checkinSet } = useApp();
   const d = ctx.date;
   const ev = data.agenda.filter((a) => a.date === d);
-  const tk = data.tasks.filter((t) => t.dueDate === d && t.status !== "Selesai");
+  const tk = data.tasks.filter((t) => t.dueDate === d && t.status !== "Done");
   const hb = data.habits.filter((h) => !h.archived && isScheduled(h, d));
   const hd = hb.filter((h) => hasCheckin(h, d, checkinSet)).length;
   return (
     <>
       <div className="sub" style={{ marginBottom: 8, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
         <b style={{ color: "var(--tx)" }}>{DAY_NAMES[dayOfWeek(d)]}, {fmt(d)}</b>
-        {d !== today ? <button type="button" className="btn sm" onClick={() => ctx.setDate(today)}>Kembali ke hari ini</button> : <Badge kind="ac">Hari ini</Badge>}
+        {d !== today ? <button type="button" className="btn sm" onClick={() => ctx.setDate(today)}>Back to today</button> : <Badge kind="ac">Today</Badge>}
       </div>
       <div className="list">
         {ev.map((e) => (
@@ -95,18 +95,18 @@ export function ActivityWidget({ ctx }: { ctx: WidgetCtx }) {
             <span className="sub" style={{ width: 44 }}>{e.time}</span>
             <Icon name={e.done ? "check" : "clock"} size={15} />
             <div className="grow"><div className="t">{e.title}</div></div>
-            {e.done ? <Badge kind="ok" icon="check">Selesai</Badge> : <Badge kind="mu">Mendatang</Badge>}
+            {e.done ? <Badge kind="ok" icon="check">Done</Badge> : <Badge kind="mu">Upcoming</Badge>}
           </div>
         ))}
         {tk.map((t) => (
           <div className="li" key={t.id}>
-            <span className="sub" style={{ width: 44 }}>Tugas</span><Icon name="tasks" size={15} />
+            <span className="sub" style={{ width: 44 }}>Task</span><Icon name="tasks" size={15} />
             <div className="grow"><div className="t">{t.title}</div></div><PriorityBadge value={t.priority} />
           </div>
         ))}
-        {!ev.length && !tk.length && <Empty>Tidak ada agenda atau tugas pada tanggal ini.</Empty>}
+        {!ev.length && !tk.length && <Empty>No events or tasks on this date.</Empty>}
       </div>
-      <p className="sub" style={{ marginTop: 8 }}><Icon name="flame" size={13} /> Habit terjadwal: {hb.length} · sudah check-in: {hd}</p>
+      <p className="sub" style={{ marginTop: 8 }}><Icon name="flame" size={13} /> Scheduled habits: {hb.length} · checked in: {hd}</p>
     </>
   );
 }
@@ -116,26 +116,26 @@ export function PriorityWidget({ ctx }: { ctx: WidgetCtx }) {
   const { data, today } = useApp();
   const { toggleDone } = useTaskActions();
   const od = data.tasks.filter((t) => isOverdue(t, today));
-  const l = data.tasks.filter((t) => t.status !== "Selesai")
+  const l = data.tasks.filter((t) => t.status !== "Done")
     .sort((a, b) => Number(isOverdue(b, today)) - Number(isOverdue(a, today)) || (a.dueDate || "9").localeCompare(b.dueDate || "9")).slice(0, 5);
   return (
     <>
-      {od.length > 0 && <Alert role="status" style={{ marginBottom: 8 }}><b>{od.length} tugas terlambat.</b> Selesaikan atau jadwalkan ulang.</Alert>}
+      {od.length > 0 && <Alert role="status" style={{ marginBottom: 8 }}><b>{od.length} overdue {od.length === 1 ? "task" : "tasks"}.</b> Complete or reschedule.</Alert>}
       <div className="list">
         {l.map((t) => (
           <div className="li drag" draggable key={t.id} onDragStart={dragStart(t.id)}>
-            <Check on={false} label={`Selesaikan tugas: ${t.title}`} onToggle={() => toggleDone(t.id)} />
+            <Check on={false} label={`Complete task: ${t.title}`} onToggle={() => toggleDone(t.id)} />
             <div className="grow">
               <div className="t">{t.title}</div>
               <div className="s">{isOverdue(t, today) ? <Badge kind="er" icon="alert">{dueLabel(t.dueDate, false, today, data.workspace.prefs.dateFormat)}</Badge> : dueLabel(t.dueDate, false, today, data.workspace.prefs.dateFormat)} · {t.area}</div>
             </div>
             <PriorityBadge value={t.priority} />
-            <button type="button" className="ibtn" onClick={() => ctx.addFocus(t.id)} aria-label={`Tambahkan ke Focus Mode: ${t.title}`} title="Tambahkan ke Focus Mode"><Icon name="zap" size={16} /></button>
+            <button type="button" className="ibtn" onClick={() => ctx.addFocus(t.id)} aria-label={`Add to Focus Mode: ${t.title}`} title="Add to Focus Mode"><Icon name="zap" size={16} /></button>
           </div>
         ))}
-        {!l.length && <Empty>Semua tugas selesai.</Empty>}
+        {!l.length && <Empty>All tasks are done.</Empty>}
       </div>
-      <Link href="/activities" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>Lihat semua tugas <Icon name="chr" size={14} /></Link>
+      <Link href="/activities" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>View all tasks <Icon name="chr" size={14} /></Link>
     </>
   );
 }
@@ -159,14 +159,14 @@ export function FinanceWidget() {
   const st = budgetStatus(p);
   return (
     <>
-      <Stat label={`Saldo total (${activeAccounts(data.accounts).length} akun)`} value={rp(total)} style={{ marginBottom: 10 }} valueStyle={{ fontSize: 24 }} />
+      <Stat label={`Total balance (${activeAccounts(data.accounts).length} ${activeAccounts(data.accounts).length === 1 ? "account" : "accounts"})`} value={rp(total)} style={{ marginBottom: 10 }} valueStyle={{ fontSize: 24 }} />
       <div className="stats" style={{ marginBottom: 12 }}>
-        <Stat label="Pemasukan" value={`+ ${rp(inc)}`} valueStyle={{ color: "var(--ok)" }} />
-        <Stat label="Pengeluaran" value={`− ${rp(ex)}`} />
+        <Stat label="Income" value={`+ ${rp(inc)}`} valueStyle={{ color: "var(--ok)" }} />
+        <Stat label="Expenses" value={`− ${rp(ex)}`} />
       </div>
-      <Metric label={`Anggaran terpakai: ${rp(bs)} dari ${rp(bt)}`} value={`${Math.round(p)}%`} pct={p} kind={st.level === "melebihi" ? "er" : st.level === "hampir" ? "wn" : ""} />
+      <Metric label={`Budget used: ${rp(bs)} of ${rp(bt)}`} value={`${Math.round(p)}%`} pct={p} kind={st.level === "melebihi" ? "er" : st.level === "hampir" ? "wn" : ""} />
       <p className="sub" style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 5 }}><BudgetBadge status={st} /></p>
-      <Link href="/finance" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Buka Finance <Icon name="chr" size={14} /></Link>
+      <Link href="/finance" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Open Finance <Icon name="chr" size={14} /></Link>
     </>
   );
 }
@@ -184,13 +184,13 @@ export function HabitsWidget() {
     if (hasCheckin(h, today, checkinSet)) {
       await repos.checkins.remove(id, today);
       await refresh();
-      toast(`Check-in dibatalkan: ${h.name}`, "info");
+      toast(`Check-in undone: ${h.name}`, "info");
     } else {
       await repos.checkins.add({ habitId: id, date: today, note: "", time: "09:41" });
       await refresh();
       // streak setelah check-in: hitung dengan himpunan yang sudah ditambah
       const s = streak(h, new Set([...checkinSet, `${id}|${today}`]), today);
-      toast(`Check-in ${h.name} · streak ${s} hari`, "flame");
+      toast(`${h.name} checked in · ${s}-day streak`, "flame");
     }
   }
   return (
@@ -200,16 +200,16 @@ export function HabitsWidget() {
           const sc = isScheduled(h, today), c = hasCheckin(h, today, checkinSet), st = streak(h, checkinSet, today);
           return (
             <button key={h.id} type="button" className={`hb ${c ? "dn" : ""}`} onClick={() => toggle(h.id)} disabled={!sc} style={!sc ? { opacity: 0.7, cursor: "default" } : undefined}
-              aria-pressed={c} aria-label={`${h.name}: streak ${st} hari, ${!sc ? "tidak dijadwalkan hari ini" : c ? "sudah check-in" : "belum check-in"}`}>
+              aria-pressed={c} aria-label={`${h.name}: ${st}-day streak, ${!sc ? "not scheduled today" : c ? "checked in" : "not checked in"}`}>
               <span style={{ display: "flex", gap: 4, alignItems: "center" }}><Icon name="flame" size={14} /><b>{st}</b></span>
               <span>{h.name}</span>
-              <small>{!sc ? "Libur hari ini" : c ? "✓ Sudah" : "Belum"}</small>
+              <small>{!sc ? "Off today" : c ? "✓ Done" : "Pending"}</small>
             </button>
           );
         })}
       </div>
-      <div style={{ marginTop: 12 }}><Metric label="Check-in hari ini" value={`${done} / ${sched.length}`} pct={sched.length ? (done / sched.length) * 100 : 0} /></div>
-      <p className="sub" style={{ marginTop: 8 }}>Ketuk habit untuk check-in hari ini. Ketuk lagi untuk membatalkan.</p>
+      <div style={{ marginTop: 12 }}><Metric label="Today's check-ins" value={`${done} / ${sched.length}`} pct={sched.length ? (done / sched.length) * 100 : 0} /></div>
+      <p className="sub" style={{ marginTop: 8 }}>Tap a habit to check in for today. Tap again to undo.</p>
     </>
   );
 }
@@ -217,7 +217,7 @@ export function HabitsWidget() {
 /* ---------- Tujuan Aktif ---------- */
 export function GoalsWidget() {
   const { data, fmt } = useApp();
-  const gs = data.goals.filter((g) => g.status === "Aktif");
+  const gs = data.goals.filter((g) => g.status === "Active");
   const bal = (id?: string) => { const a = data.accounts.find((x) => x.id === id); return a ? accountBalance(a, data.transactions) : undefined; };
   return (
     <>
@@ -227,14 +227,14 @@ export function GoalsWidget() {
           return (
             <div className="li" key={g.id} style={{ flexDirection: "column", alignItems: "stretch", gap: 5 }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b style={{ fontSize: 13.5 }}>{g.name}</b><b>{p.pct}%</b></div>
-              <div className="bar" role="progressbar" aria-label={`Progres ${g.name}`} aria-valuenow={p.pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${p.pct}%` }} /></div>
+              <div className="bar" role="progressbar" aria-label={`${g.name} progress`} aria-valuenow={p.pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${p.pct}%` }} /></div>
               <div className="s">{p.label} · target {fmt(g.dueDate)}</div>
             </div>
           );
         })}
-        {!gs.length && <Empty>Belum ada tujuan aktif.</Empty>}
+        {!gs.length && <Empty>No active goals yet.</Empty>}
       </div>
-      <Link href="/goals" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>Buka Goals <Icon name="chr" size={14} /></Link>
+      <Link href="/goals" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>Open Goals <Icon name="chr" size={14} /></Link>
     </>
   );
 }
@@ -247,18 +247,18 @@ export function UpcomingWidget() {
     const d = addDays(today, i);
     data.agenda.filter((a) => a.date === d).forEach((e) => { if (!(i === 0 && e.done)) it.push({ d, icon: "cal", t: e.title, s: e.time, k: "Agenda" }); });
   }
-  data.bills.filter((b) => !b.paid && b.dueDate <= addDays(today, 14)).forEach((b) => it.push({ d: b.dueDate, icon: "receipt", t: b.name, s: rp(b.amount), k: "Tagihan", late: b.dueDate < today }));
+  data.bills.filter((b) => !b.paid && b.dueDate <= addDays(today, 14)).forEach((b) => it.push({ d: b.dueDate, icon: "receipt", t: b.name, s: rp(b.amount), k: "Bill", late: b.dueDate < today }));
   it.sort((a, b) => a.d.localeCompare(b.d));
   return (
     <div className="list">
       {it.slice(0, 7).map((x, i) => (
         <div className="li" key={i}>
           <Icon name={x.icon} size={16} />
-          <div className="grow"><div className="t">{x.t}</div><div className="s">{x.k} · {x.d === today ? "Hari ini" : fmt(x.d)} · {x.s}</div></div>
-          {x.late && <Badge kind="er" icon="alert">Terlambat</Badge>}
+          <div className="grow"><div className="t">{x.t}</div><div className="s">{x.k} · {x.d === today ? "Today" : fmt(x.d)} · {x.s}</div></div>
+          {x.late && <Badge kind="er" icon="alert">Overdue</Badge>}
         </div>
       ))}
-      {!it.length && <Empty>Tidak ada agenda atau tagihan dalam waktu dekat.</Empty>}
+      {!it.length && <Empty>No upcoming events or bills.</Empty>}
     </div>
   );
 }
@@ -285,8 +285,8 @@ export function FocusWidget({ ctx }: { ctx: WidgetCtx }) {
         {data.workspace.top3[key].map((x, i) => (
           <div className="drag" style={{ display: "flex", gap: 8, alignItems: "center" }} draggable key={x[0]} onDragStart={dragStart(x[0])}>
             <span className="num">{i + 1}</span>
-            <Top3Input id={x[0]} value={x[1]} label={`${title} prioritas ${i + 1}`} />
-            <button type="button" className="ibtn" onClick={() => ctx.addFocus(x[0])} aria-label={`Tambahkan prioritas ${i + 1} ke Focus Mode`} title="Ke Focus Mode"><Icon name="zap" size={16} /></button>
+            <Top3Input id={x[0]} value={x[1]} label={`${title} priority ${i + 1}`} />
+            <button type="button" className="ibtn" onClick={() => ctx.addFocus(x[0])} aria-label={`Add priority ${i + 1} to Focus Mode`} title="Send to Focus Mode"><Icon name="zap" size={16} /></button>
           </div>
         ))}
       </div>
@@ -295,10 +295,10 @@ export function FocusWidget({ ctx }: { ctx: WidgetCtx }) {
   return (
     <>
       <div className="cols" style={{ marginTop: 2 }}>
-        {col("TOP 3 HARI INI", fmt(today), "target", "day")}
-        {col("TOP 3 MINGGU INI", "8–14 Des", "cal", "week")}
+        {col("TODAY'S TOP 3", fmt(today), "target", "day")}
+        {col("THIS WEEK'S TOP 3", "8–14 Dec", "cal", "week")}
       </div>
-      <p className="sub" style={{ marginTop: 10 }}>Ubah teks langsung. Seret prioritas ke Focus Mode, atau tekan ikon petir (alternatif tanpa seret).</p>
+      <p className="sub" style={{ marginTop: 10 }}>Edit the text directly. Drag a priority into Focus Mode, or press the lightning icon (no-drag alternative).</p>
     </>
   );
 }
@@ -309,19 +309,19 @@ export function FocusModeWidget({ ctx }: { ctx: WidgetCtx }) {
   const f = ctx.focusRefs.filter((r) => ctx.refText(r));
   return (
     <>
-      <div className={`drop ${over ? "over" : ""}`} aria-label="Area Focus Mode"
+      <div className={`drop ${over ? "over" : ""}`} aria-label="Focus Mode area"
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); const id = e.dataTransfer.getData("text/plain"); if (id && ctx.refText(id)) ctx.addFocus(id); }}>
         {f.length ? f.map((r) => (
           <div className="fi" key={r}>
             <Icon name="target" size={14} /><span style={{ flex: 1 }}>{ctx.refText(r)}</span>
-            <button type="button" className="ibtn" onClick={() => ctx.removeFocus(r)} aria-label={`Hapus dari Focus Mode: ${ctx.refText(r)}`}><Icon name="x" size={15} /></button>
+            <button type="button" className="ibtn" onClick={() => ctx.removeFocus(r)} aria-label={`Remove from Focus Mode: ${ctx.refText(r)}`}><Icon name="x" size={15} /></button>
           </div>
-        )) : <div className="empty" style={{ margin: "auto" }}>Seret prioritas ke sini<br />atau tekan ikon petir pada prioritas.</div>}
+        )) : <div className="empty" style={{ margin: "auto" }}>Drag a priority here<br />or press the lightning icon on a priority.</div>}
       </div>
       <div className="sub" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
-        <span>{f.length} item fokus</span>
-        <button type="button" className="btn sm" onClick={ctx.clearFocus}>Kosongkan</button>
+        <span>{f.length} focus {f.length === 1 ? "item" : "items"}</span>
+        <button type="button" className="btn sm" onClick={ctx.clearFocus}>Clear</button>
       </div>
     </>
   );
@@ -331,18 +331,18 @@ export function FocusModeWidget({ ctx }: { ctx: WidgetCtx }) {
 export function BriefingWidget() {
   const { data, today, checkinSet } = useApp();
   const tt = data.tasks.filter((t) => t.dueDate === today);
-  const td = tt.filter((t) => t.status === "Selesai").length;
+  const td = tt.filter((t) => t.status === "Done").length;
   const sched = data.habits.filter((h) => !h.archived && isScheduled(h, today));
   const hd = sched.filter((h) => hasCheckin(h, today, checkinSet)).length;
   const id = data.inbox.filter((x) => x.done).length;
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <Metric label="Tugas jatuh tempo hari ini selesai" value={`${td} / ${tt.length}`} pct={tt.length ? (td / tt.length) * 100 : 0} />
-        <Metric label="Check-in habit" value={`${hd} / ${sched.length}`} pct={sched.length ? (hd / sched.length) * 100 : 0} />
-        <Metric label="Inbox diproses" value={`${id} / ${data.inbox.length}`} pct={data.inbox.length ? (id / data.inbox.length) * 100 : 0} />
+        <Metric label="Tasks due today completed" value={`${td} / ${tt.length}`} pct={tt.length ? (td / tt.length) * 100 : 0} />
+        <Metric label="Habit check-ins" value={`${hd} / ${sched.length}`} pct={sched.length ? (hd / sched.length) * 100 : 0} />
+        <Metric label="Inbox processed" value={`${id} / ${data.inbox.length}`} pct={data.inbox.length ? (id / data.inbox.length) * 100 : 0} />
       </div>
-      <div className="card" style={{ marginTop: 12, fontSize: 12.5, color: "#cfc6da" }}>Pilih tiga hasil yang membuat hari ini bermakna. Lindungi waktunya sebelum menambah tugas lain.</div>
+      <div className="card" style={{ marginTop: 12, fontSize: 12.5, color: "#cfc6da" }}>Pick three outcomes that make today meaningful. Protect their time before adding other tasks.</div>
     </>
   );
 }
@@ -356,23 +356,23 @@ export function InboxWidget() {
   async function toTask(id: string) {
     const x = data.inbox.find((i) => i.id === id)!;
     const due = addDays(today, 3);
-    await repos.tasks.create({ title: x.title, description: "", status: "Belum mulai", priority: "Sedang", area: "Pekerjaan", startDate: "", dueDate: due });
+    await repos.tasks.create({ title: x.title, description: "", status: "Not started", priority: "Medium", area: "Work", startDate: "", dueDate: due });
     await repos.inbox.remove(id);
     await refresh();
-    toast(`Dijadikan tugas dengan deadline ${fmt(due)}`);
+    toast(`Converted to a task due ${fmt(due)}`);
   }
   return (
     <>
       <div className="list">
         {data.inbox.map((x) => (
           <div className={`li ${x.done ? "done" : ""}`} key={x.id}>
-            <Check on={x.done} label={`Tandai diproses: ${x.title}`} onToggle={() => act(() => repos.inbox.update(x.id, { done: !x.done }))} />
+            <Check on={x.done} label={`Mark as processed: ${x.title}`} onToggle={() => act(() => repos.inbox.update(x.id, { done: !x.done }))} />
             <span className="grow t">{x.title}</span>
-            <button type="button" className="ibtn" onClick={() => toTask(x.id)} aria-label={`Jadikan tugas: ${x.title}`} title="Jadikan tugas"><Icon name="tasks" size={15} /></button>
-            <button type="button" className="ibtn" onClick={() => act(() => repos.inbox.remove(x.id))} aria-label={`Hapus: ${x.title}`}><Icon name="x" size={15} /></button>
+            <button type="button" className="ibtn" onClick={() => toTask(x.id)} aria-label={`Convert to task: ${x.title}`} title="Convert to task"><Icon name="tasks" size={15} /></button>
+            <button type="button" className="ibtn" onClick={() => act(() => repos.inbox.remove(x.id))} aria-label={`Delete: ${x.title}`}><Icon name="x" size={15} /></button>
           </div>
         ))}
-        {!data.inbox.length && <Empty>Inbox kosong.</Empty>}
+        {!data.inbox.length && <Empty>Inbox is empty.</Empty>}
       </div>
       <form style={{ display: "flex", gap: 8, marginTop: 10 }} onSubmit={async (e) => {
         e.preventDefault();
@@ -382,9 +382,9 @@ export function InboxWidget() {
         await refresh();
         setText("");
       }}>
-        <label className="sr" htmlFor="inb">Tambah item inbox</label>
-        <input id="inb" className="in" placeholder="Tambah item…" value={text} onChange={(e) => setText(e.target.value)} />
-        <button className="btn" type="submit" aria-label="Tambah item inbox"><Icon name="plus" size={16} /></button>
+        <label className="sr" htmlFor="inb">Add inbox item</label>
+        <input id="inb" className="in" placeholder="Add item…" value={text} onChange={(e) => setText(e.target.value)} />
+        <button className="btn" type="submit" aria-label="Add inbox item"><Icon name="plus" size={16} /></button>
       </form>
     </>
   );
@@ -397,7 +397,7 @@ export function QuoteWidget() {
       <div style={{ width: 48, height: 48, borderRadius: 99, background: "linear-gradient(135deg,#f0a6d5,#a77be8,#3d64a9)", padding: 2, marginBottom: 16 }}>
         <div style={{ width: "100%", height: "100%", borderRadius: 99, background: "#20162e" }} />
       </div>
-      <p style={{ maxWidth: 310, fontSize: 16, fontWeight: 500, fontStyle: "italic", lineHeight: 1.7, color: "#eee6f7" }}>“Kamu tidak harus hebat untuk memulai, tetapi kamu harus memulai untuk menjadi hebat.”</p>
+      <p style={{ maxWidth: 310, fontSize: 16, fontWeight: 500, fontStyle: "italic", lineHeight: 1.7, color: "#eee6f7" }}>“You don&apos;t have to be great to start, but you have to start to be great.”</p>
       <p className="sub" style={{ marginTop: 10 }}>— Zig Ziglar</p>
     </div>
   );
@@ -405,11 +405,11 @@ export function QuoteWidget() {
 
 export function VisionWidget() {
   return (
-    <div className="vb" role="img" aria-label="Papan visi: Bangun hidup dengan niat">
-      <span style={{ left: 12, top: 12, background: "rgba(0,0,0,.5)", borderRadius: 8, padding: "2px 9px", fontSize: 12 }}>Visi 2027</span>
+    <div className="vb" role="img" aria-label="Vision board: Build a life with intention">
+      <span style={{ left: 12, top: 12, background: "rgba(0,0,0,.5)", borderRadius: 8, padding: "2px 9px", fontSize: 12 }}>Vision 2027</span>
       <div style={{ left: 16, right: 16, bottom: 16 }}>
-        <div style={{ fontSize: 19, fontWeight: 600 }}>Membangun hidup dengan niat.</div>
-        <div style={{ fontSize: 12.5, color: "#ddd4e8", marginTop: 3 }}>Kesehatan · Kebebasan · Bertumbuh · Makna</div>
+        <div style={{ fontSize: 19, fontWeight: 600 }}>Building a life with intention.</div>
+        <div style={{ fontSize: 12.5, color: "#ddd4e8", marginTop: 3 }}>Health · Freedom · Growth · Meaning</div>
       </div>
     </div>
   );
@@ -425,8 +425,8 @@ export function LinksWidget() {
         {links.map((l, i) => (
           <div className="lk" key={`${l[0]}${i}`}>
             <Icon name="link" size={14} />
-            <a href={l[1]} target="_blank" rel="noreferrer">{l[0]}<span className="sr"> (buka tab baru)</span></a>
-            <button type="button" className="ibtn" onClick={async () => { await repos.workspace.update({ links: links.filter((_, j) => j !== i) }); await refresh(); }} aria-label={`Hapus tautan ${l[0]}`}><Icon name="x" size={14} /></button>
+            <a href={l[1]} target="_blank" rel="noreferrer">{l[0]}<span className="sr"> (opens in a new tab)</span></a>
+            <button type="button" className="ibtn" onClick={async () => { await repos.workspace.update({ links: links.filter((_, j) => j !== i) }); await refresh(); }} aria-label={`Remove link ${l[0]}`}><Icon name="x" size={14} /></button>
           </div>
         ))}
       </div>
@@ -439,9 +439,9 @@ export function LinksWidget() {
         await refresh();
         setText("");
       }}>
-        <label className="sr" htmlFor="lkn">Tambah tautan</label>
-        <input id="lkn" className="in" placeholder="Nama situs atau URL" value={text} onChange={(e) => setText(e.target.value)} />
-        <button className="btn" type="submit" aria-label="Tambah tautan"><Icon name="plus" size={16} /></button>
+        <label className="sr" htmlFor="lkn">Add link</label>
+        <input id="lkn" className="in" placeholder="Site name or URL" value={text} onChange={(e) => setText(e.target.value)} />
+        <button className="btn" type="submit" aria-label="Add link"><Icon name="plus" size={16} /></button>
       </form>
     </>
   );
@@ -451,7 +451,7 @@ export function ValuesWidget() {
   const icons: IconName[] = ["shield", "trend", "zap", "heart", "home", "target"];
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-      {["Integritas", "Bertumbuh", "Kebebasan", "Kesehatan", "Keluarga", "Konsistensi"].map((v, i) => (
+      {["Integrity", "Growth", "Freedom", "Health", "Family", "Consistency"].map((v, i) => (
         <div key={v} className="stat" style={{ display: "flex", gap: 8, alignItems: "center", padding: 12 }}>
           <span style={{ color: "var(--ac2)" }}><Icon name={icons[i]} size={17} /></span>{v}
         </div>

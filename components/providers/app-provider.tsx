@@ -20,7 +20,7 @@ interface AppContext {
 const Ctx = createContext<AppContext | null>(null);
 export function useApp(): AppContext {
   const c = useContext(Ctx);
-  if (!c) throw new Error("AppProvider tidak ditemukan");
+  if (!c) throw new Error("AppProvider not found");
   return c;
 }
 

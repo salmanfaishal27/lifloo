@@ -11,7 +11,7 @@ import {
   type Account, type AccountType, type Transaction,
 } from "@/lib/domain";
 
-const ACC_TYPES: AccountType[] = ["Bank", "Tunai", "E-wallet", "Tabungan", "Investasi"];
+const ACC_TYPES: AccountType[] = ["Bank", "Cash", "E-wallet", "Savings", "Investment"];
 
 export function useFinanceDialogs() {
   const { data, repos, refresh, today } = useApp();
@@ -26,8 +26,8 @@ export function useFinanceDialogs() {
     const ex = id ? data.transactions.find((t) => t.id === id) : undefined;
     const k0 = (ex?.kind === "income" ? "income" : ex?.kind === "expense" ? "expense" : kind);
     dlg.open({
-      title: ex ? "Ubah transaksi" : kind === "income" ? "Catat pemasukan" : "Catat pengeluaran",
-      submit: ex ? "Simpan perubahan" : "Simpan transaksi",
+      title: ex ? "Edit transaction" : kind === "income" ? "Add income" : "Add expense",
+      submit: ex ? "Save changes" : "Save transaction",
       initial: ex
         ? { type: k0, date: ex.date, amt: String(ex.amount), acc: ex.accountId, cat: ex.category, sub: ex.subcategory, note: ex.note }
         : { type: k0, date: today, amt: "", acc: "a1", cat: catsOf(k0)[0].name, sub: "", note: "" },
@@ -36,30 +36,30 @@ export function useFinanceDialogs() {
         const cat = data.categories.find((c) => c.name === f.str("cat"));
         return (
           <>
-            <SelectField name="type" label="Jenis" options={[["expense", "Pengeluaran"], ["income", "Pemasukan"]]}
+            <SelectField name="type" label="Type" options={[["expense", "Expense"], ["income", "Income"]]}
               onValueChange={(v, ff) => ff.patch({ cat: catsOf(v === "income" ? "income" : "expense")[0].name, sub: "" })} />
             <div className="row2">
-              <TextField name="date" label="Tanggal" type="date" req />
-              <TextField name="amt" label="Nominal (Rp)" req num placeholder="150000" hint="Angka saja, contoh 150000 atau 150.000" />
+              <TextField name="date" label="Date" type="date" req />
+              <TextField name="amt" label="Amount (Rp)" req num placeholder="150000" hint="Numbers only, e.g. 150000 or 150,000" />
             </div>
-            <SelectField name="acc" label="Akun" req options={accOpts(ex?.accountId)} />
+            <SelectField name="acc" label="Account" req options={accOpts(ex?.accountId)} />
             <div className="row2">
-              <SelectField name="cat" label="Kategori" req options={catsOf(type).map((c) => c.name)} onValueChange={(_, ff) => ff.patch({ sub: "" })} />
-              <SelectField name="sub" label="Subkategori" options={[["", "— Tanpa —"], ...(cat?.subcategories ?? [])]} />
+              <SelectField name="cat" label="Category" req options={catsOf(type).map((c) => c.name)} onValueChange={(_, ff) => ff.patch({ sub: "" })} />
+              <SelectField name="sub" label="Subcategory" options={[["", "— None —"], ...(cat?.subcategories ?? [])]} />
             </div>
-            <TextField name="note" label="Catatan" placeholder="Opsional" />
+            <TextField name="note" label="Note" placeholder="Optional" />
           </>
         );
       },
       onSubmit: async (d) => {
         const e: Errors = {};
         const date = String(d.date), type = d.type === "income" ? "income" : "expense";
-        if (!isValidDate(date)) e.date = "Tanggal tidak valid. Gunakan format tanggal yang benar.";
+        if (!isValidDate(date)) e.date = "Invalid date. Use a valid date.";
         const a = parseAmount(d.amt);
-        if (isNaN(a)) e.amt = "Nominal wajib diisi dengan angka, contoh 150000.";
-        else if (a <= 0) e.amt = "Nominal harus lebih dari 0. Untuk uang keluar, pilih jenis Pengeluaran.";
-        if (!d.acc) e.acc = "Pilih akun.";
-        if (!d.cat) e.cat = "Pilih kategori.";
+        if (isNaN(a)) e.amt = "Amount is required and must be a number, e.g. 150000.";
+        else if (a <= 0) e.amt = "Amount must be greater than 0. For money going out, choose the Expense type.";
+        if (!d.acc) e.acc = "Select an account.";
+        if (!d.cat) e.cat = "Select a category.";
         if (Object.keys(e).length) return e;
         const rec = { date, kind: type, amount: Math.round(a), accountId: String(d.acc), category: String(d.cat), subcategory: String(d.sub || ""), note: String(d.note).trim() } as const;
         const projected: Transaction[] = ex
@@ -70,43 +70,43 @@ export function useFinanceDialogs() {
         await refresh();
         const acc = data.accounts.find((x) => x.id === rec.accountId)!;
         const bud = data.budgets.find((b) => b.category === rec.category && b.month === monthOf(rec.date));
-        const extra = type === "expense" && bud ? ` · anggaran ${rec.category} ${Math.round((spentInCategory(projected, rec.category, monthOf(rec.date)) / bud.amount) * 100)}%` : "";
-        toast(`${type === "income" ? "Pemasukan" : "Pengeluaran"} ${rp(rec.amount)} tersimpan. Saldo ${acc.name} ${rp(accountBalance(acc, projected))}${extra}`);
+        const extra = type === "expense" && bud ? ` · ${rec.category} budget ${Math.round((spentInCategory(projected, rec.category, monthOf(rec.date)) / bud.amount) * 100)}%` : "";
+        toast(`${type === "income" ? "Income" : "Expense"} of ${rp(rec.amount)} saved. ${acc.name} balance: ${rp(accountBalance(acc, projected))}${extra}`);
       },
     });
   }
 
   function transferDialog() {
     dlg.open({
-      title: "Transfer antar-akun", submit: "Simpan transfer",
+      title: "Transfer between accounts", submit: "Save transfer",
       initial: { date: today, from: "a1", to: "a4", amt: "", note: "" },
       render: () => (
         <>
-          <Alert kind="inf" icon="info" style={{ marginBottom: 12 }}>Transfer tidak dihitung sebagai pemasukan atau pengeluaran.</Alert>
+          <Alert kind="inf" icon="info" style={{ marginBottom: 12 }}>Transfers are not counted as income or expenses.</Alert>
           <div className="row2">
-            <SelectField name="from" label="Dari akun" req options={accOpts()} />
-            <SelectField name="to" label="Ke akun" req options={accOpts()} />
+            <SelectField name="from" label="From account" req options={accOpts()} />
+            <SelectField name="to" label="To account" req options={accOpts()} />
           </div>
           <div className="row2">
-            <TextField name="date" label="Tanggal" type="date" req />
-            <TextField name="amt" label="Nominal (Rp)" req num />
+            <TextField name="date" label="Date" type="date" req />
+            <TextField name="amt" label="Amount (Rp)" req num />
           </div>
-          <TextField name="note" label="Catatan" placeholder="Opsional" />
+          <TextField name="note" label="Note" placeholder="Optional" />
         </>
       ),
       onSubmit: async (d) => {
         const e: Errors = {};
         const from = String(d.from), to = String(d.to);
-        if (!isValidDate(String(d.date))) e.date = "Tanggal tidak valid.";
+        if (!isValidDate(String(d.date))) e.date = "Invalid date.";
         const a = parseAmount(d.amt);
         const fromAcc = data.accounts.find((x) => x.id === from);
-        if (isNaN(a) || a <= 0) e.amt = "Nominal harus berupa angka lebih dari 0.";
-        else if (from !== to && fromAcc && a > accountBalance(fromAcc, data.transactions)) e.amt = `Saldo akun asal tidak cukup (tersedia ${rp(accountBalance(fromAcc, data.transactions))}).`;
-        if (from === to) e.to = "Akun tujuan harus berbeda dari akun asal.";
+        if (isNaN(a) || a <= 0) e.amt = "Amount must be a number greater than 0.";
+        else if (from !== to && fromAcc && a > accountBalance(fromAcc, data.transactions)) e.amt = `Insufficient balance in the source account (${rp(accountBalance(fromAcc, data.transactions))} available).`;
+        if (from === to) e.to = "Destination account must differ from the source account.";
         if (Object.keys(e).length) return e;
         await repos.transactions.create({ date: String(d.date), kind: "transfer", amount: Math.round(a), accountId: from, toAccountId: to, category: "", subcategory: "", note: String(d.note).trim() || "Transfer" });
         await refresh();
-        toast(`Transfer ${rp(a)} tersimpan: ${accName(from)} → ${accName(to)}`);
+        toast(`Transfer of ${rp(a)} saved: ${accName(from)} → ${accName(to)}`);
       },
     });
   }
@@ -114,28 +114,28 @@ export function useFinanceDialogs() {
   function accountDialog(id?: string) {
     const a: Account | undefined = id ? data.accounts.find((x) => x.id === id) : undefined;
     dlg.open({
-      title: a ? "Ubah akun" : "Tambah akun", submit: "Simpan",
+      title: a ? "Edit account" : "Add account", submit: "Save",
       initial: a ? { name: a.name, type: a.type, open: String(a.openingBalance) } : { name: "", type: "Bank", open: "0" },
       render: () => (
         <>
-          <TextField name="name" label="Nama akun" req />
-          <SelectField name="type" label="Jenis" options={ACC_TYPES} />
-          <TextField name="open" label="Saldo awal (Rp)" req num hint="Saldo akun = saldo awal + transaksi terkait." />
+          <TextField name="name" label="Account name" req />
+          <SelectField name="type" label="Type" options={ACC_TYPES} />
+          <TextField name="open" label="Opening balance (Rp)" req num hint="Account balance = opening balance + related transactions." />
         </>
       ),
       onSubmit: async (d) => {
         const e: Errors = {};
         const name = String(d.name).trim();
-        if (!name) e.name = "Nama akun wajib diisi.";
-        else if (data.accounts.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) e.name = "Nama akun sudah dipakai.";
+        if (!name) e.name = "Account name is required.";
+        else if (data.accounts.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) e.name = "Account name is already in use.";
         const o = parseAmount(d.open);
-        if (isNaN(o) || o < 0) e.open = "Saldo awal harus angka 0 atau lebih.";
+        if (isNaN(o) || o < 0) e.open = "Opening balance must be 0 or more.";
         if (Object.keys(e).length) return e;
         const rec = { name, type: d.type as AccountType, openingBalance: Math.round(o) };
         if (a) await repos.accounts.update(a.id, rec);
         else await repos.accounts.create(rec);
         await refresh();
-        toast("Akun tersimpan");
+        toast("Account saved");
       },
     });
   }
@@ -145,52 +145,52 @@ export function useFinanceDialogs() {
     const existing = category ? data.budgets.find((b) => b.category === category && b.month === month) : undefined;
     const free = data.categories.filter((c) => c.kind === "expense" && !data.budgets.some((b) => b.category === c.name && b.month === month)).map((c) => c.name);
     dlg.open({
-      title: category ? "Ubah anggaran" : "Tetapkan anggaran", submit: "Simpan",
+      title: category ? "Edit budget" : "Set budget", submit: "Save",
       initial: { cat: category ?? free[0] ?? "", amt: existing ? String(existing.amount) : "" },
       render: () => (
         <>
           {category
-            ? <div className="fld"><span className="lbl">Kategori</span><b>{category}</b></div>
-            : <SelectField name="cat" label="Kategori" req options={free} />}
-          <div className="hint" style={{ marginBottom: 10 }}>Periode: Desember 2026</div>
-          <TextField name="amt" label="Anggaran (Rp)" req num />
+            ? <div className="fld"><span className="lbl">Category</span><b>{category}</b></div>
+            : <SelectField name="cat" label="Category" req options={free} />}
+          <div className="hint" style={{ marginBottom: 10 }}>Period: December 2026</div>
+          <TextField name="amt" label="Budget (Rp)" req num />
         </>
       ),
       onSubmit: async (d) => {
         const a = parseAmount(d.amt);
-        if (isNaN(a) || a <= 0) return { amt: "Anggaran harus angka lebih dari 0." };
+        if (isNaN(a) || a <= 0) return { amt: "Budget must be a number greater than 0." };
         await repos.budgets.upsert({ month, category: String(d.cat), amount: Math.round(a) });
         await refresh();
-        toast(`Anggaran ${d.cat} diperbarui: ${rp(a)}`);
+        toast(`${d.cat} budget updated: ${rp(a)}`);
       },
     });
   }
 
   function categoryDialog(sub = false) {
     dlg.open({
-      title: sub ? "Tambah subkategori" : "Tambah kategori", submit: "Simpan",
+      title: sub ? "Add subcategory" : "Add category", submit: "Save",
       initial: { t: "expense", name: "", c: data.categories[0].name },
       render: () => (
         <>
           {sub
-            ? <SelectField name="c" label="Kategori induk" options={data.categories.map((c): [string, string] => [c.name, `${c.name} (${c.kind === "income" ? "pemasukan" : "pengeluaran"})`])} />
-            : <SelectField name="t" label="Jenis" options={[["expense", "Pengeluaran"], ["income", "Pemasukan"]]} />}
-          <TextField name="name" label="Nama" req />
+            ? <SelectField name="c" label="Parent category" options={data.categories.map((c): [string, string] => [c.name, `${c.name} (${c.kind === "income" ? "income" : "expense"})`])} />
+            : <SelectField name="t" label="Type" options={[["expense", "Expense"], ["income", "Income"]]} />}
+          <TextField name="name" label="Name" req />
         </>
       ),
       onSubmit: async (d) => {
         const n = String(d.name).trim();
-        if (!n) return { name: "Nama wajib diisi." };
+        if (!n) return { name: "Name is required." };
         if (sub) {
           const c = data.categories.find((x) => x.name === d.c)!;
-          if (c.subcategories.some((x) => x.toLowerCase() === n.toLowerCase())) return { name: "Subkategori sudah ada." };
+          if (c.subcategories.some((x) => x.toLowerCase() === n.toLowerCase())) return { name: "Subcategory already exists." };
           await repos.categories.addSubcategory(c.name, n);
         } else {
-          if (data.categories.some((x) => x.name.toLowerCase() === n.toLowerCase())) return { name: "Kategori sudah ada." };
+          if (data.categories.some((x) => x.name.toLowerCase() === n.toLowerCase())) return { name: "Category already exists." };
           await repos.categories.create({ name: n, kind: d.t === "income" ? "income" : "expense", subcategories: [] });
         }
         await refresh();
-        toast("Tersimpan");
+        toast("Saved");
       },
     });
   }

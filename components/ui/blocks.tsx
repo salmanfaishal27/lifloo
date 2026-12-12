@@ -53,7 +53,7 @@ export function Phase2Note({ children }: { children: ReactNode }) {
   return (
     <div className="ph">
       <Icon name="info" size={16} />
-      <div><b>Fase 2 — pratinjau ringkas.</b> {children}</div>
+      <div><b>Phase 2 — quick preview.</b> {children}</div>
     </div>
   );
 }
@@ -82,8 +82,8 @@ export function Check({ on, label, onToggle }: { on: boolean; label: string; onT
 }
 
 export function MoodBadge({ mood }: { mood: number }) {
-  const L: Record<number, string> = { 1: "Sangat berat", 2: "Berat", 3: "Biasa", 4: "Baik", 5: "Sangat baik" };
+  const L: Record<number, string> = { 1: "Very low", 2: "Low", 3: "Okay", 4: "Good", 5: "Great" };
   if (!mood) return null;
   return <span className="mood b-ac bdg"><Icon name={`m${mood}` as IconName} size={14} />{mood} · {L[mood]}</span>;
 }
-export const MOOD_LABELS: Record<number, string> = { 1: "Sangat berat", 2: "Berat", 3: "Biasa", 4: "Baik", 5: "Sangat baik" };
+export const MOOD_LABELS: Record<number, string> = { 1: "Very low", 2: "Low", 3: "Okay", 4: "Good", 5: "Great" };

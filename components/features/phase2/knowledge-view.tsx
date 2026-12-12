@@ -19,32 +19,32 @@ export function KnowledgeView() {
 
   function newNote() {
     dlg.open({
-      title: "Catatan baru", submit: "Simpan", initial: { t: "", x: "", tags: "" },
+      title: "New note", submit: "Save", initial: { t: "", x: "", tags: "" },
       render: () => (
         <>
-          <TextField name="t" label="Judul" req />
-          <TextAreaField name="x" label="Isi" />
-          <TextField name="tags" label="Tag" hint="Pisahkan dengan koma" />
+          <TextField name="t" label="Title" req />
+          <TextAreaField name="x" label="Content" />
+          <TextField name="tags" label="Tag" hint="Separate with commas" />
         </>
       ),
       onSubmit: async (d) => {
-        if (!String(d.t).trim()) return { t: "Judul wajib diisi." };
+        if (!String(d.t).trim()) return { t: "Title is required." };
         await repos.notes.create({ title: String(d.t).trim(), text: String(d.x).trim(), tags: String(d.tags).split(",").map((x) => x.trim().toLowerCase()).filter(Boolean), date: today });
         await refresh();
-        toast("Catatan tersimpan");
+        toast("Note saved");
       },
     });
   }
 
   return (
     <>
-      <PageHead sub="Catatan, ide, dan referensi dengan tag.">
-        <button type="button" className="btn pri keep" onClick={newNote}><Icon name="plus" size={15} /><span className="lb">Catatan baru</span></button>
+      <PageHead sub="Notes, ideas, and references with tags.">
+        <button type="button" className="btn pri keep" onClick={newNote}><Icon name="plus" size={15} /><span className="lb">New note</span></button>
       </PageHead>
-      <Phase2Note>Pencarian berdasarkan judul, isi, atau tag.</Phase2Note>
+      <Phase2Note>Search by title, content, or tag.</Phase2Note>
       <div className="fbar">
-        <input className="in" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari catatan…" aria-label="Cari catatan" style={{ flex: "2 1 220px" }} />
-        <select className="in" aria-label="Filter tag" value={tag} onChange={(e) => setTag(e.target.value)}><option value="">Semua tag</option>{tags.map((t) => <option key={t}>{t}</option>)}</select>
+        <input className="in" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes…" aria-label="Search notes" style={{ flex: "2 1 220px" }} />
+        <select className="in" aria-label="Tag filter" value={tag} onChange={(e) => setTag(e.target.value)}><option value="">All tags</option>{tags.map((t) => <option key={t}>{t}</option>)}</select>
       </div>
       <div className="g">
         {l.map((n) => (
@@ -52,14 +52,14 @@ export function KnowledgeView() {
             <p style={{ color: "#ddd5e8", marginBottom: 10 }}>{n.text}</p>
             <div className="chips">{n.tags.map((t) => <span className="chip" key={t}>#{t}</span>)}</div>
             <div style={{ marginTop: "auto", paddingTop: 10 }}>
-              <button type="button" className="btn sm dng" onClick={() => dlg.confirm("Hapus catatan?", <><b>{n.title}</b> akan dihapus permanen.</>, "Hapus", async () => { await repos.notes.remove(n.id); await refresh(); })}>
-                <Icon name="trash" size={14} /> Hapus
+              <button type="button" className="btn sm dng" onClick={() => dlg.confirm("Delete note?", <><b>{n.title}</b> will be permanently deleted.</>, "Delete", async () => { await repos.notes.remove(n.id); await refresh(); })}>
+                <Icon name="trash" size={14} /> Delete
               </button>
             </div>
           </Widget>
         ))}
       </div>
-      {!l.length && <Empty>Tidak ada catatan yang cocok.</Empty>}
+      {!l.length && <Empty>No matching notes.</Empty>}
     </>
   );
 }

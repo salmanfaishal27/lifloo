@@ -11,11 +11,11 @@ import { SelectField, TextAreaField, TextField, type Errors } from "@/components
 import { accountBalance, goalProgress, isValidDate, parseAmount, type Goal, type GoalStatus } from "@/lib/domain";
 
 function StatusBadge({ s }: { s: GoalStatus }) {
-  if (s === "Aktif") return <Badge kind="ok" icon="dot">Aktif</Badge>;
-  if (s === "Selesai") return <Badge kind="ok" icon="check">Selesai</Badge>;
-  if (s === "Dijeda") return <Badge kind="wn" icon="pause">Dijeda</Badge>;
-  if (s === "Dibatalkan") return <Badge kind="mu" icon="x">Dibatalkan</Badge>;
-  return <Badge kind="in" icon="clock">Direncanakan</Badge>;
+  if (s === "Active") return <Badge kind="ok" icon="dot">Active</Badge>;
+  if (s === "Done") return <Badge kind="ok" icon="check">Done</Badge>;
+  if (s === "Paused") return <Badge kind="wn" icon="pause">Paused</Badge>;
+  if (s === "Cancelled") return <Badge kind="mu" icon="x">Cancelled</Badge>;
+  return <Badge kind="in" icon="clock">Planned</Badge>;
 }
 
 export function GoalsView() {
@@ -32,57 +32,57 @@ export function GoalsView() {
   function goalDialog(id?: string) {
     const e0 = id ? data.goals.find((x) => x.id === id) : undefined;
     dlg.open({
-      title: e0 ? "Ubah tujuan" : "Tujuan baru", wide: true, submit: "Simpan",
+      title: e0 ? "Edit goal" : "New goal", wide: true, submit: "Save",
       initial: e0
         ? { n: e0.name, d: e0.description, cat: e0.category, st: e0.status, due: e0.dueDate, method: e0.method, target: String(e0.target ?? ""), unit: e0.unit ?? "", cur: String(e0.current ?? 0) }
-        : { n: "", d: "", cat: "Keuangan", st: "Aktif", due: "2027-06-30", method: "milestone", target: "", unit: "", cur: "0" },
+        : { n: "", d: "", cat: "Finance", st: "Active", due: "2027-06-30", method: "milestone", target: "", unit: "", cur: "0" },
       render: (f) => (
         <>
-          <TextField name="n" label="Nama tujuan" req />
-          <TextAreaField name="d" label="Deskripsi" />
+          <TextField name="n" label="Goal name" req />
+          <TextAreaField name="d" label="Description" />
           <div className="row2">
-            <SelectField name="cat" label="Kategori" options={["Keuangan", "Karier", "Kesehatan", "Belajar", "Keluarga", "Pribadi"]} />
-            <SelectField name="st" label="Status" options={["Direncanakan", "Aktif", "Dijeda", "Selesai", "Dibatalkan"]} />
+            <SelectField name="cat" label="Category" options={["Finance", "Career", "Health", "Learning", "Family", "Personal"]} />
+            <SelectField name="st" label="Status" options={["Planned", "Active", "Paused", "Done", "Cancelled"]} />
           </div>
           <div className="row2">
-            <TextField name="due" label="Tanggal target" type="date" req />
-            <SelectField name="method" label="Ukuran keberhasilan" options={[["milestone", "Milestone selesai"], ["nilai", "Nilai terukur"]]} />
+            <TextField name="due" label="Target date" type="date" req />
+            <SelectField name="method" label="Success measure" options={[["milestone", "Milestones completed"], ["nilai", "Measured value"]]} />
           </div>
           {f.str("method") === "nilai" && !e0?.linkedAccountId && (
             <>
               <div className="row2">
-                <TextField name="target" label="Nilai target" req num />
-                <TextField name="unit" label="Satuan" req placeholder="km, kg, Rp" />
+                <TextField name="target" label="Target value" req num />
+                <TextField name="unit" label="Unit" req placeholder="km, kg, Rp" />
               </div>
-              <TextField name="cur" label="Nilai saat ini" num />
+              <TextField name="cur" label="Current value" num />
             </>
           )}
         </>
       ),
       onSubmit: async (d) => {
         const e: Errors = {};
-        if (!String(d.n).trim()) e.n = "Nama tujuan wajib diisi.";
-        if (!isValidDate(String(d.due))) e.due = "Tanggal target wajib diisi dengan benar.";
+        if (!String(d.n).trim()) e.n = "Goal name is required.";
+        if (!isValidDate(String(d.due))) e.due = "Enter a valid target date.";
         const measured = d.method === "nilai" && !e0?.linkedAccountId;
         let tg = 0, cu = 0;
         if (measured) {
           tg = parseAmount(d.target);
-          if (isNaN(tg) || tg <= 0) e.target = "Target harus angka lebih dari 0.";
-          if (!String(d.unit).trim()) e.unit = "Satuan wajib diisi.";
+          if (isNaN(tg) || tg <= 0) e.target = "Target must be a number greater than 0.";
+          if (!String(d.unit).trim()) e.unit = "Unit is required.";
           cu = parseAmount(d.cur || "0");
-          if (isNaN(cu) || cu < 0) e.cur = "Nilai saat ini harus angka 0 atau lebih.";
+          if (isNaN(cu) || cu < 0) e.cur = "Current value must be 0 or more.";
         }
         if (Object.keys(e).length) return e;
         const rec: Partial<Goal> = { name: String(d.n).trim(), description: String(d.d).trim(), category: String(d.cat), status: d.st as GoalStatus, dueDate: String(d.due), method: d.method as Goal["method"] };
         if (measured) { rec.target = tg; rec.unit = String(d.unit).trim(); rec.current = cu; }
         if (e0) {
-          await repos.goals.update(e0.id, { ...rec, log: e0.status !== d.st ? [[today, `Status diubah ke ${d.st}`], ...e0.log] : e0.log });
+          await repos.goals.update(e0.id, { ...rec, log: e0.status !== d.st ? [[today, `Status changed to ${d.st}`], ...e0.log] : e0.log });
         } else {
-          const created = await repos.goals.create({ ...(rec as Omit<Goal, "id" | "milestones" | "log">), milestones: [], log: [[today, "Tujuan dibuat"]] });
+          const created = await repos.goals.create({ ...(rec as Omit<Goal, "id" | "milestones" | "log">), milestones: [], log: [[today, "Goal created"]] });
           setSel(created.id);
         }
         await refresh();
-        toast("Tujuan tersimpan");
+        toast("Goal saved");
       },
     });
   }
@@ -91,33 +91,33 @@ export function GoalsView() {
     const goal = data.goals.find((x) => x.id === gid)!;
     const m = mid ? goal.milestones.find((x) => x.id === mid) : undefined;
     dlg.open({
-      title: m ? "Ubah milestone" : "Milestone baru", submit: "Simpan", initial: m ? { t: m.title, due: m.dueDate } : { t: "", due: "" },
-      render: () => (<><TextField name="t" label="Nama milestone" req /><TextField name="due" label="Tanggal target" type="date" /></>),
+      title: m ? "Edit milestone" : "New milestone", submit: "Save", initial: m ? { t: m.title, due: m.dueDate } : { t: "", due: "" },
+      render: () => (<><TextField name="t" label="Milestone name" req /><TextField name="due" label="Target date" type="date" /></>),
       onSubmit: async (d) => {
         const e: Errors = {};
-        if (!String(d.t).trim()) e.t = "Nama milestone wajib diisi.";
-        if (d.due && !isValidDate(String(d.due))) e.due = "Tanggal tidak valid.";
+        if (!String(d.t).trim()) e.t = "Milestone name is required.";
+        if (d.due && !isValidDate(String(d.due))) e.due = "Invalid date.";
         if (Object.keys(e).length) return e;
         const title = String(d.t).trim(), dueDate = String(d.due);
         if (m) await repos.goals.update(gid, { milestones: goal.milestones.map((x) => (x.id === m.id ? { ...x, title, dueDate } : x)) });
-        else await repos.goals.update(gid, { milestones: [...goal.milestones, { id: `m${Date.now()}`, title, dueDate, done: false }], log: [[today, `Milestone "${title}" ditambahkan`], ...goal.log] });
+        else await repos.goals.update(gid, { milestones: [...goal.milestones, { id: `m${Date.now()}`, title, dueDate, done: false }], log: [[today, `Milestone "${title}" added`], ...goal.log] });
         await refresh();
-        toast("Milestone tersimpan");
+        toast("Milestone saved");
       },
     });
   }
 
   function valueDialog(goal: Goal) {
     dlg.open({
-      title: `Perbarui nilai: ${goal.name}`, submit: "Simpan", initial: { cur: String(goal.current ?? 0) },
-      render: () => <TextField name="cur" label={`Nilai saat ini (${goal.unit})`} req num hint={`Target ${goal.target} ${goal.unit}`} />,
+      title: `Update value: ${goal.name}`, submit: "Save", initial: { cur: String(goal.current ?? 0) },
+      render: () => <TextField name="cur" label={`Current value (${goal.unit})`} req num hint={`Target: ${goal.target} ${goal.unit}`} />,
       onSubmit: async (d) => {
         const c = parseAmount(d.cur);
-        if (isNaN(c) || c < 0) return { cur: "Nilai harus angka 0 atau lebih." };
+        if (isNaN(c) || c < 0) return { cur: "Value must be 0 or more." };
         const next = { ...goal, current: c };
-        await repos.goals.update(goal.id, { current: c, log: [[today, `Nilai diperbarui ke ${c} ${goal.unit}`], ...goal.log] });
+        await repos.goals.update(goal.id, { current: c, log: [[today, `Value updated to ${c} ${goal.unit}`], ...goal.log] });
         await refresh();
-        toast(`Progres diperbarui: ${goalProgress(next).pct}%`);
+        toast(`Progress updated: ${goalProgress(next).pct}%`);
       },
     });
   }
@@ -126,70 +126,70 @@ export function GoalsView() {
     const m = goal.milestones.find((x) => x.id === mid)!;
     const done = !m.done;
     const milestones = goal.milestones.map((x) => (x.id === mid ? { ...x, done, doneOn: done ? today : undefined } : x));
-    await repos.goals.update(goal.id, { milestones, log: [[today, `Milestone "${m.title}" ${done ? "selesai" : "dibuka kembali"}`], ...goal.log] });
+    await repos.goals.update(goal.id, { milestones, log: [[today, `Milestone "${m.title}" ${done ? "done" : "reopened"}`], ...goal.log] });
     await refresh();
-    toast(`Progres ${goal.name}: ${goalProgress({ ...goal, milestones }).pct}%`);
+    toast(`${goal.name} progress: ${goalProgress({ ...goal, milestones }).pct}%`);
   }
 
   const detail = () => {
-    if (!g) return <Empty>Belum ada tujuan.</Empty>;
+    if (!g) return <Empty>No goals yet.</Empty>;
     const p = progress(g);
     const linked = data.tasks.filter((t) => t.goalId === g.id);
     return (
-      <section className="w" aria-label="Detail tujuan">
+      <section className="w" aria-label="Goal details">
         <div className="wh"><div><h2>{g.name}</h2><p>{g.category} · target {fmt(g.dueDate)}</p></div><StatusBadge s={g.status} /></div>
         {g.description && <p style={{ marginBottom: 12, color: "#d9d1e4" }}>{g.description}</p>}
         <div className="stat" style={{ marginBottom: 12 }}>
-          <span>Progres ({g.method === "milestone" ? "metode milestone" : "metode nilai terukur"})</span>
+          <span>Progress ({g.method === "milestone" ? "milestone method" : "measured-value method"})</span>
           <b>{p.pct}%</b>
-          <div className="bar" style={{ margin: "8px 0" }} role="progressbar" aria-label="Progres tujuan" aria-valuenow={p.pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${p.pct}%` }} /></div>
-          <span>{p.label}{g.linkedAccountId ? ` · terhubung ke saldo akun ${data.accounts.find((a) => a.id === g.linkedAccountId)?.name}` : ""}</span>
+          <div className="bar" style={{ margin: "8px 0" }} role="progressbar" aria-label="Goal progress" aria-valuenow={p.pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${p.pct}%` }} /></div>
+          <span>{p.label}{g.linkedAccountId ? ` · linked to account balance of ${data.accounts.find((a) => a.id === g.linkedAccountId)?.name}` : ""}</span>
         </div>
         {g.method === "nilai" && !g.linkedAccountId && (
-          <button type="button" className="btn sm" style={{ marginBottom: 12, alignSelf: "flex-start" }} onClick={() => valueDialog(g)}><Icon name="edit" size={14} /> Perbarui nilai saat ini</button>
+          <button type="button" className="btn sm" style={{ marginBottom: 12, alignSelf: "flex-start" }} onClick={() => valueDialog(g)}><Icon name="edit" size={14} /> Update current value</button>
         )}
         {g.method === "milestone" && (
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-              <h3 style={{ fontSize: 14 }}>Milestone</h3>
+              <h3 style={{ fontSize: 14 }}>Milestones</h3>
               <button type="button" className="btn sm" onClick={() => milestoneDialog(g.id)}><Icon name="plus" size={14} /> Milestone</button>
             </div>
             <div className="list">
               {g.milestones.map((m) => (
                 <div className={`li ${m.done ? "done" : ""}`} key={m.id}>
-                  <Check on={m.done} label={`${m.done ? "Batalkan milestone" : "Selesaikan milestone"}: ${m.title}`} onToggle={() => toggleMilestone(g, m.id)} />
+                  <Check on={m.done} label={`${m.done ? "Reopen milestone" : "Complete milestone"}: ${m.title}`} onToggle={() => toggleMilestone(g, m.id)} />
                   <div className="grow">
                     <div className="t">{m.title}</div>
-                    <div className="s">{m.done ? `Selesai ${fmt(m.doneOn)}` : `Target ${fmt(m.dueDate)}`}{!m.done && m.dueDate && m.dueDate < today ? " · Lewat tenggat" : ""}</div>
+                    <div className="s">{m.done ? `Done ${fmt(m.doneOn)}` : `Target ${fmt(m.dueDate)}`}{!m.done && m.dueDate && m.dueDate < today ? " · Past due" : ""}</div>
                   </div>
-                  <button type="button" className="ibtn" onClick={() => milestoneDialog(g.id, m.id)} aria-label={`Ubah milestone ${m.title}`}><Icon name="edit" size={15} /></button>
-                  <button type="button" className="ibtn" aria-label={`Hapus milestone ${m.title}`}
-                    onClick={() => dlg.confirm("Hapus milestone?", <><b>{m.title}</b> akan dihapus dan progres tujuan dihitung ulang.</>, "Hapus", async () => {
+                  <button type="button" className="ibtn" onClick={() => milestoneDialog(g.id, m.id)} aria-label={`Edit milestone ${m.title}`}><Icon name="edit" size={15} /></button>
+                  <button type="button" className="ibtn" aria-label={`Delete milestone ${m.title}`}
+                    onClick={() => dlg.confirm("Delete milestone?", <><b>{m.title}</b> will be deleted and goal progress recalculated.</>, "Delete", async () => {
                       await repos.goals.update(g.id, { milestones: g.milestones.filter((x) => x.id !== m.id) }); await refresh();
                     })}><Icon name="trash" size={15} /></button>
                 </div>
               ))}
-              {!g.milestones.length && <Empty>Belum ada milestone. Tambahkan langkah terukur pertama.</Empty>}
+              {!g.milestones.length && <Empty>No milestones yet. Add the first measurable step.</Empty>}
             </div>
           </>
         )}
-        <h3 style={{ fontSize: 14, margin: "14px 0 4px" }}>Terhubung (Should)</h3>
+        <h3 style={{ fontSize: 14, margin: "14px 0 4px" }}>Linked (Should)</h3>
         <div className="chips">
           {linked.map((t) => <span className="chip" key={t.id}><Icon name="tasks" size={12} /> {t.title}</span>)}
-          {g.id === "g3" && <span className="chip"><Icon name="flame" size={12} /> Olahraga 30 menit</span>}
-          {!linked.length && g.id !== "g3" && <span className="sub">Belum ada tugas/habit terhubung.</span>}
+          {g.id === "g3" && <span className="chip"><Icon name="flame" size={12} /> Exercise 30 min</span>}
+          {!linked.length && g.id !== "g3" && <span className="sub">No linked tasks or habits yet.</span>}
         </div>
-        <h3 style={{ fontSize: 14, margin: "14px 0 4px" }}>Riwayat perubahan (Should)</h3>
+        <h3 style={{ fontSize: 14, margin: "14px 0 4px" }}>Change history (Should)</h3>
         <div className="list">
           {g.log.map((l, i) => <div className="li" key={i}><span className="sub" style={{ width: 92 }}>{fmt(l[0])}</span><span className="t">{l[1]}</span></div>)}
-          {!g.log.length && <div className="sub">Belum ada riwayat.</div>}
+          {!g.log.length && <div className="sub">No history yet.</div>}
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
-          <button type="button" className="btn" onClick={() => goalDialog(g.id)}><Icon name="edit" size={15} /> Ubah tujuan</button>
-          <button type="button" className="btn dng" onClick={() => dlg.confirm("Hapus tujuan?", <><b>{g.name}</b> beserta milestone dan riwayatnya akan dihapus. Tugas terkait tetap ada.</>, "Hapus", async () => {
+          <button type="button" className="btn" onClick={() => goalDialog(g.id)}><Icon name="edit" size={15} /> Edit goal</button>
+          <button type="button" className="btn dng" onClick={() => dlg.confirm("Delete goal?", <><b>{g.name}</b> and its milestones and history will be deleted. Linked tasks are kept.</>, "Delete", async () => {
             for (const t of data.tasks.filter((k) => k.goalId === g.id)) await repos.tasks.update(t.id, { goalId: undefined });
-            await repos.goals.remove(g.id); await refresh(); setSel(""); toast("Tujuan dihapus", "trash");
-          })}><Icon name="trash" size={15} /> Hapus</button>
+            await repos.goals.remove(g.id); await refresh(); setSel(""); toast("Goal deleted", "trash");
+          })}><Icon name="trash" size={15} /> Delete</button>
         </div>
       </section>
     );
@@ -197,8 +197,8 @@ export function GoalsView() {
 
   return (
     <>
-      <PageHead sub="Tujuan, milestone, dan progres. Pilih tujuan untuk meninjau (alur 3).">
-        <button type="button" className="btn pri keep" onClick={() => goalDialog()}><Icon name="plus" size={15} /><span className="lb">Tujuan baru</span></button>
+      <PageHead sub="Goals, milestones, and progress. Select a goal to review it (flow 3).">
+        <button type="button" className="btn pri keep" onClick={() => goalDialog()}><Icon name="plus" size={15} /><span className="lb">New goal</span></button>
       </PageHead>
       <div className="split">
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

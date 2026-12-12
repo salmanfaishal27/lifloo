@@ -19,7 +19,7 @@ export interface FormApi {
 export const FormContext = createContext<FormApi | null>(null);
 export function useForm(): FormApi {
   const f = useContext(FormContext);
-  if (!f) throw new Error("useForm harus dipakai di dalam dialog formulir");
+  if (!f) throw new Error("useForm must be used inside a form dialog");
   return f;
 }
 

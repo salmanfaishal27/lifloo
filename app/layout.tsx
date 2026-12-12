@@ -13,7 +13,7 @@ export const viewport: Viewport = { themeColor: "#100d18", colorScheme: "dark" }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="id" className={inter.variable}>
+    <html lang="en" className={inter.variable}>
       <body><UiProviders>{children}</UiProviders></body>
     </html>
   );
