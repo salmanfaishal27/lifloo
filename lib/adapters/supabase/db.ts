@@ -2,6 +2,9 @@
  * Helper database untuk adapter Supabase: penerjemahan error PostgREST/Postgres ke RepoError
  * (tanpa membocorkan pesan SQL, nama tabel, atau isi baris), paginasi, dan konversi angka aman.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isValidDate } from "../../domain/time";
+import { isUuid } from "../../uuid";
 import {
   ConflictError, DataIntegrityError, InvalidInputError, NotFoundError, RepoError, UnavailableError,
 } from "../../repositories/errors";
@@ -71,4 +74,89 @@ export function assertRupiah(v: unknown, field: string, o: { min: number; max?: 
     throw new InvalidInputError(`${field} must be a whole number of rupiah between ${o.min} and ${o.max ?? MAX_AMOUNT}.`);
   }
   return v;
+}
+
+/* ---------------- helper tulis generik (modul slice 2) ---------------- */
+export type Row = Record<string, unknown>;
+export const asStr = (v: unknown): string => (typeof v === "string" ? v : "");
+export const nowIso = (): string => new Date().toISOString();
+
+/** `numeric` dari PostgREST (angka atau string) -> number; null -> `undefined`. */
+export function toNum(v: unknown, field: string): number | undefined {
+  if (v === null || v === undefined) return undefined;
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  if (!Number.isFinite(n)) throw new DataIntegrityError(`A stored value (${field}) is not a valid number and was not loaded.`);
+  return n;
+}
+
+/** Waktu (timestamptz ISO) -> tanggal `YYYY-MM-DD` dan jam `HH:MM` di Asia/Jakarta (UTC+7, tanpa DST). */
+export function jakartaParts(iso: unknown): { date: string; time: string } | null {
+  if (typeof iso !== "string") return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const s = new Date(ms + 7 * 3600_000).toISOString();
+  return { date: s.slice(0, 10), time: s.slice(11, 16) };
+}
+/** Tanggal (+ jam opsional) Asia/Jakarta -> timestamptz ISO dengan offset +07:00. */
+export const jakartaIso = (date: string, time = "12:00"): string => `${date}T${time}:00+07:00`;
+
+/** Perbarui satu baris milik pemilik (RLS) dan kembalikan baris baru. Tidak ada baris -> NotFoundError. */
+export async function updateRow(db: SupabaseClient, table: string, id: string, set: Row, what: string): Promise<Row> {
+  if (!isUuid(id)) throw new NotFoundError(what);
+  if (Object.keys(set).length === 0) {
+    const cur = await db.from(table).select("*").eq("id", id).is("archived_at", null).maybeSingle();
+    if (cur.error) throw toRepoError(cur.error, `${table}.get`);
+    if (!cur.data) throw new NotFoundError(what);
+    return cur.data as Row;
+  }
+  const res = await db.from(table).update(set).eq("id", id).select("*").maybeSingle();
+  if (res.error) throw toRepoError(res.error, `${table}.update`);
+  if (!res.data) throw new NotFoundError(what);
+  return res.data as Row;
+}
+
+/** Arsipkan (tidak menghapus). ID tidak dikenal / sudah diarsipkan = tidak melakukan apa-apa. */
+export async function archiveRow(db: SupabaseClient, table: string, id: string): Promise<void> {
+  if (!isUuid(id)) return;
+  const res = await db.from(table).update({ archived_at: nowIso() }).eq("id", id).is("archived_at", null);
+  if (res.error) throw toRepoError(res.error, `${table}.archive`);
+}
+
+/**
+ * Insert idempoten: `opId` (UUID dari klien) dipakai sebagai id baris. Percobaan ulang dengan kunci yang sama
+ * mengembalikan baris yang sudah ada (bukan duplikat); kunci yang sama dengan isi berbeda = ConflictError.
+ */
+export async function insertIdempotent(
+  db: SupabaseClient, table: string, row: Row, opId: string | undefined, same: (existing: Row) => boolean,
+): Promise<Row> {
+  if (opId !== undefined && !isUuid(opId)) throw new InvalidInputError("Invalid request key.");
+  const res = await db.from(table).insert(opId ? { ...row, id: opId } : row).select("*").single();
+  if (!res.error) return res.data as Row;
+  if (opId && res.error.code === "23505") {
+    const ex = await db.from(table).select("*").eq("id", opId).maybeSingle();
+    if (ex.error) throw toRepoError(ex.error, `${table}.replay`);
+    if (ex.data) {
+      if (same(ex.data as Row)) return ex.data as Row;
+      throw new ConflictError("That request key was already used for different data. Reload and try again.");
+    }
+  }
+  throw toRepoError(res.error, `${table}.insert`);
+}
+
+/** Validasi tanggal `YYYY-MM-DD` (kosong diperbolehkan bila `allowEmpty`). Mengembalikan nilai atau `null` untuk kosong. */
+export function assertDate(v: unknown, field: string, o: { allowEmpty?: boolean; max?: string } = {}): string | null {
+  if (v === "" || v === undefined || v === null) {
+    if (o.allowEmpty) return null;
+    throw new InvalidInputError(`${field} is required.`);
+  }
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || !isValidDate(v)) throw new InvalidInputError(`${field} must be a valid date (YYYY-MM-DD).`);
+  if (o.max && v > o.max) throw new InvalidInputError(`${field} cannot be in the future.`);
+  return v;
+}
+export function assertText(v: unknown, field: string, o: { min?: number; max: number }): string {
+  if (typeof v !== "string") throw new InvalidInputError(`${field} must be text.`);
+  const s = v.trim();
+  if (s.length < (o.min ?? 0)) throw new InvalidInputError(`${field} is required.`);
+  if (s.length > o.max) throw new InvalidInputError(`${field} must be at most ${o.max} characters.`);
+  return s;
 }

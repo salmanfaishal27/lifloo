@@ -7,7 +7,7 @@ import { Alert, Empty, PageHead, Stat, Widget } from "@/components/ui/blocks";
 import { Metric } from "@/components/ui/metric";
 import { useApp } from "@/components/providers/app-provider";
 import {
-  accountBalance, addDays, adherenceInRange, diffDays, goalProgress, inRange, isOverdue, isValidDate, rp, sumByKind,
+  accountBalance, addDays, adherenceInRange, diffDays, goalProgress, inRange, isOverdue, isValidDate, moodAverage, prevMonth, rp, sumByKind,
   type DateRange,
 } from "@/lib/domain";
 
@@ -16,12 +16,12 @@ type SrcKey = "tx" | "task" | "hab" | "goal" | "jr";
 const NAMES: Record<SrcKey, string> = { tx: "Transactions", task: "Tasks", hab: "Habits", goal: "Goals", jr: "Journal" };
 
 export function InsightsView() {
-  const { data, today, fmt, checkinSet } = useApp();
+  const { data, today, month, fmt, checkinSet } = useApp();
   const [rk, setRk] = useState<RangeKey>("bulan");
-  const [custom, setCustom] = useState<[string, string]>(["2026-12-01", today]);
+  const [custom, setCustom] = useState<[string, string]>([`${month}-01`, today]);
   const [src, setSrc] = useState<Record<SrcKey, boolean>>({ tx: true, task: true, hab: true, goal: true, jr: true });
 
-  const r: DateRange = rk === "7" ? [addDays(today, -6), today] : rk === "30" ? [addDays(today, -29), today] : rk === "bulan" ? ["2026-12-01", today] : rk === "lalu" ? ["2026-11-01", "2026-11-30"] : custom;
+  const r: DateRange = rk === "7" ? [addDays(today, -6), today] : rk === "30" ? [addDays(today, -29), today] : rk === "bulan" ? [`${month}-01`, today] : rk === "lalu" ? [`${prevMonth(month)}-01`, `${prevMonth(month)}-31`] : custom;
   const bad = !isValidDate(r[0]) || !isValidDate(r[1]) || r[0] > r[1];
   const days = bad ? 0 : diffDays(r[1], r[0]) + 1;
   const editDate = (i: 0 | 1, v: string) => { const next: [string, string] = [r[0], r[1]]; next[i] = v; setCustom(next); setRk("kustom"); };
@@ -80,7 +80,7 @@ export function InsightsView() {
     if (src.jr) {
       const e = data.journal.filter((j) => inRange(j.date, r));
       const mv = e.filter((j) => j.mood);
-      const av = mv.length ? mv.reduce((a, j) => a + j.mood, 0) / mv.length : 0;
+      const av = moodAverage(e) ?? 0;
       sections.push(
         <Widget key="jr" title="Journal & mood" sub="Calculated locally, never sent to AI">
           <div className="stats"><Stat label="Entries" value={e.length} /><Stat label="Average mood" value={mv.length ? `${av.toFixed(1)} / 5` : "–"} /></div>

@@ -13,6 +13,10 @@ name: Deploy
 # deploy lewat `wrangler deploy --var DATA_MODE:<nilai>`. MASA TRANSISI: bila variabel belum diisi, deploy TETAP
 # berjalan dengan `::warning::` (aplikasi tampil sebagai data contoh dengan banner peringatan). Nilai selain
 # supabase/memory, atau memory di staging/production, membuat deploy gagal (lihat docs/DEPLOYMENT.md).
+# STAGING OPSIONAL: belum ada proyek/worker staging, jadi job deploy-staging HANYA jalan bila variabel REPO
+# STAGING_ENABLED = true (Settings > Secrets and variables > Actions > Variables; variabel tingkat Environment tidak
+# terbaca oleh syarat job). Selain itu job "staging-skipped" menulis notice + ringkasan "staging tidak dikonfigurasi" dan
+# deploy-staging berstatus *skipped* (abu-abu, BUKAN merah). Jalur produksi tidak bergantung pada ini.
 # Persetujuan manual produksi: pemilik memasang "Required reviewers" pada
 # Environment `production` di pengaturan repo (lihat docs/DEPLOYMENT.md).
 on:
@@ -28,10 +32,22 @@ jobs:
     name: Checks
     uses: ./.github/workflows/ci.yml
 
+  staging-skipped:
+    name: Staging dilewati (tidak dikonfigurasi)
+    needs: checks
+    if: github.ref == 'refs/heads/develop' && vars.STAGING_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Catat bahwa staging dilewati
+        run: |
+          echo "::notice title=Staging dilewati::staging tidak dikonfigurasi (variabel repo STAGING_ENABLED bukan true). Tidak ada deploy staging; cek lulus dan produksi tidak terpengaruh."
+          echo "### Staging dilewati: staging tidak dikonfigurasi (STAGING_ENABLED bukan true). Tidak ada Worker staging yang diperbarui." >> "$GITHUB_STEP_SUMMARY"
+
   deploy-staging:
     name: Deploy staging (develop)
     needs: checks
-    if: github.ref == 'refs/heads/develop'
+    if: github.ref == 'refs/heads/develop' && vars.STAGING_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:

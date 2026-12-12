@@ -1,0 +1,91 @@
+name: Backup
+
+# Backup MINGGUAN data Supabase -> Google Drive (folder "LIFLOO Backup" milik pemilik). Desain: docs/BACKUP-RESTORE.md.
+# Jadwal: Minggu 20:00 UTC = Senin 03:00 WIB. Manual: tab Actions -> Backup -> Run workflow (opsi dry-run).
+#
+# BELUM DIKONFIGURASI -> job TIDAK membuat backup dan memberi tahu dengan JELAS: anotasi `::warning::` (tampil kuning di
+# halaman run) + Job Summary "BACKUP TIDAK BERJALAN". Run-nya sengaja tidak merah: sebelum pemilik membuat service account
+# Google dan folder Drive, setiap run mingguan yang merah hanya menjadi noise dan melatih pemilik mengabaikan kegagalan.
+# Pengaman terhadap "hijau menyesatkan": run hanya berlabel sukses bila ringkasannya berkata "Backup LIFLOO BERHASIL";
+# aplikasi menandai backup > 8 hari (backup_runs). Ingin merah saat belum dikonfigurasi? Isi variabel BACKUP_STRICT=true.
+#
+# Rahasia: SUPABASE_SECRET_KEY dan GOOGLE_SERVICE_ACCOUNT_JSON hanya sebagai GitHub *secret* di Environment (default
+# `production`; ganti lewat variabel repo BACKUP_ENVIRONMENT bila production punya Required reviewers, kalau tidak
+# run terjadwal menunggu persetujuan). Tidak pernah dicetak; kode job menyaring pesan galat.
+on:
+  schedule:
+    - cron: "0 20 * * 0"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-run: baca database + bangun backup, TANPA mengunggah ke Drive dan tanpa menulis backup_runs"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Backup ke Google Drive
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ vars.BACKUP_ENVIRONMENT || 'production' }}
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      DRIVE_FOLDER_ID: ${{ vars.DRIVE_FOLDER_ID }}
+      BACKUP_ENABLED: ${{ vars.BACKUP_ENABLED }}
+      BACKUP_STRICT: ${{ vars.BACKUP_STRICT }}
+      BACKUP_KEEP_WEEKLY: ${{ vars.BACKUP_KEEP_WEEKLY }}
+      BACKUP_KEEP_MONTHLY: ${{ vars.BACKUP_KEEP_MONTHLY }}
+      BACKUP_INCLUDE_CSV: ${{ vars.BACKUP_INCLUDE_CSV }}
+      BACKUP_OWNER_ID: ${{ vars.BACKUP_OWNER_ID }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      RUN_KIND: ${{ github.event_name == 'workflow_dispatch' && 'manual' || 'weekly' }}
+    steps:
+      - name: Periksa konfigurasi (hanya NAMA yang dicetak, tidak pernah nilainya)
+        id: cfg
+        shell: bash
+        run: |
+          missing=""
+          need() { if [ -z "${!1}" ]; then missing="$missing $1"; fi; }
+          if [ "$DRY_RUN" != "true" ] && [ "$BACKUP_ENABLED" != "true" ]; then missing="$missing BACKUP_ENABLED(harus bernilai true)"; fi
+          need SUPABASE_URL
+          need SUPABASE_SECRET_KEY
+          if [ "$DRY_RUN" != "true" ]; then need GOOGLE_SERVICE_ACCOUNT_JSON; need DRIVE_FOLDER_ID; fi
+          if [ -n "$missing" ]; then
+            echo "::warning title=BACKUP TIDAK BERJALAN::Tidak ada backup yang dibuat. Konfigurasi belum lengkap:$missing. Data TIDAK tercadangkan sampai ini diperbaiki (lihat docs/BACKUP-RESTORE.md)."
+            {
+              echo "### ⚠️ BACKUP TIDAK BERJALAN"
+              echo "Run ini **tidak membuat backup apa pun**. Konfigurasi yang belum lengkap:\`$missing\`"
+              echo ""
+              echo "Selama ini berlangsung, data hanya ada di Supabase (Free: tanpa backup otomatis). Langkah satu kali: docs/BACKUP-RESTORE.md."
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$BACKUP_STRICT" = "true" ]; then echo "::error::BACKUP_STRICT=true: konfigurasi tidak lengkap dianggap gagal."; exit 1; fi
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Pasang dependensi (tanpa skrip instalasi)
+        if: steps.cfg.outputs.ready == 'true'
+        run: npm ci --ignore-scripts
+      - name: Jalankan backup
+        if: steps.cfg.outputs.ready == 'true'
+        shell: bash
+        run: |
+          ARGS="--kind $RUN_KIND"
+          if [ "$DRY_RUN" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          npm run backup -- $ARGS

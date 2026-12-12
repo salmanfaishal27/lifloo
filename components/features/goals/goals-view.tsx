@@ -8,7 +8,7 @@ import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { SelectField, TextAreaField, TextField, type Errors } from "@/components/modal/form";
-import { accountBalance, goalProgress, isValidDate, parseAmount, type Goal, type GoalStatus } from "@/lib/domain";
+import { accountBalance, addDays, goalProgress, isValidDate, parseAmount, type Goal, type GoalStatus } from "@/lib/domain";
 
 function StatusBadge({ s }: { s: GoalStatus }) {
   if (s === "Active") return <Badge kind="ok" icon="dot">Active</Badge>;
@@ -22,7 +22,7 @@ export function GoalsView() {
   const { data, today, repos, refresh, fmt } = useApp();
   const dlg = useDialog();
   const toast = useToast();
-  const [sel, setSel] = useState("g1");
+  const [sel, setSel] = useState("");
   const g = data.goals.find((x) => x.id === sel) ?? data.goals[0];
   const progress = (x: Goal) => {
     const a = data.accounts.find((ac) => ac.id === x.linkedAccountId);
@@ -35,7 +35,7 @@ export function GoalsView() {
       title: e0 ? "Edit goal" : "New goal", wide: true, submit: "Save",
       initial: e0
         ? { n: e0.name, d: e0.description, cat: e0.category, st: e0.status, due: e0.dueDate, method: e0.method, target: String(e0.target ?? ""), unit: e0.unit ?? "", cur: String(e0.current ?? 0) }
-        : { n: "", d: "", cat: "Finance", st: "Active", due: "2027-06-30", method: "milestone", target: "", unit: "", cur: "0" },
+        : { n: "", d: "", cat: "Finance", st: "Active", due: addDays(today, 365), method: "milestone", target: "", unit: "", cur: "0" },
       render: (f) => (
         <>
           <TextField name="n" label="Goal name" req />
@@ -132,7 +132,14 @@ export function GoalsView() {
   }
 
   const detail = () => {
-    if (!g) return <Empty>No goals yet.</Empty>;
+    if (!g) {
+      return (
+        <Empty>
+          <p style={{ marginBottom: 10 }}>No goals yet. Create a goal, then add milestones or a measured target to track progress.</p>
+          <button type="button" className="btn pri" onClick={() => goalDialog()}><Icon name="plus" size={15} /> Create your first goal</button>
+        </Empty>
+      );
+    }
     const p = progress(g);
     const linked = data.tasks.filter((t) => t.goalId === g.id);
     return (

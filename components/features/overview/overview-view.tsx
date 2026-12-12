@@ -7,6 +7,7 @@ import { useApp, saveLayout } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { Alert } from "@/components/ui/blocks";
+import { monthLabel } from "@/lib/domain";
 import { FinancialHealthWidget } from "@/components/features/finance/health/health-widget";
 import {
   ActivityWidget, BriefingWidget, CalendarWidget, FinanceWidget, FocusModeWidget, FocusWidget, GoalsWidget, HabitsWidget,
@@ -76,7 +77,7 @@ export function useLayoutDialog() {
 }
 
 export function OverviewView() {
-  const { data, today, fmt, repos, refresh } = useApp();
+  const { data, today, month, fmt, repos, refresh } = useApp();
   const toast = useToast();
   const [date, setDate] = useState(today);
   const [focusMode, setFocusMode] = useState(false);
@@ -117,7 +118,7 @@ export function OverviewView() {
         <div className="g">
           {list.map((w) => {
             const d = DEFS[w.id];
-            return <Widget key={w.id} title={d.title} sub={d.sub} className={d.span2 ? "s2" : ""} grip>{d.render(ctx)}</Widget>;
+            return <Widget key={w.id} title={d.title} sub={w.id === "finance" ? monthLabel(month, true) : d.sub} className={d.span2 ? "s2" : ""} grip>{d.render(ctx)}</Widget>;
           })}
         </div>
       ) : (

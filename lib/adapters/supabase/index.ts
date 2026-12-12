@@ -4,10 +4,11 @@ import { createSeed } from "../memory/seed";
 import { createHybridWorkspace } from "../hybrid-workspace";
 import type { FinanceRepositories, Repositories } from "../../repositories";
 import { createSupabaseFinance, type SupabaseFinanceDeps } from "./finance";
+import { createSupabaseLife, type LifeRepositories, type SupabaseLifeDeps } from "./life";
 import { createSupabaseSettings, type SettingsStore } from "./settings";
 
-export { createSupabaseFinance, createSupabaseSettings };
-export type { SettingsStore };
+export { createSupabaseFinance, createSupabaseLife, createSupabaseSettings };
+export type { LifeRepositories, SettingsStore, SupabaseLifeDeps };
 
 export interface SupabaseSlice extends FinanceRepositories {
   settings: SettingsStore;
@@ -19,11 +20,13 @@ export function createSupabaseSlice(client: SupabaseClient, deps?: SupabaseFinan
 }
 
 /**
- * Seluruh `Repositories` di server: slice 1 dari database, modul lain tetap data contoh (memory).
+ * Seluruh `Repositories` di server: slice 1 (Finance, Settings) + slice 2 (Habits, Goals, Journal, Health, Assets)
+ * dari database; modul lain (Tugas/Inbox/Agenda, Knowledge, Growth) tetap data contoh (memory).
  * Dipakai memuat snapshot awal di layout server.
  */
 export function createServerRepositories(client: SupabaseClient): Repositories {
   const memory = createMemoryRepositories(createSeed());
   const { settings, ...finance } = createSupabaseSlice(client);
-  return { ...memory, ...finance, workspace: createHybridWorkspace(settings, memory.workspace) };
+  const { health, ...life } = createSupabaseLife(client);
+  return { ...memory, ...finance, ...life, health, workspace: createHybridWorkspace(settings, memory.workspace) };
 }

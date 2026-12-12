@@ -7,6 +7,7 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useApp } from "@/components/providers/app-provider";
 import { useToast } from "@/components/providers/toast";
 import { isValidDate, type Mood } from "@/lib/domain";
+import { newUuid } from "@/lib/uuid";
 
 const TEMPLATES: Record<string, string> = {
   "": "",
@@ -44,6 +45,8 @@ export function useJournalDialogs() {
 
   function journalDialog(id?: string, template = "") {
     const j = id ? data.journal.find((x) => x.id === id) : undefined;
+    // Kunci idempotensi per pembukaan form: klik ganda / kirim ulang tidak menggandakan entri.
+    const opId = newUuid();
     dlg.open({
       title: j ? "Edit journal entry" : "New journal entry", wide: true, submit: "Save",
       initial: j
@@ -72,7 +75,7 @@ export function useJournalDialogs() {
           tags: String(d.tags).split(",").map((x) => x.trim().toLowerCase().replace(/^#/, "")).filter(Boolean),
         };
         if (j) await repos.journal.update(j.id, rec);
-        else await repos.journal.create(rec);
+        else await repos.journal.create({ ...rec, opId });
         await refresh();
         toast("Journal entry saved");
       },

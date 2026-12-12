@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSupabaseSlice } from "../adapters/supabase";
+import { createSupabaseLife, createSupabaseSlice } from "../adapters/supabase";
 import { createFakeSupabase } from "../testing/fake-supabase";
 import { handleApi, type ApiContext } from "./router";
 import { MAX_BODY_BYTES } from "./http";
@@ -7,7 +7,7 @@ import { MAX_BODY_BYTES } from "./http";
 function setup(opts?: Parameters<typeof createFakeSupabase>[0]) {
   const fake = createFakeSupabase(opts);
   const { settings, ...finance } = createSupabaseSlice(fake.client, { today: () => "2026-12-13" });
-  const ctx: ApiContext = { userId: "u1", finance, settings };
+  const ctx: ApiContext = { userId: "u1", finance, settings, life: createSupabaseLife(fake.client, { today: () => "2026-12-13" }) };
   let authed: ApiContext | null = ctx;
   const deps = { getContext: async () => authed };
   const SAME = { Origin: "http://localhost", "Sec-Fetch-Site": "same-origin" };

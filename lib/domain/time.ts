@@ -17,6 +17,11 @@ export function todayInJakarta(now: Date = new Date()): string {
   }).format(now);
 }
 
+/** Jam sekarang `HH:MM` menurut zona Asia/Jakarta (waktu check-in). */
+export function timeInJakarta(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false }).format(now);
+}
+
 /** Satu-satunya sumber "hari ini" bagi UI. Selama mode data contoh: tanggal tetap mockup. */
 export function getToday(): string {
   return DEMO_TODAY;
