@@ -1,407 +1,155 @@
-# LIFLOO — Arsitektur Data v2 (Supabase + Cloudflare, backup ke Google Sheets/Drive, Notion untuk Knowledge)
+# LIFLOO — Arsitektur Data v2.1 (Supabase + Cloudflare Workers; tugas di Notion; backup mingguan ke Google Drive)
 
-> Status: **Draft v2.0 — dokumen desain, bukan kode.** Branch `develop`. Menggantikan v1 (Notion + Google Sheets).
-> Rujukan: `docs/LIFLOO_Product_Foundation_v1.0.docx` (3.5 UX, 3.6 NFR, 3.7 MVP, 4.2 FRS, 4.3 validasi, 4.6 keputusan terbuka), `docs/IMPLEMENTATION-STATUS.md`, kode `lib/` (domain, repositories, adapters/memory, container).
+> Status: **v2.1 — dokumen desain + migrasi SQL siap jalan** (`supabase/`, belum dijalankan di proyek nyata). Branch `develop`. Menggantikan v1 dan v2.0.
+> Rujukan: `docs/LIFLOO_Product_Foundation_v1.0.docx` (3.5 UX, 3.6 NFR, 3.7 MVP, 4.2 FRS, 4.3 validasi, 4.6 keputusan terbuka), `docs/IMPLEMENTATION-STATUS.md`, `supabase/README.md`, kode `lib/` (domain, repositories, adapters/memory, container).
 > Konteks: aplikasi single-user, web responsif + PWA, Next.js 15 + Tailwind 4, Bahasa Indonesia, IDR.
-> Tanggal verifikasi dokumentasi resmi: **2026-12-12** (lihat §9 dan §5). Butir yang tidak bisa diverifikasi ditandai **⚠ belum terverifikasi**.
+> Tanggal verifikasi dokumentasi resmi: **2026-12-12** (§5, §9). Butir yang tidak bisa diverifikasi ditandai **⚠ belum terverifikasi**.
 
-**Keputusan pemilik (final):** database = **Supabase (Postgres)**; deployment = **Cloudflare**. Pemilik menyerahkan peran Google Drive/Sheets (kuota besar, gratis) dan Notion (gratis) kepada rekomendasi. Semua yang bertanda 🟡 adalah **usulan yang bisa diubah pemilik**.
+**Keputusan pemilik (final):**
+1. Database = **Supabase (Postgres)**; hosting = **Cloudflare Workers dengan OpenNext** (bukan Pages).
+2. **Tugas pekerjaan / modul Activities (tugas, proyek, inbox) disimpan HANYA di Notion.** Tidak ada tabel `tasks` di Supabase.
+3. Sisanya seperti v2: Supabase = keuangan, habit, goals + milestone, jurnal, tagihan, aset, health, pengaturan; Notion juga Knowledge/Growth; Google Sheets/Drive = backup + salinan baca-saja + impor Excel lama.
+4. **Backup MINGGUAN** ke Google Drive (bukan harian); retensi usulan 12 mingguan + 12 bulanan. Job **keep-alive harian** terpisah.
+5. **Login Google via Supabase Auth, pendaftaran dimatikan, allowlist SATU email** (hook Before User Created + RLS owner-only). Email pemilik **tidak ada di repo**.
 
-> **Rahasia:** dokumen ini hanya menyebut *nama* variabel dan *lokasi* penyimpanan. Nilai kunci/token tidak pernah ditulis di dokumen, kode, commit, atau chat; masuk langsung ke pengaturan env (§4.4).
+Semua yang bertanda 🟡 adalah **usulan yang bisa diubah pemilik**.
+
+> **Rahasia & data pribadi:** dokumen ini hanya menyebut *nama* variabel dan *lokasi* penyimpanan. Nilai kunci/token dan alamat email pemilik tidak pernah ditulis di dokumen, kode, SQL, commit, atau chat; masuk langsung ke pengaturan env / SQL Editor (§4.4, `supabase/README.md`).
 
 ---
 
-## 0. Ringkasan keputusan desain & perubahan dari v1
+## 0. Ringkasan keputusan desain & perubahan
 
-**Inti v2:** Supabase menjadi **satu-satunya sumber kebenaran** untuk data terstruktur. Google Sheets/Drive = **backup + salinan baca + pelaporan + impor**, bukan sumber kebenaran. Notion = **Knowledge/Growth** (teks panjang) + opsional **cermin satu arah** papan tugas. Dengan begitu tidak ada dual-write dan seluruh masalah "tanpa transaksi" di v1 (§5 lama) hilang.
+**Inti:** Supabase = sumber kebenaran data terstruktur **kecuali tugas**. Notion = sumber kebenaran **tugas/proyek/inbox** dan **Knowledge/Growth**. Google Sheets/Drive = **backup + salinan baca + pelaporan + impor**, bukan sumber kebenaran. Tidak ada dual-write dua arah.
 
-| # | Topik | v1 | v2 | Alasan |
+| # | Topik | v1 | v2.0 | **v2.1 (final pemilik)** |
 |---|---|---|---|---|
-| 1 | Keuangan | Google Sheets | **Supabase** (`bigint` rupiah, FK, constraint) | Transaksi atomik, integritas, agregasi SQL |
-| 2 | Tugas/proyek/inbox | Notion (final) | **Supabase**; cermin satu arah ke Notion (opsional) | Relasi ke Goals, "terlambat", dashboard di SQL; lihat §1.2 |
-| 3 | Habits, Goals, Health, Assets, Bills, Settings | Sheets | **Supabase** | Sama |
-| 4 | Journal | Notion | **Supabase** | Sangat pribadi, dicari dari aplikasi (FTS), tanpa pihak ketiga |
-| 5 | Knowledge, Growth | Notion | **Notion** (tetap) | Teks panjang, tag, tautan |
-| 6 | Sheets | Penyimpanan keuangan | **Backup terjadwal + salinan baca + impor** | Bukan sumber kebenaran |
-| 7 | Transfer | Append dua baris + `_ops_log` + rekonsiliasi | **RPC Postgres satu transaksi** | Atomik native |
-| 8 | Auth | Auth.js + Google, sesi JWT | **Supabase Auth + Google**, allowlist 1 email (hook + RLS) | Terintegrasi dengan RLS |
-| 9 | Hosting | Belum diputuskan | **Cloudflare** (adapter OpenNext; lihat §5 — rekomendasi berbeda dari "Pages") | Temuan verifikasi §5 |
-| 10 | Rahasia di server | Token Notion + service account Sheets di aplikasi | Aplikasi hanya memegang kunci **publishable** (+ `NOTION_TOKEN`); kunci **secret** & Google hanya di job backup | Hak minimum |
-| 11 | Cron/backup | Endpoint `CRON_SECRET` | **GitHub Actions terjadwal** (job Node), bukan Worker | CPU Worker gratis 10 ms |
-| 12 | Migrasi ke Postgres (v1 §10.2) | Rencana masa depan | Sudah jadi arsitektur; rencana keluar baru = ekspor Postgres (§10.3) | |
-| 13 | Skala | Partisi tab Sheets, cache TTL | Indeks SQL; cache Next tetap | |
-| 14 | Batas Sheets | 10 juta sel (v1) | **20 juta sel / 100 MB** per file menurut bantuan Drive 2026-12-12 | Verifikasi |
-| 15 | Kuota API | Notion/Sheets di jalur utama | Notion hanya Knowledge/mirror; Sheets hanya job harian | Beban turun |
+| 1 | Keuangan, habit, goals, jurnal, bills, aset, health, settings | Sheets/Notion | Supabase | Supabase (sama) — **migrasi SQL sudah ditulis** |
+| 2 | Tugas/proyek/inbox | Notion | Supabase + cermin Notion | **Hanya Notion**; relasi ke goal di Supabase (`goal_task_links`); "terlambat" dihitung di kode (§1.2, §3.1) |
+| 3 | Hosting | Belum | Cloudflare (Pages/Workers ambigu) | **Workers + OpenNext**, final (§5) |
+| 4 | Backup | — | Harian | **Mingguan** (RPO hingga 7 hari) + keep-alive harian terpisah (§8) |
+| 5 | Retensi backup | — | 30 harian + 12 bulanan + tahunan | **12 mingguan + 12 bulanan** 🟡 |
+| 6 | Notion dibackup? | — | Hanya Knowledge/Growth | **Ya, termasuk Tugas/Proyek/Inbox** (Notion gratis tak punya backup/restore database bawaan) |
+| 7 | Login | Auth.js | Supabase Auth Google + allowlist | Sama; email diisi pemilik saat setup, bukan di repo (§4.1) |
+| 8 | Transfer | dua baris + log | RPC Postgres atomik | RPC `record_transfer` **sudah diuji** (PGlite) |
+| 9 | Rahasia di server | Notion + Sheets | Publishable key + `NOTION_TOKEN`; secret hanya di job | Sama |
 
-Yang **dipertahankan** dari v1: prinsip repository (UI hanya mengenal antarmuka), rupiah bilangan bulat, soft-delete/arsip, UI tidak optimistis untuk uang, validasi ganda (klien+server), zona waktu `Asia/Jakarta`, tak ada data ke AI tanpa izin, ekspor CSV/JSON, uji restore berkala.
+Dipertahankan dari v1: prinsip repository (UI hanya mengenal antarmuka), rupiah bilangan bulat, arsip bukan hapus, UI tidak optimistis untuk uang, validasi ganda, zona `Asia/Jakarta`, tak ada data ke AI tanpa izin, ekspor CSV/JSON, uji restore berkala.
 
 ---
-
 ## 1. Peta modul → penyimpanan
 
 | Modul (menu UI) | Penyimpanan | Status | Catatan |
 |---|---|---|---|
-| Finance: akun, transaksi, kategori, anggaran | **Supabase** | ✅ Final (keputusan DB) | |
-| Finance: utang/cicilan, tabungan (FR-FIN-010/011, Should) | Supabase | 🟡 | Tabel lanjutan (migrasi 0004) |
+| Finance: akun, transaksi, kategori, anggaran | **Supabase** | ✅ Final | |
+| Finance: utang/cicilan, tabungan (FR-FIN-010/011, Should) | Supabase | 🟡 | Tabel `debts`, `savings_goals` sudah di migrasi |
 | Tagihan/langganan (Bills) | Supabase | 🟡 | |
-| Activities: tugas, proyek (pekerjaan termasuk) | **Supabase** + cermin opsional ke Notion | 🟡 | §1.2 |
-| Inbox, Agenda | Supabase | 🟡 | `inbox_items`, `agenda_items` |
+| Activities: **tugas, proyek, inbox** | **Notion (saja)** | ✅ Final | §1.2, §3.1. Relasi ke goal: `goal_task_links` di Supabase |
+| Agenda (jadwal berjam) | Supabase (`agenda_items`) | 🟡 | Bukan "tugas"; ikut Supabase agar tidak menambah beban Notion — **konfirmasi pemilik** |
 | Habits + check-in | Supabase | 🟡 | Unik per habit+tanggal (FR-HAB-004) |
-| Goals + milestone | Supabase | 🟡 | Relasi FK dengan tugas (FR-TASK-006) |
+| Goals + milestone + log | Supabase | 🟡 | |
 | Journal | **Supabase** | 🟡 | Pribadi + pencarian (FTS) |
 | Knowledge (catatan, ide, referensi, tag; FR-KNOW) | **Notion** | 🟡 | `NoteRepository` |
-| Growth (rencana belajar/karier) | **Notion** | 🟡 | `GrowthRepository` (skills, lamaran) |
+| Growth (rencana belajar/karier) | **Notion** | 🟡 | `GrowthRepository` |
 | Health, Assets | Supabase | 🟡 | |
-| Settings/preferensi, riwayat backup | Supabase (`app_settings`, `backup_runs`) | 🟡 | Tema/kepadatan per-perangkat boleh `localStorage` |
-| Insights | — (turunan) | ✅ | Dihitung dari modul lain |
+| Settings/preferensi, riwayat backup | Supabase (`app_settings`, `backup_runs`) | 🟡 | |
+| Insights | — (turunan) | ✅ | Menggabungkan Supabase + tugas dari Notion (cache) |
 | Backup, salinan baca, laporan manual, impor Excel lama | **Google Sheets/Drive** | 🟡 | §8 |
 | Sesi login | Supabase Auth (cookie `sb-<ref>-auth-token`) | ✅ | §4 |
 
-**Prinsip:** (1) data inti hanya hidup di **satu** tempat (Supabase); (2) Sheets/Notion-mirror selalu salinan turunan yang boleh dibangun ulang; (3) tak ada dual-write dua arah; (4) akses lewat `lib/repositories` sehingga pemetaan bisa diubah per modul.
+**Prinsip:** (1) setiap jenis data hidup di **satu** tempat; (2) Sheets/Drive selalu salinan turunan yang boleh dibangun ulang; (3) akses lewat `lib/repositories` sehingga pemetaan bisa diubah per modul; (4) satu-satunya relasi lintas-sumber (goal ↔ tugas) disimpan **di Supabase** sebagai tautan, dengan ID halaman Notion sebagai kunci.
 
-### 1.1 Peran Google Sheets/Drive (usulan)
-(a) **Backup**: ekspor terjadwal semua tabel ke JSON/CSV bertanggal + mirror Spreadsheet; (b) **pelaporan dan analisis manual** pemilik (pivot, grafik) pada salinan baca-saja; (c) **tempat impor** data lama dari Excel pemilik (pemilik mengisi tab `import_*` → skrip impor memvalidasi → Supabase). Uji kewajaran: kuota Drive besar dan gratis cocok untuk arsip; Sheets API (300 baca + 300 tulis/menit/proyek, §9) cukup karena hanya dipakai job harian; batas sel 20 juta aman untuk satu pengguna. Sheets **tidak** dipakai di jalur baca/tulis aplikasi.
+### 1.1 Peran Google Sheets/Drive
+(a) **Backup** terjadwal mingguan ke Drive (JSON/CSV bertanggal + mirror Spreadsheet); (b) **pelaporan manual** pemilik pada salinan baca-saja; (c) **impor** data lama dari Excel (tab `import_*` → skrip memvalidasi → Supabase). Sheets **tidak** dipakai di jalur baca/tulis aplikasi.
 
-### 1.2 Tugas pekerjaan: Supabase vs Notion (pemilik awalnya ingin Notion)
-| | Opsi 1 — Supabase + cermin ke Notion (**usulan**) | Opsi 2 — hanya Notion |
+### 1.2 Keputusan final: tugas hanya di Notion — konsekuensi dan trade-off (jujur)
+
+Pemilik memilih Notion untuk tugas pekerjaan (UX Kanban/tabel Notion, input cepat dari ponsel lewat aplikasi Notion). Yang **didapat**: tampilan dan pengeditan native Notion, tanpa job mirror, tugas bisa diubah dari luar LIFLOO. Yang **dibayar**:
+
+| Aspek | Akibat | Penanganan |
 |---|---|---|
-| Relasi ke Goals/milestone (FR-TASK-006) | FK nyata | Teks `goal_id` lintas sumber, integritas lemah |
-| "Terlambat", prioritas dashboard, Insights | SQL/domain langsung, cepat | Harus query Notion (~3 req/dtk) + cache |
-| Konsistensi & backup | Satu transaksi/satu backup | Dua sumber; backup Notion terpisah |
-| Latensi dashboard (<3 dtk) | Satu round trip ke DB | Rawan 429/lambat |
-| Tampilan Kanban Notion | Ya, lewat cermin satu arah (Supabase → Notion; mengedit di Notion **tidak** kembali) | Ya, native, bisa edit langsung |
-| Kompleksitas | Tambah job/aksi mirror (opsional, ditunda) | Adapter Notion untuk tugas, lebih banyak kode lintas-sumber |
+| **Relasi ke goal/milestone (FR-TASK-006)** | Tidak ada FK nyata antara Supabase dan Notion | Tabel `goal_task_links(goal_id, milestone_id?, notion_page_id)`; satu tugas paling banyak satu tautan (unique). Tautan **bisa yatim** bila halaman dihapus/dipindah di Notion → job rekonsiliasi (mingguan, bersamaan backup) menandai/menghapus tautan yang halamannya tak ditemukan; UI menampilkan "tugas tidak ditemukan". |
+| **"Terlambat" (FR-TASK-007), prioritas dashboard** | Tidak bisa dihitung di SQL | Dihitung **di kode** (`lib/domain`, `todayInJakarta`): `status ≠ Selesai ∧ Tenggat < hari ini`. Filter Notion `Tenggat < hari ini` hanya untuk menyempitkan hasil kueri. |
+| **Dashboard & Insights** | Membaca tugas dari Notion = batas API (~3 request/detik rata-rata) + latensi | Adapter Notion + cache Next (`revalidate` ≈ 60 dtk, tag `notion-tasks`, `revalidateTag` setelah tulis dari LIFLOO). Dashboard hanya mengambil **tugas terbuka + selesai 7 hari terakhir** (satu kueri, ≤ 100 baris/halaman). Perubahan yang dibuat langsung di Notion tampak setelah cache kedaluwarsa (≤ TTL). Insights memakai jendela 90 hari dan cache lebih lama (≈ 15 mnt). |
+| **Join goal ↔ tugas** | Notion tidak punya "ambil banyak halaman menurut daftar ID" dalam satu panggilan | Ambil daftar tugas (cache) lalu gabungkan di kode dengan `goal_task_links`. |
+| **Konsistensi lintas sumber** | Membuat tugas + menautkan ke goal = dua sistem, **tidak atomik** | Urutan: buat halaman Notion → simpan tautan; gagal di tengah ⇒ halaman tanpa tautan (aman, tampak di Inbox/tugas biasa) atau tautan yatim (dibersihkan rekonsiliasi). UI menampilkan kegagalan, tidak berpura-pura tersimpan. |
+| **Tugas berulang (FR-TASK-005)** | Notion API tidak punya aturan ulang yang bisa dipicu | Properti `Ulangi`; saat tugas ditandai selesai **lewat LIFLOO**, aplikasi membuat instance berikutnya. Selesai langsung di Notion **tidak** memicu instance baru (keterbatasan; bisa ditambah rekonsiliasi mingguan 🟡). |
+| **Backup/restore** | Notion gratis **tidak punya backup/restore bawaan untuk database** (riwayat halaman/trash terbatas ⚠ belum terverifikasi per paket) | Ekspor tugas/proyek/inbox ikut job backup mingguan (§8); restore membuat halaman baru ⇒ ID berubah ⇒ **restore wajib memetakan ID lama→baru dan memperbarui `goal_task_links`**. |
+| **Ketersediaan** | Notion down/429 ⇒ bagian tugas dashboard kosong | Bagian lain tetap tampil (Supabase independen); tampilkan "tugas tidak dapat dimuat, coba lagi" + data cache terakhir bila ada. |
+| **Privasi** | Judul/deskripsi tugas ada di Notion | Dipahami sebagai bagian pilihan pemilik; jangan taruh data keuangan/jurnal di tugas. |
+| **Kapasitas** | Ribuan tugas selesai memperlambat kueri | Arsipkan (`Arsip`) tugas lama; kueri selalu berfilter tanggal/status. |
 
-Rekomendasi: Opsi 1; mirror dibuat belakangan (langkah 9.8) hanya bila pemilik memang butuh Kanban Notion. Bila pemilik tetap memilih Opsi 2, `TaskRepository` cukup diimplementasikan oleh `adapters/notion` (antarmuka sama), dengan konsekuensi relasi Goals lemah dan angka dashboard dihitung di aplikasi.
+Batas Notion yang berlaku dan **harus** ditangani adapter: rata-rata ~3 req/dtk (429 + `Retry-After`; token-bucket + backoff), maks 100 hasil per halaman kueri (⚠ belum terverifikasi di halaman yang dibaca), 2000 karakter per elemen rich text, 100 elemen/array, 1000 blok & 500 KB per request. Paket Workers Free: 50 subrequest/request — satu render halaman tidak boleh memicu lebih dari beberapa panggilan Notion (karena itu cache).
 
 ---
 
-## 2. Skema Postgres (Supabase)
+## 2. Skema Postgres (Supabase) — sudah menjadi migrasi di `supabase/migrations/`
 
-Draf DDL; disimpan nanti sebagai `supabase/migrations/*.sql` (§11). **Bukan** dijalankan oleh dokumen ini. Konvensi:
-- Semua tabel: `id uuid` (PK, default `gen_random_uuid()`), `owner_id uuid` (default `auth.uid()`, FK `auth.users`), `created_at`, `updated_at` (`timestamptz`, trigger), `archived_at` (soft-delete; kosong = aktif).
-- Rupiah = `bigint` (tanpa sen), `check (amount > 0)` untuk transaksi. Tanggal kalender = `date` (hari di Asia/Jakarta); stempel waktu = `timestamptz`. Zona basis data diatur `Asia/Jakarta`; aplikasi tetap memakai `lib/domain/time.ts` (`todayInJakarta`) agar tak tergantung zona server.
-- Enum disimpan `text` + `check` (lebih mudah dimigrasi daripada tipe enum). Label UI (Indonesia) dipetakan di adapter.
-- Domain saat ini (`lib/domain/types.ts`) memakai nama kategori sebagai teks dan transfer sebagai **satu** objek dengan `toAccountId`; adapter memetakan ke `category_id` dan **dua baris** transfer (§6.3).
+DDL lengkap ada di berkas migrasi (bukan lagi draf di dokumen ini); lihat `supabase/README.md` untuk cara menjalankan. Divalidasi dengan PGlite (§2.5). **Belum dijalankan di proyek Supabase nyata.**
 
-### 2.1 Migrasi 0001 — helper & allowlist
+### 2.1 Konvensi
+- Semua tabel: `id uuid` (default `gen_random_uuid()`, klien boleh membuat sendiri sebagai idempotency key), `owner_id uuid` (default `auth.uid()`, FK `auth.users` **ON DELETE RESTRICT**), `created_at`, `updated_at` (trigger), `archived_at` (soft-delete). Pengecualian disengaja: `habit_checkins`, `goal_task_links`, `app_settings` (dihapus sungguhan: batal check-in, lepas tautan, reset) dan `backup_runs` (log) tidak punya `archived_at`.
+- Rupiah = `bigint` (tanpa sen). `amount > 0` (transaksi, tagihan, utang); `opening_balance` boleh negatif. Tanggal kalender = `date` (hari Asia/Jakarta, `jakarta_today()`); stempel = `timestamptz`. Zona basis data **tidak** diubah (tetap UTC); aplikasi memakai `todayInJakarta`.
+- Enum = `text` + `CHECK`. Label UI Indonesia dipetakan di adapter (`bangun`↔`build`, `Aktif`↔`active`, …).
+- FK data keuangan **ON DELETE RESTRICT**; hak `DELETE` dicabut dari peran aplikasi kecuali tabel di atas ⇒ "hapus" = arsip.
 
-```sql
-alter database postgres set timezone to 'Asia/Jakarta';   -- ⚠ cek diizinkan di proyek Supabase
+### 2.2 Tabel (19 tabel + `owner_allowlist`)
+| Migrasi | Tabel | Catatan |
+|---|---|---|
+| 1 `helpers_and_allowlist` | `owner_allowlist` | Satu baris (unique index pada `(true)`), email huruf kecil; hanya `supabase_auth_admin` yang boleh membaca. Fungsi: `set_updated_at`, `jakarta_today`, `hook_before_user_created`, `keepalive` |
+| 2 `finance_tables` | `accounts`, `categories` (+`parent_id`, 1 tingkat, validasi pemicu), `bills`, `debts`, `savings_goals`, `transactions`, `budgets` | `transactions.type ∈ income/expense/transfer`; `CHECK tx_shape` (transfer ⇒ `transfer_group_id` + arah, tanpa kategori; income/expense ⇒ kategori, tanpa grup); `unique(transfer_group_id, transfer_direction)`; pemicu `tx_validate` (akun & kategori milik owner, akun aktif, jenis kategori = jenis transaksi) dan **constraint trigger tertunda** `tx_transfer_pair_guard` (tepat dua sisi, akun beda, nominal/tanggal/status arsip sama); `budgets.period` = tanggal 1, unik per kategori+periode (aktif), hanya kategori pengeluaran |
+| 3 `life_tables` | `habits`, `habit_checkins` (**unique(habit_id, checkin_date)**), `goals`, `milestones`, `goal_logs`, **`goal_task_links`**, `journal_entries` (+`tsvector` generated + GIN), `assets`, `health_logs`, `agenda_items`, `app_settings` (unique `(owner_id, key)`), `backup_runs` | `goal_task_links`: `notion_page_id` ∈ `^[0-9a-f]{32}$` (normalisasi: huruf kecil, tanpa `-`), **unique** per halaman, FK komposit `(goal_id, milestone_id)` → `milestones(goal_id, id)` (milestone harus milik goal yang sama). **Tidak ada `tasks`/`projects`/`inbox`.** |
+| 4 `views_and_rpc` | `v_account_balances`, `v_monthly_cashflow`, `v_budget_realization`, `v_debt_progress`, `v_savings_progress`; RPC `record_transfer`, `archive_transfer` | View `security_invoker` (tunduk RLS pemanggil). Saldo = saldo awal + masuk − keluar ± transfer; arus kas & realisasi anggaran **mengabaikan transfer**; anggaran induk mencakup subkategori |
+| 5 `rls_triggers_grants` | — | RLS aktif **di semua tabel**, policy `owner_id = (select auth.uid())` (USING + WITH CHECK), trigger `updated_at`, trigger larangan ubah `owner_id`, `REVOKE` dari `anon`, `GRANT` terbatas ke `authenticated`, hak penuh ke `service_role` (job backup) |
 
-create or replace function public.set_updated_at() returns trigger
-language plpgsql as $$ begin new.updated_at := now(); return new; end $$;
+### 2.3 Transfer
+`record_transfer(p_op_id, p_from, p_to, p_amount, p_date, p_note)` (security invoker): kunci advisory per `p_op_id`; bila grup sudah ada dengan akun/nominal sama ⇒ mengembalikan `p_op_id` tanpa menyisipkan (idempoten); parameter berbeda dengan kunci sama ⇒ error `23505`; dua baris (`out`/`in`) dalam satu transaksi. `archive_transfer(group)` mengarsipkan kedua sisi. Menyisipkan/mengarsipkan satu sisi saja gagal saat commit.
 
-create or replace function public.jakarta_today() returns date
-language sql stable as $$ select (now() at time zone 'Asia/Jakarta')::date $$;
+### 2.4 Auth, RLS, dan akses
+- **Hook** `hook_before_user_created`: izinkan hanya email yang ada di `owner_allowlist`; tabel kosong atau email kosong ⇒ tolak 403 (gagal-tertutup). Allowlist diisi pemilik saat setup (§4.1, `supabase/README.md`) — **tidak ada email di repo**.
+- **RLS owner-only** di semua tabel + `anon` tanpa hak apa pun. `keepalive()` (security definer, hanya mengembalikan waktu) satu-satunya fungsi yang boleh dipanggil `anon`.
+- PostgREST membatasi baris per respons (⚠ default Supabase 1000, belum terverifikasi) ⇒ adapter wajib paginasi/filter periode.
 
--- Allowlist satu email (email diisi manual lewat SQL editor, TIDAK di-commit)
-create table public.owner_allowlist (email text primary key check (email = lower(email)));
-alter table public.owner_allowlist enable row level security;
-create policy allowlist_auth_admin_read on public.owner_allowlist
-  for select to supabase_auth_admin using (true);
-grant select on public.owner_allowlist to supabase_auth_admin;
+### 2.5 Hasil validasi (PGlite, 2026-12-12) — `supabase/tests/run-pglite.mjs`: **72 pemeriksaan lulus**
+Teruji: kelima migrasi berurutan + dijalankan ulang tanpa error; RLS aktif di semua tabel; saldo akun (termasuk transfer) benar; transfer tidak masuk arus kas; realisasi anggaran termasuk subkategori; transfer ganda berkunci sama tidak menggandakan, kunci sama + nominal beda ditolak; nominal 0/negatif ditolak; jenis kategori tak cocok ditolak; check-in ganda ditolak; arsip satu sisi transfer ditolak; milestone goal lain pada tautan ditolak; hak DELETE dicabut; `owner_id` tak bisa diubah; peran lain/`anon`/`auth.uid()` kosong melihat 0 baris dan tak bisa menulis; hook allowlist (kosong, cocok, beda, tanpa email); seed menolak jalan tanpa tanda uji.
+**Belum teruji (butuh proyek Supabase nyata):** hook terpasang di Auth (PGlite hanya memanggil fungsinya); perilaku toggle *Allow new users to sign up* untuk OAuth; `config.toml` terhadap CLI nyata; PostgREST/RPC lewat HTTP dengan JWT sungguhan (`request.jwt.claims`); concurrency paralel sungguhan pada `record_transfer` (kunci advisory belum diuji dua koneksi); eksekusi `supabase db push`; Advisors keamanan.
 
--- Hook "Before User Created" (tersedia di Free; ⚠ aktifkan di Dashboard > Auth > Hooks)
-create or replace function public.hook_before_user_created(event jsonb) returns jsonb
-language plpgsql stable as $$
-begin
-  if exists (select 1 from public.owner_allowlist where email = lower(event->'user'->>'email')) then
-    return '{}'::jsonb;
-  end if;
-  return jsonb_build_object('error', jsonb_build_object(
-    'message', 'Pendaftaran tidak diizinkan.', 'http_code', 403));
-end $$;
-grant execute on function public.hook_before_user_created(jsonb) to supabase_auth_admin;
-revoke execute on function public.hook_before_user_created(jsonb) from authenticated, anon, public;
-```
-
-### 2.2 Migrasi 0002 — tabel inti
-
-```sql
--- Kolom umum ditulis penuh agar jelas; di migrasi nyata boleh dibantu template.
-create table public.accounts (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  name text not null check (length(btrim(name)) between 1 and 80),
-  type text not null check (type in ('bank','cash','ewallet','savings','investment','other')),
-  opening_balance bigint not null default 0,            -- boleh negatif (kartu kredit)
-  opening_date date not null default public.jakarta_today(),
-  sort_order int not null default 0,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  archived_at timestamptz
-);
-create unique index accounts_name_active on public.accounts (owner_id, lower(name)) where archived_at is null;
-
-create table public.categories (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  name text not null check (length(btrim(name)) between 1 and 80),
-  kind text not null check (kind in ('income','expense')),
-  parent_id uuid references public.categories(id),     -- 1 level (subkategori)
-  sort_order int not null default 0,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  archived_at timestamptz
-);
-create unique index categories_name_active on public.categories
-  (owner_id, kind, lower(name), coalesce(parent_id, '00000000-0000-0000-0000-000000000000'::uuid))
-  where archived_at is null;
-
-create table public.bills (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  name text not null,
-  amount bigint not null check (amount > 0),
-  due_date date not null,
-  frequency text not null check (frequency in ('once','monthly','quarterly','yearly')),
-  is_subscription boolean not null default false,
-  paid boolean not null default false,
-  paid_on date,
-  category_id uuid references public.categories(id),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  archived_at timestamptz
-);
-
-create table public.transactions (
-  id uuid primary key default gen_random_uuid(),        -- juga idempotency key dari klien
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  tx_date date not null,
-  type text not null check (type in ('income','expense','transfer')),
-  account_id uuid not null references public.accounts(id),
-  category_id uuid references public.categories(id),
-  amount bigint not null check (amount > 0 and amount <= 1000000000000),
-  transfer_group_id uuid,                               -- sama untuk pasangan dua baris
-  transfer_direction text check (transfer_direction in ('out','in')),
-  note text not null default '' check (length(note) <= 500),
-  bill_id uuid references public.bills(id),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  archived_at timestamptz,
-  constraint tx_shape check (
-    (type = 'transfer' and transfer_group_id is not null and transfer_direction is not null and category_id is null)
-    or (type in ('income','expense') and transfer_group_id is null and transfer_direction is null and category_id is not null)
-  )
-);
-create unique index tx_transfer_leg on public.transactions (transfer_group_id, transfer_direction)
-  where transfer_group_id is not null;
-create index tx_owner_date on public.transactions (owner_id, tx_date desc);
-create index tx_account_date on public.transactions (account_id, tx_date desc);
-create index tx_category_date on public.transactions (category_id, tx_date) where category_id is not null;
-
--- Validasi lintas-tabel: akun aktif; jenis kategori cocok dengan type (FR-FIN-004)
-create or replace function public.tx_validate() returns trigger language plpgsql as $$
-begin
-  if tg_op = 'INSERT' and exists (select 1 from public.accounts a where a.id = new.account_id and a.archived_at is not null) then
-    raise exception 'Akun sudah diarsipkan.' using errcode = '23514';
-  end if;
-  if new.type in ('income','expense') and not exists
-     (select 1 from public.categories c where c.id = new.category_id and c.kind = new.type) then
-    raise exception 'Jenis kategori tidak cocok dengan jenis transaksi.' using errcode = '23514';
-  end if;
-  return new;
-end $$;
-create trigger tx_validate_trg before insert or update on public.transactions
-  for each row execute function public.tx_validate();
-
-create table public.budgets (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  period date not null check (period = date_trunc('month', period)::date),  -- tanggal 1 bulan itu
-  category_id uuid not null references public.categories(id),
-  amount bigint not null check (amount >= 0),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  archived_at timestamptz
-);
-create unique index budgets_unique_active on public.budgets (owner_id, period, category_id) where archived_at is null;
-
-create table public.projects (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  name text not null, area text, notes text not null default '',
-  status text not null default 'active' check (status in ('active','done','archived')),
-  start_date date, target_date date,
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz
-);
-
-create table public.goals (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  name text not null, description text not null default '', category text,
-  status text not null default 'planned' check (status in ('planned','active','paused','done','cancelled')),
-  due_date date,
-  method text not null check (method in ('milestone','value')),
-  target_value numeric(18,2), current_value numeric(18,2), unit text,
-  linked_account_id uuid references public.accounts(id),   -- nilai = saldo akun (dihitung, bukan disimpan)
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz
-);
-
-create table public.milestones (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  goal_id uuid not null references public.goals(id),
-  title text not null, due_date date, done_at timestamptz, sort_order int not null default 0,
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz
-);
-
-create table public.goal_logs (   -- catatan progres goal (domain: Goal.log)
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  goal_id uuid not null references public.goals(id),
-  log_date date not null, text text not null,
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz
-);
-
-create table public.tasks (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  title text not null check (length(btrim(title)) > 0),
-  description text not null default '',
-  status text not null default 'todo' check (status in ('todo','doing','done')),
-  priority text not null default 'medium' check (priority in ('high','medium','low')),
-  area text,
-  project_id uuid references public.projects(id),
-  goal_id uuid references public.goals(id),
-  milestone_id uuid references public.milestones(id),
-  start_date date, due_date date,
-  done_at timestamptz,
-  repeat_rule text,                                    -- mis. 'FREQ=WEEKLY;BYDAY=MO'
-  notion_page_id text,                                 -- hanya bila mirror Notion aktif
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz
-);
-create index tasks_open on public.tasks (owner_id, status, due_date) where archived_at is null;
-create index tasks_goal on public.tasks (goal_id) where goal_id is not null;
-
-create table public.habits (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  name text not null, target text not null default '',
-  days smallint[] not null default '{0,1,2,3,4,5,6}' check (days <@ array[0,1,2,3,4,5,6]::smallint[]),  -- 0=Minggu
-  kind text not null default 'build' check (kind in ('build','reduce')),
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz
-);
-
-create table public.habit_checkins (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  habit_id uuid not null references public.habits(id),
-  checkin_date date not null,
-  note text not null default '',
-  checked_at timestamptz not null default now(),
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz,
-  constraint habit_checkin_unique unique (habit_id, checkin_date)         -- FR-HAB-004
-);
-
-create table public.journal_entries (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  entry_date date not null,
-  title text not null default '', body text not null check (length(btrim(body)) > 0),
-  mood smallint not null default 0 check (mood between 0 and 5),
-  tags text[] not null default '{}',
-  search tsvector generated always as (to_tsvector('simple', coalesce(title,'') || ' ' || body)) stored,
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz
-);
-create index journal_search on public.journal_entries using gin (search);
-create index journal_date on public.journal_entries (owner_id, entry_date desc);
-
-create table public.assets (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  name text not null, bought_on date, price bigint check (price >= 0),
-  warranty_until date, next_service_date date, next_service_title text,
-  estimated_value bigint check (estimated_value >= 0),
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz
-);
-
-create table public.app_settings (               -- preferensi, widget, top3, links (domain: Workspace)
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users(id),
-  key text not null, value jsonb not null,
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), archived_at timestamptz,
-  unique (owner_id, key)
-);
-```
-
-**Tabel tambahan** (migrasi 0004, pola sama): `inbox_items`, `agenda_items`, `health_logs` (weight/sleep/water/exercise), `debts`/`savings_goals` (FR-FIN-010/011; pembayaran = `transactions` + kolom `debt_id`/`savings_id`), `backup_runs` (riwayat backup: waktu, jumlah baris per tabel, checksum, status).
-
-### 2.3 Migrasi 0003 — RLS, trigger, view, RPC
-
-```sql
--- RLS + updated_at untuk semua tabel (hanya owner)
-do $$ declare t text; begin
-  foreach t in array array['accounts','categories','bills','transactions','budgets','projects','goals',
-    'milestones','goal_logs','tasks','habits','habit_checkins','journal_entries','assets','app_settings'] loop
-    execute format('alter table public.%I enable row level security', t);
-    execute format('create policy %I on public.%I for all to authenticated
-      using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()))', t||'_owner', t);
-    execute format('create trigger %I before update on public.%I for each row execute function public.set_updated_at()',
-      t||'_set_updated_at', t);
-  end loop;
-end $$;
-revoke all on all tables in schema public from anon;     -- tanpa akses anonim sama sekali
-
--- Saldo akun = saldo awal + masuk − keluar (FR-FIN-007); transfer netral di arus kas tetapi memengaruhi saldo akun
-create view public.v_account_balances with (security_invoker = true) as
-select a.id as account_id, a.owner_id, a.name,
-  (a.opening_balance + coalesce(sum(case
-      when t.type = 'income' then t.amount
-      when t.type = 'expense' then -t.amount
-      when t.type = 'transfer' and t.transfer_direction = 'in'  then t.amount
-      when t.type = 'transfer' and t.transfer_direction = 'out' then -t.amount
-    end), 0))::bigint as balance
-from public.accounts a
-left join public.transactions t on t.account_id = a.id and t.archived_at is null
-group by a.id;
-
--- Realisasi anggaran (FR-FIN-009): hanya 'expense'; kategori induk menghitung subkategorinya
-create view public.v_budget_realization with (security_invoker = true) as
-select b.id as budget_id, b.owner_id, b.period, b.category_id, b.amount as budgeted,
-  coalesce(sum(t.amount), 0)::bigint as spent
-from public.budgets b
-left join public.categories c on (c.id = b.category_id or c.parent_id = b.category_id)
-left join public.transactions t on t.category_id = c.id and t.type = 'expense' and t.archived_at is null
-       and t.tx_date >= b.period and t.tx_date < (b.period + interval '1 month')::date
-where b.archived_at is null
-group by b.id;
-
--- Transfer atomik + idempoten (FR-FIN-003): dua baris, satu transaksi; p_op_id = transfer_group_id
-create or replace function public.record_transfer(
-  p_op_id uuid, p_from uuid, p_to uuid, p_amount bigint, p_date date, p_note text default ''
-) returns uuid language plpgsql security invoker as $$
-begin
-  if p_from = p_to then raise exception 'Akun asal dan tujuan harus berbeda.' using errcode = '23514'; end if;
-  if exists (select 1 from public.transactions where transfer_group_id = p_op_id) then
-    return p_op_id;                                     -- retry/klik ganda aman
-  end if;
-  insert into public.transactions (tx_date, type, account_id, amount, transfer_group_id, transfer_direction, note)
-  values (p_date, 'transfer', p_from, p_amount, p_op_id, 'out', coalesce(p_note, '')),
-         (p_date, 'transfer', p_to,   p_amount, p_op_id, 'in',  coalesce(p_note, ''));
-  return p_op_id;
-end $$;
-grant execute on function public.record_transfer(uuid, uuid, uuid, bigint, date, text) to authenticated;
-```
-
-Catatan desain: dashboard besar boleh diambil lewat satu RPC `get_overview(p_month date)` (jsonb) agar satu round trip (§7.3). PostgREST membatasi baris per respons (**⚠ default Supabase 1000, belum terverifikasi di dokumen yang dibaca**) → adapter wajib paginasi atau memakai filter periode.
+### 2.6 Yang sengaja belum ada
+`get_overview(month)` (RPC satu round-trip untuk dashboard) — ditulis bersama adapter (langkah 6). Tabel `sync_outbox`/mirror Notion **dihapus dari rancangan** (tak ada mirror).
 
 ---
 
 ## 3. Peran Notion dan Google Sheets (skema ringkas)
 
-### 3.1 Notion (usulan)
-Satu *internal integration* dibagikan hanya ke halaman induk "LIFLOO". Kunci domain tetap `id` dari aplikasi (properti teks `ext_id`).
+### 3.1 Notion
+Satu *internal integration* "LIFLOO", dibagikan (*Connect*) hanya ke halaman induk "LIFLOO". **Kunci domain = ID halaman Notion** (dinormalisasi: huruf kecil, tanpa `-`) — itulah `goal_task_links.notion_page_id`. Opsi `Select` dibuat manual/skrip setup (API tidak membuat opsi baru lewat nilai bebas dengan andal ⚠ belum terverifikasi).
 
-| Database Notion | Isi | Catatan |
-|---|---|---|
-| `Knowledge` (FR-KNOW) | `Judul` (Title), `ext_id`, `Jenis` (Catatan/Artikel/Buku/Kursus/Ide), `Tag` (Multi-select), `URL`, `Ringkasan`, isi = body halaman, `Arsip` (Checkbox) | Teks panjang. Batas API: 2000 karakter per elemen rich text, 100 elemen per array, 1000 blok/500 KB per request → adapter memecah teks panjang jadi paragraf/blok. |
-| `Growth` | `Judul`, `ext_id`, `Bidang`, `Level`, `Status`, `Catatan`; lamaran kerja (perusahaan, posisi, status, tanggal) | Memenuhi `GrowthRepository` |
-| `Tugas (cermin)` 🟡 opsional | `Judul`, `ext_id`, `Status`, `Prioritas`, `Area`, `Deadline`, `Proyek` (teks), `Tujuan` (teks) | **Satu arah** Supabase→Notion; ditandai "baca-saja, diedit di LIFLOO". Perubahan manual di Notion akan ditimpa. |
+**Database `Tugas`** (menggantikan tabel `tasks`; memetakan FR-TASK-001..007 dan tipe `Task` di `lib/domain/types.ts`)
+
+| Properti Notion | Tipe | Field domain | FR | Catatan |
+|---|---|---|---|---|
+| `Judul` | Title | `title` | 001, 002 | wajib |
+| `Deskripsi` | Rich text | `description` | 002 | ≤ 2000 karakter/elemen; adapter memecah |
+| `Status` | Select: `Belum mulai` / `Berjalan` / `Selesai` | `status` | 001, 002, 004 | "Menyelesaikan" = set `Selesai` + `Selesai pada` |
+| `Prioritas` | Select: `Tinggi` / `Sedang` / `Rendah` | `priority` | 002 | |
+| `Mulai` | Date | `startDate` | 002 | |
+| `Tenggat` | Date (tanggal saja) | `dueDate` | 002, 004, 007 | dasar "terlambat" |
+| `Selesai pada` | Date | `doneOn` | 001 | untuk Insights (produktivitas) |
+| `Area` | Select (Keuangan, Rumah, Pekerjaan, Keluarga, Belajar, Kesehatan, …) | `area` | 003 | dapat diperluas pemilik |
+| `Proyek` | Relation → `Proyek` | (proyek) | 003 | |
+| `Ulangi` | Select: `Tidak` / `Harian` / `Mingguan` / `Bulanan` | `repeat` | 005 | instance berikutnya dibuat oleh LIFLOO saat selesai (§1.2) |
+| `Arsip` | Checkbox | (soft-delete) | 001 | "hapus" = centang; halaman tidak di-trash |
+| — (tidak ada) | — | `goalId` | 006 | **Tautan goal/milestone ada di Supabase `goal_task_links`**, bukan properti Notion (hindari dua sumber) |
+| — (dihitung) | — | `overdue` | 007 | di kode: `status ≠ Selesai ∧ Tenggat < hari ini (Asia/Jakarta)` |
+
+**Database `Proyek`**: `Nama` (Title), `Area` (Select), `Status` (Select: `Aktif`/`Selesai`/`Diarsipkan`), `Mulai`, `Target` (Date), `Catatan` (Rich text), `Tugas` (Relation balik), `Arsip` (Checkbox).
+**Database `Inbox`**: `Judul` (Title), `Selesai` (Checkbox), `Dibuat` (Created time), `Arsip` (Checkbox). "Ubah jadi tugas" = buat halaman `Tugas` lalu centang `Arsip` pada item Inbox (dua panggilan, tidak atomik: gagal di tengah ⇒ item Inbox tetap ada, aman).
+
+**Database `Knowledge`** (FR-KNOW): `Judul` (Title), `ext_id`, `Jenis` (Catatan/Artikel/Buku/Kursus/Ide), `Tag` (Multi-select), `URL`, `Ringkasan`, isi = body halaman, `Arsip`. Teks panjang dipecah per blok (batas §1.2).
+**Database `Growth`**: `Judul`, `ext_id`, `Bidang`, `Level`, `Status`, `Catatan`; lamaran kerja (perusahaan, posisi, status, tanggal).
 
 ### 3.2 Google Sheets / Drive
-Skema (nama tab = nama tabel Postgres, baris 1 = header `snake_case`, UUID sebagai teks, rupiah sebagai angka, tanggal ISO) dirinci di §8. Tab `import_*` (pemilik mengisi dari Excel lama) memakai header yang sama dengan tabel tujuan.
+Nama tab = nama tabel Postgres; baris 1 = header `snake_case`; UUID sebagai teks, rupiah angka, tanggal ISO; tab tambahan `notion_tugas`, `notion_proyek`, `notion_inbox` untuk salinan baca tugas (§8). Tab `import_*` (pemilik mengisi dari Excel lama) memakai header yang sama dengan tabel tujuan.
 
 ---
 
@@ -410,9 +158,9 @@ Skema (nama tab = nama tabel Postgres, baris 1 = header `snake_case`, UUID sebag
 ### 4.1 Alur login (pengganti simulasi `lib/auth/demo-session.ts`)
 - **Supabase Auth, provider Google** (OAuth client Web milik pemilik). Aplikasi memakai `signInWithOAuth` dari klien browser `@supabase/ssr` (PKCE). Scope: `openid`, `email`, `profile`. Callback Supabase didaftarkan di Google; URL aplikasi (preview & produksi) didaftarkan sebagai redirect yang diizinkan di Supabase.
 - **Pendaftaran umum dimatikan, hanya satu email** — dua lapis:
-  1. **Hook "Before User Created"** (§2.1): menolak email yang tidak ada di `owner_allowlist` (tersedia di Free menurut tabel Auth Hooks, 2026-12-12). Email pemilik dimasukkan manual lewat SQL editor — **tidak di repo**.
+  1. **Hook "Before User Created"** (`public.hook_before_user_created`, migrasi 1; ujinya §2.5): menolak email yang tidak ada di `owner_allowlist` (tersedia di Free menurut tabel Auth Hooks, 2026-12-12). Gagal-tertutup: tabel kosong = semua ditolak; tabel dibatasi **satu baris**. Pemilik mengisi tabel itu **sendiri saat setup** (SQL Editor, atau `psql` dengan variabel env `OWNER_EMAIL` yang hanya ada di shell/password manager pemilik) — **alamat email tidak pernah ada di repo, migrasi, seed, atau dokumen**. Cara persisnya: `supabase/README.md` §2.
   2. **RLS**: semua tabel hanya `owner_id = auth.uid()`. Walau akun asing entah bagaimana ada, ia tidak melihat data pemilik, dan `anon` tidak punya hak apa pun.
-  - Opsional setelah login pertama berhasil: matikan *Allow new users to sign up* (dokumen: "only existing users can sign in"). **⚠ Perilaku untuk login Google belum terverifikasi** (hanya inferensi) — jangan dimatikan sebelum diuji; tidak wajib karena ada hook.
+  - **Pendaftaran umum dimatikan** (`enable_signup = false` di `config.toml`; di cloud: Dashboard → Auth → *Allow new users to sign up*). Konsekuensi bootstrap: pemilik harus bisa masuk **sekali** — nyalakan toggle sementara lalu matikan, atau buat pengguna lewat Dashboard. **⚠ Perilaku toggle untuk login Google belum terverifikasi/teruji**; selama toggle menyala hook tetap menolak email lain, jadi jendela itu aman.
 - **Penegakan**: `middleware.ts` (Next 15) memperbarui sesi dan memeriksa dengan `supabase.auth.getClaims()` (bukan `getSession()` untuk keputusan keamanan) lalu mengalihkan ke `/login`; **setiap server action/route handler memeriksa lagi** (middleware saja tidak cukup). Logout → `signOut` + hapus cookie (FR-AUTH-003).
 - Penyesuaian FRS: FR-AUTH-002/004 (kredensial/kata sandi) dipenuhi oleh Google (kata sandi & MFA Google). Dicatat sebagai deviasi di `IMPLEMENTATION-STATUS`.
 - Header keamanan (HSTS, CSP, `X-Frame-Options`, `Referrer-Policy`), HTTPS wajib. Service worker PWA tidak menyimpan data keuangan/jurnal (hanya shell statis).
@@ -436,8 +184,11 @@ Supabase menyatakan `anon`/`service_role` akan dideprekasi "early 2027" → paka
 | `NEXT_PUBLIC_SUPABASE_URL` | env publik (Cloudflare var + `.env.local`) | Aplikasi |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | idem | Aplikasi |
 | `APP_URL`, `APP_TIMEZONE` (`Asia/Jakarta`) | var Cloudflare / `.env.local` | Aplikasi |
-| `NOTION_TOKEN`, `NOTION_DB_KNOWLEDGE`, `NOTION_DB_GROWTH`, `NOTION_DB_TASKS_MIRROR` | **secret** Cloudflare + `.env.local` | Adapter Notion |
+| `NOTION_TOKEN`, `NOTION_DB_TASKS`, `NOTION_DB_PROJECTS`, `NOTION_DB_INBOX`, `NOTION_DB_KNOWLEDGE`, `NOTION_DB_GROWTH` | **secret** Cloudflare + `.env.local` (+ GitHub Secrets untuk job backup) | Adapter Notion (tugas, Knowledge, Growth) dan backup |
+| `OWNER_EMAIL` | **hanya shell/password manager pemilik** saat setup (tidak di repo, tidak di Cloudflare) | Mengisi `owner_allowlist` sekali (`supabase/README.md`) |
 | `SUPABASE_SECRET_KEY`, `SUPABASE_URL` | **secret GitHub Actions** (+ `.env.local` lokal bila menjalankan job) | Job backup/restore saja |
+| `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | GitHub Actions (var/secret) | Job **keep-alive** harian (hanya kunci publishable) |
+| `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID`, `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` | env shell hanya bila memakai `supabase start`/`config push` | `config.toml` (`env(...)`); di cloud diisi di Dashboard |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY` | **secret GitHub Actions** | Job backup |
 | `BACKUP_DRIVE_FOLDER_ID`, `BACKUP_SHEET_ID` | GitHub Actions (secret/var) | Job backup |
 | (opsional, fallback §8.1) `GOOGLE_OAUTH_CLIENT_ID/SECRET`, `GOOGLE_DRIVE_REFRESH_TOKEN` | secret GitHub Actions | Job backup |
@@ -458,13 +209,13 @@ Aturan: `.env.local` ada di `.gitignore`; sediakan `.env.example` (nama saja). J
 6. **Cron Triggers**: tersedia di Free (maks 5 per akun), jadwal UTC, tetapi handler Free tetap dibatasi CPU 10 ms → **tidak cocok untuk job backup**.
 
 ### 5.2 Rekomendasi konkret
-- **Deploy dengan adapter OpenNext ke Cloudflare Workers (static assets) yang terhubung Git** (di dashboard tampil sebagai Workers Builds/proyek Workers, bukan "Pages"). Ini menjalankan intent keputusan pemilik ("Cloudflare Pages" = hosting di Cloudflare dari repo GitHub), tetapi **produknya Workers**; sampaikan ke pemilik sebagai penyesuaian nama, bukan perubahan vendor. Bila pemilik berkeras memakai produk "Pages", konsekuensinya hanya static export (tidak mungkin: butuh server untuk auth/SSR). Vinext ditunda sampai stabil.
+- **Keputusan final pemilik: Cloudflare Workers + OpenNext (`@opennextjs/cloudflare`), static assets, terhubung Git** (di dashboard tampil sebagai Workers Builds/proyek Workers, **bukan Pages**). Pages tidak dipakai (tak mendukung Next.js full-stack; hanya static export, yang tak mungkin karena auth/SSR). Vinext (beta) ditunda. File konfigurasi (`wrangler.*`, `next.config.*`, `package.json`, `.github/`) dikerjakan sesi lain dan tidak diatur dokumen ini.
 - ⚠ **Risiko terbesar: CPU 10 ms/request di paket Free.** Waktu menunggu Supabase (I/O) tidak dihitung CPU, tetapi render React SSR dan parsing JSON bisa melewati 10 ms. Mitigasi berurutan: (1) halaman tipis — UI saat ini sebagian besar komponen klien, ambil data lewat RPC ringkas; (2) ukur di langkah 9.4 (gunakan preview); (3) bila sering `Exceeded CPU`, naik ke paket Workers berbayar (biaya **⚠ belum terverifikasi di halaman yang dibaca**, cek harga resmi). Putuskan setelah pengukuran, bukan sekarang.
 - **Env/secrets**: variabel biasa dan secret diatur di dashboard Cloudflare (dipisah per lingkungan produksi/preview); lokal `.env.local`. Rincian git/preview per-branch dan env per-lingkungan di Workers ⚠ belum terverifikasi (halaman yang dibaca tidak membahasnya) → verifikasi saat membuat proyek.
 - **Lingkungan**: produksi dari `main` (pemilik yang menggabungkan setelah approve); **preview dari `develop`** (dan branch lain) memakai proyek Supabase **uji** (bukan data nyata) — preview tidak boleh menunjuk database produksi.
 - **Domain/HTTPS**: domain bawaan (`*.workers.dev`) cukup untuk pribadi; domain sendiri opsional; HTTPS otomatis. Daftarkan URL di Google OAuth dan Supabase Auth (redirect URL).
 - **Latensi**: pilih region Supabase terdekat (Singapore `ap-southeast-1`) agar round trip Worker↔DB singkat; fitur penempatan Worker dekat DB ⚠ belum diverifikasi.
-- **Cron/backup**: lihat §8.2 — job di **GitHub Actions** (bukan Worker). Cron Trigger Cloudflare tidak dipakai.
+- **Cron/backup/keep-alive**: lihat §8.2 — job di **GitHub Actions** (bukan Worker). Cron Trigger Cloudflare hanya opsi lapisan kedua keep-alive.
 
 ---
 
@@ -478,12 +229,12 @@ lib/
   adapters/
     memory/          # sudah ada: tes/dev + seed
     supabase/        # BARU (utama): client.ts (server & browser), mappers.ts, *.repo.ts, database.types.ts (generated)
-    notion/          # BARU: Knowledge, Growth, (opsional) mirror tugas; client + rate limiter + chunker teks
+    notion/          # BARU: Tugas/Proyek/Inbox (sumber kebenaran), Knowledge, Growth; client + rate limiter ~3 rps + cache/revalidate + chunker teks
   jobs/
     backup-to-drive/ # BARU: ekspor → Drive/Sheets, verifikasi checksum (dijalankan di GitHub Actions)
     restore-from-backup/  # BARU: pemulihan + validasi
   container.ts       # tetap composition root; memilih adapter per modul lewat konfigurasi
-supabase/migrations/ # BARU: SQL §2 (+ config.toml untuk CLI lokal)
+supabase/          # SUDAH ADA: migrations/, config.toml, seed.sql, tests/ (§2)
 ```
 Aturan: UI/services mengimpor hanya `lib/repositories`; adapter ditandai `server-only` (kecuali client browser Supabase untuk login). `lib/container.ts` kini membuat memory adapter sinkron untuk SSR; versi Supabase membuat repositories **per request** (membawa cookie sesi), jadi `createContainer()` menjadi async/menerima konteks request. Ini perubahan kecil pada container, bukan pada UI.
 
@@ -495,10 +246,11 @@ Aturan: UI/services mengimpor hanya `lib/repositories`; adapter ditandai `server
 | `categories` | supabase | `categories` (`parent_id`) |
 | `budgets` | supabase | `budgets` (+ `v_budget_realization`) |
 | `bills` | supabase | `bills` |
-| `tasks` | supabase (+ mirror notion 🟡) | `tasks`, `projects` |
-| `inbox`, `agenda` | supabase | `inbox_items`, `agenda_items` |
+| `tasks` (+ proyek) | **notion** (+ tautan goal di supabase) | DB Notion `Tugas`, `Proyek`; `goal_task_links` (join di service) |
+| `inbox` | **notion** | DB Notion `Inbox` |
+| `agenda` | supabase | `agenda_items` |
 | `habits`, `checkins` | supabase | `habits`, `habit_checkins` |
-| `goals` | supabase | `goals`, `milestones`, `goal_logs` |
+| `goals` | supabase | `goals`, `milestones`, `goal_logs`, `goal_task_links` |
 | `journal` | supabase | `journal_entries` |
 | `notes` (Knowledge) | **notion** | DB `Knowledge` |
 | `growth` | **notion** | DB `Growth` |
@@ -508,10 +260,10 @@ Aturan: UI/services mengimpor hanya `lib/repositories`; adapter ditandai `server
 
 ### 6.3 Pemetaan tipe & validasi
 - Tipe DB dari skema: `supabase gen types typescript` → `database.types.ts` (di-commit; dijalankan oleh pemilik/CI dengan akses proyek, tanpa menaruh kunci di repo). Mapper `rowToDomain`/`domainToRow` per adapter; tipe domain (`lib/domain/types.ts`) tetap kontrak UI.
-- Perbedaan yang harus dijembatani adapter: (a) nama kategori ↔ `category_id`; (b) satu `Transaction` transfer dengan `toAccountId` ↔ dua baris `out`/`in`; (c) label status Indonesia ("Belum mulai/Berjalan/Selesai", "Tinggi/Sedang/Rendah") ↔ enum DB; (d) `Budget.month` (`YYYY-MM`) ↔ `period` (tanggal 1); (e) `Goal.milestones/log` ↔ tabel anak.
+- Perbedaan yang harus dijembatani adapter: (a) nama kategori ↔ `category_id`; (b) satu `Transaction` transfer dengan `toAccountId` ↔ dua baris `out`/`in`; (c) label status Indonesia ("Belum mulai/Berjalan/Selesai", "Tinggi/Sedang/Rendah") ↔ enum DB; (d) `Budget.month` (`YYYY-MM`) ↔ `period` (tanggal 1); (e) `Goal.milestones/log` ↔ tabel anak; (f) `Task.goalId` ↔ `goal_task_links` (adapter tugas Notion tidak mengisinya; service menggabungkan); (g) `Task` ↔ halaman Notion (§3.1), ID = ID halaman ternormalisasi.
 - **Evolusi antarmuka**: `list()` yang memuat semua baris tidak skala untuk `transactions`/`journal`. Tambahkan parameter `list({from,to})`/paginasi; `loadSnapshot` tetap untuk dashboard tetapi mengambil bulan aktif. Perubahan kompatibel (parameter opsional) agar adapter memory tetap lulus tes.
 - zod tetap dipakai untuk input form dan respons terbatas; angka rupiah `z.number().int()` + `Number.isSafeInteger` (PostgREST mengembalikan `bigint` sebagai angka JSON, aman < 2⁵³). Waktu "hari ini" selalu lewat `todayInJakarta`.
-- Tes kontrak yang sama dijalankan ke adapter memory dan adapter Supabase (proyek **uji**; setiap tes membersihkan data miliknya).
+- Tes kontrak yang sama dijalankan ke adapter memory dan adapter Supabase (proyek **uji**; setiap tes membersihkan data miliknya). Adapter Notion diuji dengan klien Notion tiruan (tanpa memukul API nyata di CI).
 
 ---
 
@@ -524,49 +276,64 @@ Aturan: UI/services mengimpor hanya `lib/repositories`; adapter ditandai `server
 - **Hapus = arsip** (`archived_at`) untuk entitas yang bisa direferensikan; FK tanpa `on delete cascade` pada data keuangan. "Kosongkan arsip" hanya aksi eksplisit pemilik (setelah pengingat backup).
 - **Jangan tampilkan tersimpan bila gagal** (3.5): UI tidak optimistis untuk uang; server action mengembalikan `{ ok: true, id } | { ok: false, error }`; log tanpa isi data pribadi.
 
-### 7.2 Mirror ke Notion (bila diaktifkan)
-Setelah mutasi tugas sukses di Supabase, server action memanggil adapter mirror (best-effort, upsert berdasar `ext_id`); gagal → dicatat di `backup_runs`/tabel `sync_outbox` dan dicoba lagi oleh job harian. Notion tidak pernah menjadi sumber untuk Supabase.
+### 7.2 Tugas dari Notion (menggantikan "mirror")
+Tulis tugas = panggilan Notion langsung dari server action (judul/tenggat/status…), lalu `revalidateTag('notion-tasks')`. Baca tugas = adapter Notion dengan cache (§1.2). Tidak ada salinan tugas di Supabase dan tidak ada sinkronisasi dua arah; satu-satunya data tugas di Supabase adalah `goal_task_links` (ID halaman). Operasi dua-sistem (buat tugas + tautkan goal; ubah Inbox→Tugas) tidak atomik — urutan dan kegagalan parsial dijelaskan di §1.2/§3.1.
 
 ### 7.3 Performa (NFR: dashboard < 3 detik)
 - Satu round trip: RPC `get_overview(month)` atau `Promise.all` ≤ ~6 query (batas subrequest Free 50). Indeks §2.2 mendukung filter periode.
 - Cache Next.js dengan tag per modul + `revalidateTag` setelah tulis; halaman terautentikasi `Cache-Control: private, no-store` di HTTP (tidak masuk cache CDN).
-- Notion (Knowledge): ~3 request/detik rata-rata; limiter token-bucket + `Retry-After` + backoff; baca tidak di jalur dashboard.
+- Notion (**tugas ada di jalur dashboard**): ~3 request/detik rata-rata; limiter token-bucket + `Retry-After` + backoff; dashboard memakai hasil cache (TTL ≈ 60 dtk) sehingga kebanyakan render tidak memanggil Notion; cold start/kegagalan ⇒ bagian tugas menampilkan status "tidak dapat dimuat" tanpa menjatuhkan halaman. Latensi Notion belum diukur ⚠ — ukur di langkah 5b/6. Knowledge/Growth tidak di jalur dashboard.
 - Pantau durasi & jumlah query per halaman; ukur CPU Worker di preview (§5.2).
 
 ---
 
 ## 8. Backup, ekspor, restore (FR-EXP-001, FR-BKP-001..003)
 
-### 8.1 Yang dicadangkan dan formatnya
-**Kenyataan paket Free (verifikasi 2026-12-12): Supabase Free *tidak menyertakan backup otomatis maupun PITR*;** dokumen menyarankan ekspor rutin (mis. `supabase db dump`). Backup harian/PITR baru ada di paket berbayar (Pro: 7 hari harian; PITR add-on). Backup Storage tidak mencakup objek. Karena itu **job backup ke Drive adalah satu-satunya jaring pengaman** — celahnya: titik pemulihan (RPO) hingga ~24 jam (atau interval job), tidak ada pemulihan ke menit tertentu, dan bila job gagal diam-diam maka tidak ada cadangan.
+### 8.1 Yang dicadangkan, frekuensi, dan konsekuensinya
 
-Isi satu run (`lib/jobs/backup-to-drive`, dijalankan sebagai pemilik data lewat kunci secret di GitHub Actions):
-1. **Berkas pemulihan (otoritatif)**: `json/YYYY/MM/lifloo-YYYYMMDD.json.gz` — seluruh tabel (urut stabil, termasuk baris `archived_at`) + `manifest.json`: `schema_version` (nama migrasi terakhir), `created_at`, jumlah baris per tabel, SHA-256 tiap tabel, **saldo per akun** (dari `v_account_balances`), total pemasukan/pengeluaran per bulan, checksum berkas. Skema SQL sudah ada di git (`supabase/migrations`), sehingga tak perlu dump skema.
-2. **CSV per tabel** (dalam zip bertanggal) untuk dibuka di Excel.
-3. **Mirror Spreadsheet (salinan baca-saja)**: file `LIFLOO Salinan Baca YYYY` (satu file per tahun; tab = tabel; baris 1 = header; ditimpa penuh setiap run, bukan di-append — jadi jumlah sel = baris saat ini × kolom, jauh di bawah batas 20 juta sel). Pada hari pertama bulan, salinan dibekukan memakai `files.copy` → `LIFLOO Snapshot YYYY-MM` (arsip bulanan, tidak diubah lagi). Tab `_manifest` memuat tanggal & jumlah baris. Kolom UUID/tanggal ditulis sebagai teks, rupiah angka, `valueInputOption=RAW`.
-4. **Notion**: Knowledge & Growth diekspor ke Markdown/JSON (isi halaman → Markdown, properti → JSON, `ext_id` dipertahankan) dalam paket yang sama. Yang tidak ikut: riwayat versi, komentar, tampilan/filter database, lampiran yang dihosting Notion (URL kedaluwarsa — unduh bila dipakai), izin berbagi.
-5. Catat ke `backup_runs` (waktu, jumlah baris, checksum, status) → ditampilkan di Settings > Backup menggantikan simulasi saat ini.
+**Kenyataan paket Free (verifikasi 2026-12-12): Supabase Free *tidak menyertakan backup otomatis maupun PITR*** (dokumen menyarankan ekspor rutin). Notion gratis juga **tidak punya backup/restore bawaan untuk database**. Maka **job backup ke Drive adalah satu-satunya jaring pengaman** untuk kedua sumber.
 
-**Retensi**: harian 30 hari terakhir + bulanan 12 terakhir (snapshot tanggal 1) + tahunan (Desember) disimpan tanpa batas — kuota Drive pemilik besar. Penghapusan retensi hanya oleh job dan hanya pada berkas bernama pola backup di folder itu.
+**Keputusan pemilik: backup MINGGUAN.** Konsekuensi yang harus diterima:
+- **RPO hingga 7 hari**: bila Supabase atau Notion rusak/terhapus tepat sebelum backup berikutnya, data hingga 7 hari terakhir (transaksi, check-in, jurnal, tugas baru/ubahan) **hilang** dan harus diinput ulang.
+- Tak ada pemulihan ke titik waktu tertentu; kegagalan job diam-diam = tak ada cadangan berminggu-minggu ⇒ UI memperingatkan bila `backup_runs` sukses terakhir > 8 hari, ditambah tombol "Buat backup sekarang" dan ekspor manual (§8.3) sebelum perubahan besar.
+- Mitigasi murah: pemilik menekan "Buat backup sekarang" setelah input banyak; naik ke Supabase Pro bila RPO 7 hari tak lagi dapat diterima (Pro: backup harian 7 hari).
 
-**Akses Drive — ⚠ risiko kuota service account**: file yang *dibuat* oleh service account dimiliki/dihitung terhadap service account, dan di Drive pribadi (Gmail biasa) pembuatan berkas oleh service account dikenal gagal dengan "Service Accounts do not have storage quota". Ini **tidak terverifikasi di dokumentasi yang dibaca** (pengetahuan umum), jadi diuji di langkah 9.5. Cadangan rencana: (A) pemilik membuat berkas wadah (Spreadsheet + folder) dan service account hanya memperbarui isinya; atau (B, **fallback yang kemungkinan lebih andal**) job memakai **OAuth refresh token milik pemilik** dengan scope `drive.file` (berkas dimiliki pemilik, memakai kuota 100 GB+ pemilik; refresh token disimpan sebagai secret GitHub, tidak di chat).
+Isi satu run (`lib/jobs/backup-to-drive`, memakai kunci secret di GitHub Actions):
+1. **Berkas pemulihan (otoritatif)**: `json/YYYY/MM/lifloo-YYYYMMDD.json.gz` — seluruh tabel Supabase (urut stabil, termasuk baris `archived_at`) + `manifest.json`: `schema_version` (nama migrasi terakhir), `created_at`, jumlah baris per tabel, SHA-256 per tabel, **saldo per akun** (`v_account_balances`), total pemasukan/pengeluaran per bulan, **jumlah tugas/proyek/inbox Notion**, checksum berkas. Skema SQL sudah ada di git (`supabase/migrations`).
+2. **Notion — Tugas, Proyek, Inbox, Knowledge, Growth**: kueri semua halaman (termasuk `Arsip`) → JSON (properti dinormalisasi + **ID halaman Notion asli**, relasi Tugas↔Proyek) dan, untuk Knowledge/Growth, isi halaman → Markdown. Kecepatan ~3 req/dtk: ±1 panggilan per 100 halaman kueri; teks tugas ada di properti sehingga tak perlu mengambil blok per halaman. Yang **tidak** ikut: riwayat versi, komentar, tampilan/filter database, lampiran yang dihosting Notion (URL kedaluwarsa), izin berbagi.
+3. **CSV per tabel** (zip bertanggal) untuk dibuka di Excel.
+4. **Mirror Spreadsheet (salinan baca-saja)**: `LIFLOO Salinan Baca YYYY` (satu file per tahun; tab = tabel + `notion_*`; ditimpa penuh tiap run). Pada backup pertama tiap bulan dibekukan lewat `files.copy` → `LIFLOO Snapshot YYYY-MM`. UUID/tanggal sebagai teks, rupiah angka, `valueInputOption=RAW`.
+5. Catat ke `backup_runs` (jenis `weekly`/`monthly`/`manual`/`restore_test`, status, jumlah baris, `notion_task_count`, checksum, `drive_file_id`) → tampil di Settings > Backup menggantikan simulasi.
 
-Batas teknis (verifikasi 2026-12-12): Sheets API 300 baca + 300 tulis/menit/proyek dan **60/menit/pengguna** (service account dihitung satu pengguna) → tulis per tab dalam satu `batchUpdate`/`values.batchUpdate` dengan jeda dan backoff 429, payload disarankan ≤ 2 MB per request (pecah per ±5–10 ribu baris); Drive: berkas hingga 5 TB, unggah 750 GB/hari/pengguna — jauh di atas kebutuhan.
+**Retensi 🟡 (dapat diubah pemilik; nilai berada di konfigurasi job, bukan di kode domain):** simpan **12 backup mingguan terakhir** + **12 backup bulanan** (backup mingguan pertama tiap bulan "dipromosikan" menjadi bulanan; ± 24 berkas JSON, ukuran kecil untuk satu pengguna). Penghapusan hanya oleh job dan hanya pada berkas berpola nama backup di folder itu. Opsi tahunan tanpa batas ditinggalkan agar sederhana; bisa ditambah.
 
-### 8.2 Penjadwalan
-- **GitHub Actions `schedule`** (cron UTC; mis. `0 20 * * *` = 03:00 WIB) menjalankan `npm run backup` (Node + `tsx`, tanpa batas CPU Worker). Rahasia di GitHub Secrets. Waktu eksekusi tidak presisi (antrean GitHub). ⚠ GitHub dikenal menonaktifkan workflow terjadwal pada repo publik tanpa aktivitas ~60 hari — belum diverifikasi di sini; mitigasi: UI menampilkan peringatan bila `backup_runs` terakhir > 36 jam, dan job juga dapat dipicu manual (`workflow_dispatch`).
-- Alternatif yang tidak dipilih: Cloudflare Cron Triggers (CPU 10 ms Free), Supabase `pg_cron`/Edge Function (⚠ ketersediaan `pg_cron`/`pg_net` di Free **tidak dinyatakan** di dokumen yang dibaca; cek daftar Extensions di dashboard). `pg_cron` bisa dipertimbangkan nanti untuk tugas internal DB.
-- **Keep-alive**: job harian yang membaca DB sudah menjadi aktivitas (§9). Tambahkan satu query ringan di awal run.
+**Akses Drive — ⚠ risiko kuota service account**: file yang *dibuat* service account dihitung terhadap service account, dan di Drive pribadi dikenal gagal dengan "Service Accounts do not have storage quota" (**tidak terverifikasi di dokumentasi yang dibaca**; diuji di langkah 7). Rencana: (A) pemilik membuat folder + berkas wadah, service account hanya memperbarui isinya; (B, **fallback yang kemungkinan lebih andal**) OAuth refresh token milik pemilik dengan scope `drive.file` (berkas dimiliki pemilik; token disimpan sebagai secret GitHub).
+
+Batas teknis (2026-12-12): Sheets API 300 baca + 300 tulis/menit/proyek dan **60/menit/pengguna** → tulis per tab dalam satu `values.batchUpdate` dengan jeda dan backoff 429, payload ≤ ~2 MB per request; Drive: berkas ≤ 5 TB, unggah 750 GB/hari — jauh di atas kebutuhan.
+
+### 8.2 Penjadwalan: backup mingguan + keep-alive harian (dua job terpisah)
+
+| Job | Jadwal (GitHub Actions `schedule`, UTC) | Fungsi |
+|---|---|---|
+| **Backup** (`backup.yml`) | `0 20 * * 0` (Minggu 20:00 UTC = **Senin 03:00 WIB**) + `workflow_dispatch` | Ekspor Supabase + Notion → Drive/Sheets, rekonsiliasi tautan yatim, tulis `backup_runs`, terapkan retensi |
+| **Keep-alive** (`keepalive.yml`) | `23 2 * * *` (harian, 09:23 WIB) + `workflow_dispatch` | Satu `POST {SUPABASE_URL}/rest/v1/rpc/keepalive` dengan header `apikey: <publishable key>`; gagal ⇒ job merah (GitHub mengirim email). Hanya dua secret/var: URL dan **publishable** key (bukan kunci secret) |
+
+**Mengapa keep-alive terpisah:** proyek Supabase Free **dijeda setelah ~7 hari tanpa aktivitas** (dokumen pause: aktivitas rendah selama 7 hari; "beberapa permintaan ke database per hari sudah cukup"). Backup mingguan berjarak **tepat 7 hari**, sehingga **tidak cukup** sebagai keep-alive (jitter antrean GitHub bisa membuat jedanya > 7 hari). RPC `keepalive()` (migrasi 1) membaca satu baris tabel dan hanya mengembalikan waktu server, jadi aman dipanggil dengan kunci publishable.
+- Catatan: ⚠ belum terverifikasi bahwa pemanggilan RPC dihitung sebagai "aktivitas" oleh Supabase; dokumen menyebut permintaan ke database. Ujilah dengan memantau status proyek uji selama > 7 hari sebelum mengandalkannya; kunjungan dashboard dan pemakaian aplikasi rutin juga dihitung.
+- ⚠ GitHub dikenal menonaktifkan workflow terjadwal pada repo **publik** tanpa aktivitas ~60 hari (belum diverifikasi di sini). Mitigasi: repo privat/commit rutin, `workflow_dispatch`, peringatan di UI, dan **lapisan kedua opsional** (Cloudflare Cron Trigger gratis, 1 `fetch` ringan cukup di batas CPU 10 ms).
+- Bila proyek terlanjur dijeda: dapat dipulihkan (Resume project) hingga 1 tahun sejak jeda; aplikasi tak berfungsi sampai itu.
+- Alternatif tidak dipilih: Cloudflare Cron untuk backup (CPU 10 ms Free), `pg_cron`/Edge Function (⚠ ketersediaan di Free tidak terverifikasi).
+- Pelaksana: file `.github/workflows/*` dikerjakan sesi lain; dokumen ini hanya menetapkan kontraknya (nama RPC, header, jadwal).
 
 ### 8.3 Ekspor manual (FR-EXP-001, FR-BKP-003)
 Settings > Ekspor: pilih modul + rentang → CSV/JSON dari repository (format sama apa pun sumbernya), diunduh lewat route handler terautentikasi dengan sesi pengguna (RLS tetap berlaku). Tombol "Buat backup sekarang" memicu `workflow_dispatch` (token GitHub terbatas disimpan sebagai secret) 🟡 atau cukup membuat ekspor lokal; putuskan di langkah 9.5.
 
 ### 8.4 Prosedur restore & validasi (FR-BKP-002)
 1. Pilih berkas `.json.gz` (+ manifest). Pulihkan **ke proyek Supabase uji/baru lebih dulu**, jangan menimpa produksi.
-2. Terapkan `supabase/migrations`, lalu `restore-from-backup` memasukkan data urut dependensi (accounts → categories → bills → transactions …) dalam satu transaksi per tabel, mempertahankan `id`, `created_at`, `archived_at`.
-3. **Validasi otomatis**: versi skema cocok; jumlah baris = manifest; SHA-256 per tabel; `id` unik & FK valid; `transfer_group_id` berpasangan (dua baris, jumlah sama); `amount > 0`; **saldo per akun dan total per bulan sama dengan manifest**.
+2. Terapkan `supabase/migrations`, lalu `restore-from-backup` memasukkan data urut dependensi (accounts → categories → bills → transactions …) dalam satu transaksi per tabel, mempertahankan `id`, `created_at`, `archived_at`. **Tugas/Proyek/Inbox Notion**: buat ulang halaman dari JSON (database baru atau kosong), catat **pemetaan ID halaman lama → baru**, lalu perbarui `goal_task_links.notion_page_id` sesuai pemetaan (ID Notion tak bisa dipertahankan).
+3. **Validasi otomatis**: versi skema cocok; jumlah baris = manifest; SHA-256 per tabel; `id` unik & FK valid; `transfer_group_id` berpasangan (dua baris, jumlah sama); `amount > 0`; **saldo per akun dan total per bulan sama dengan manifest**; jumlah tugas/proyek/inbox hasil restore = manifest; setiap `goal_task_links` menunjuk halaman yang ada.
 4. Hasil lulus/gagal per aturan ditampilkan. Hanya setelah lulus pemilik mengganti `NEXT_PUBLIC_SUPABASE_URL`/kunci ke proyek pulihan atau menjalankan restore ke proyek produksi kosong.
-5. **Uji restore berkala** (mis. per kuartal, otomatis ke proyek uji) memenuhi acceptance 3.9. Pemulihan Notion: skrip membuat ulang halaman dari JSON/Markdown (relasi dibangun ulang lewat `ext_id`).
+5. **Uji restore berkala** (mis. per kuartal, otomatis ke proyek uji) memenuhi acceptance 3.9. Pemulihan Knowledge/Growth: skrip membuat ulang halaman dari JSON/Markdown (relasi dibangun ulang lewat `ext_id`).
 6. Impor Excel lama: tab `import_*` → skrip impor dengan validasi yang sama (dry-run dulu).
 
 ---
@@ -576,25 +343,25 @@ Settings > Ekspor: pilih modul + rentang → CSV/JSON dari repository (format sa
 | Layanan | Batas | Dampak/Catatan |
 |---|---|---|
 | Supabase Free | DB **500 MB** per proyek; egress 5 GB; Storage 1 GB; MAU auth 50.000; **2 proyek** free per akun; Edge Function 500.000 invokasi; log 1 hari; shared CPU/500 MB RAM | Data personal satu pengguna puluhan MB selama bertahun-tahun; lampiran/foto **tidak** disimpan di Supabase (tidak ada fitur itu di MVP) |
-| Supabase pause | "Free projects are paused after 1 week of inactivity" (pricing); dokumen pause: **aktivitas rendah selama 7 hari**; "beberapa permintaan ke database per hari sudah cukup"; kunjungan dashboard dan request dari aplikasi dihitung; email peringatan ±1 minggu sebelumnya; dapat **dipulihkan hingga 1 tahun** setelah pause (Dashboard → Resume project) | Pencegahan: job backup harian membaca DB + pemakaian aplikasi rutin; pasang alarm email. Pause = aplikasi mati sampai di-resume — risiko nyata bila pemilik tak membuka 7 hari tanpa job |
-| Supabase backup | Free: **tidak ada** backup otomatis & PITR; Pro: harian 7 hari; PITR add-on berbayar | Celah ditutup §8 |
+| Supabase pause | "Free projects are paused after 1 week of inactivity" (pricing); dokumen pause: **aktivitas rendah selama 7 hari**; "beberapa permintaan ke database per hari sudah cukup"; kunjungan dashboard dan request dari aplikasi dihitung; email peringatan ±1 minggu sebelumnya; dapat **dipulihkan hingga 1 tahun** setelah pause (Dashboard → Resume project) | Pencegahan: **job keep-alive harian terpisah** (§8.2; backup mingguan berjarak tepat 7 hari, tidak cukup) + pemakaian rutin; pasang alarm email. Pause = aplikasi mati sampai di-resume — risiko nyata bila pemilik tak membuka 7 hari tanpa job |
+| Supabase backup | Free: **tidak ada** backup otomatis & PITR; Pro: harian 7 hari; PITR add-on berbayar | Celah ditutup §8 (RPO hingga 7 hari) |
 | Supabase Auth Hook | "Before User Created" tersedia di Free | Allowlist email §4.1 |
 | `pg_cron`/`pg_net` | ⚠ Ketersediaan di Free **belum terverifikasi** (dokumen tidak menyebut) | Tidak diandalkan |
 | Cloudflare Workers Free | 100.000 request/hari; **CPU 10 ms/request**; 50 subrequest; 128 MB; startup 1 dtk; Worker 64 MiB (bertentangan dengan 3 MiB di OpenNext → ukur); env var 64 per Worker (5 KB tiap) | Risiko CPU §5.2 |
 | Cloudflare Pages (bila dipakai) | 500 build/bulan, 1 build bersamaan, 20.000 berkas/situs, 25 MiB/berkas, deployment disimpan 30 hari + 100 terakhir | Hanya relevan untuk situs statis |
 | Cloudflare Cron Triggers | Free: 5 per akun, UTC, CPU 10 ms/handler; propagasi hingga 15 menit | Tidak untuk backup |
-| Google Sheets API | 300 baca & 300 tulis/menit/proyek; 60/menit/pengguna; 429 → backoff; payload ≤ 2 MB disarankan; timeout 180 dtk | Hanya job harian |
+| Google Sheets API | 300 baca & 300 tulis/menit/proyek; 60/menit/pengguna; 429 → backoff; payload ≤ 2 MB disarankan; timeout 180 dtk | Hanya job backup mingguan |
 | Google Sheets/Drive berkas | Spreadsheet hingga **20 juta sel atau 100 MB** (halaman bantuan Drive saat ini; v1 menulis 10 juta — sudah usang); sel > 50.000 karakter dibuang saat konversi Excel | Satu file per tahun/bulan sudah jauh di bawah batas |
 | Drive API | 1.000.000 unit/menit/proyek, 325.000/pengguna; berkas maks 5 TB; unggah 750 GB/hari/pengguna | Tak menjadi kendala. Kuota penyimpanan akun pemilik 100 GB+ (kuota service account: ⚠ lihat §8.1) |
-| Notion API | rata-rata **~3 request/detik** (paket non-Business, 180/menit); 429 + `Retry-After` (maks 60 dtk per koneksi); 529 → coba ulang; teks per elemen 2000 karakter; array maks 100 elemen; 1000 blok & 500 KB per request. ⚠ "100 item per halaman hasil" tidak terverifikasi di halaman yang dibaca | Hanya Knowledge/Growth/mirror |
-| GitHub Actions | ⚠ menit gratis & kebijakan nonaktif workflow terjadwal belum diverifikasi | Job singkat (< 5 menit) |
+| Notion API | rata-rata **~3 request/detik** (paket non-Business, 180/menit); 429 + `Retry-After` (maks 60 dtk per koneksi); 529 → coba ulang; teks per elemen 2000 karakter; array maks 100 elemen; 1000 blok & 500 KB per request. ⚠ "100 item per halaman hasil" tidak terverifikasi di halaman yang dibaca | **Tugas/Proyek/Inbox (jalur dashboard, di-cache)**, Knowledge, Growth, backup |
+| GitHub Actions | ⚠ menit gratis & kebijakan nonaktif workflow terjadwal belum diverifikasi | Dua job singkat: backup mingguan (< 5–10 mnt) dan keep-alive harian (detik) |
 
 ---
 
 ## 10. Privasi, risiko, rencana keluar, NFR
 
 ### 10.1 Privasi
-- Data keuangan & jurnal **tidak dikirim ke AI/layanan eksternal tanpa izin** (3.6, FR-AI-003, FR-JRN-005): opt-in per jenis data, default **mati**. Jurnal dan keuangan kini tidak berada di Notion sama sekali (lebih pribadi daripada v1); Notion hanya memegang Knowledge/Growth/mirror tugas (tanpa catatan jurnal/keuangan).
+- Data keuangan & jurnal **tidak dikirim ke AI/layanan eksternal tanpa izin** (3.6, FR-AI-003, FR-JRN-005): opt-in per jenis data, default **mati**. Jurnal dan keuangan tidak berada di Notion sama sekali; Notion memegang **tugas/proyek/inbox**, Knowledge, dan Growth — jangan menaruh data keuangan/jurnal di judul atau deskripsi tugas.
 - Data dalam penyimpanan pihak ketiga: Supabase (inti), Cloudflare (lalu-lintas), Google Drive (backup), Notion (Knowledge). Aktifkan 2FA di semua akun; jangan aktifkan AI bawaan Notion/Google pada konten LIFLOO; tak ada tautan publik pada folder backup.
 - Berkas backup berisi seluruh data pribadi dalam teks biasa → folder Drive privat (hanya pemilik + akun job); opsional enkripsi berkas (age/AES-GCM, kunci di password manager) 🟡 — mengorbankan kemudahan membuka di Excel untuk berkas JSON (CSV/mirror tetap terbaca).
 - Mirror Spreadsheet adalah salinan data keuangan yang terbaca di Drive; dipahami sebagai trade-off yang diminta.
@@ -604,12 +371,14 @@ Settings > Ekspor: pilih modul + rentang → CSV/JSON dari repository (format sa
 ### 10.2 Risiko
 | # | Risiko | Mitigasi |
 |---|---|---|
-| 1 | **Proyek Free di-pause** (7 hari tanpa aktivitas) | Job harian + alarm; resume sampai 1 tahun; pertimbangkan Pro |
-| 2 | **Tidak ada backup/PITR Supabase di Free** | §8; kegagalan job terlihat di UI; uji restore |
+| 1 | **Proyek Free di-pause** (7 hari tanpa aktivitas); backup mingguan tepat 7 hari **tidak cukup** | **Keep-alive harian terpisah** (§8.2) + alarm; ⚠ RPC dihitung "aktivitas" belum terbukti; resume sampai 1 tahun; pertimbangkan Pro |
+| 2 | **Tidak ada backup/PITR Supabase di Free + backup hanya mingguan ⇒ RPO hingga 7 hari** | §8.1; peringatan bila backup > 8 hari; tombol backup manual; uji restore; Pro bila tak dapat diterima |
+| 2a | **Tugas hanya di Notion**: (i) batas ~3 req/dtk + latensi di jalur dashboard/Insights; (ii) Notion gratis tanpa backup database; (iii) tautan goal↔tugas bisa yatim; (iv) operasi dua-sistem tak atomik; (v) tugas berulang tak terpicu bila selesai di Notion; (vi) restore mengubah ID halaman | Cache + limiter + degradasi anggun (§1.2); ekspor Notion ikut backup mingguan; rekonsiliasi mingguan; remap ID saat restore (§8.4); batasi kueri berfilter tanggal/status |
 | 3 | CPU 10 ms/request Workers Free | Ukur di preview; halaman tipis; paket berbayar bila perlu |
-| 4 | `@supabase/ssr` di Workers belum terverifikasi | Langkah 9.4 sebagai gerbang |
+| 4 | `@supabase/ssr` di Workers belum terverifikasi | Langkah 4 (gerbang Cloudflare) sebagai gerbang |
 | 5 | Kunci secret bocor (melewati RLS) | Hanya di GitHub Secrets; secret scanning; rotasi; tidak di Cloudflare/klien |
 | 6 | Service account tak bisa membuat berkas di Drive pribadi | Fallback OAuth pemilik (§8.1) |
+| 6a | Hook allowlist/signup salah konfigurasi ⇒ pemilik terkunci atau orang asing masuk | Gagal-tertutup; RLS owner-only sebagai lapis kedua; bootstrap tercatat (§4.1); uji di proyek uji sebelum produksi |
 | 7 | Ketidakcocokan versi Next vs OpenNext | Pin Next 15 minor terbaru; uji build Cloudflare |
 | 8 | Zona waktu server (UTC) | `todayInJakarta`, kolom `date`, tes batas tengah malam |
 | 9 | Perubahan harga/kebijakan vendor | Repository interface + ekspor rutin + §10.3 |
@@ -627,48 +396,47 @@ Dashboard < 3 detik (§7.3, diukur); HTTPS; responsif; **PWA** (manifest, servic
 
 ## 11. Langkah implementasi bertahap
 
-Tiap langkah = satu sub-tugas/commit kecil di `develop` (merge ke `main` oleh pemilik setelah approve). Tidak ada langkah yang menaruh rahasia di repo.
+Tiap langkah = satu sub-tugas/commit kecil di `develop` (merge ke `main` oleh pemilik setelah approve). Tidak ada langkah yang menaruh rahasia atau email pemilik di repo.
 
 | # | Langkah | "Selesai bila" |
 |---|---|---|
 | 0 | Persiapan pemilik (§11.2) | Proyek & akun siap; rahasia di env |
-| 1 | `supabase/migrations` 0001–0003 (+ 0004 tabel tambahan), `config.toml`, tes SQL (RLS, transfer, saldo, unik check-in) pada proyek uji | Migrasi bisa diterapkan bersih; RLS terbukti |
+| 1 | ✅ **Migrasi SQL + config + seed + uji PGlite (`supabase/`)**; berikutnya: terapkan ke proyek **uji**, isi allowlist, aktifkan hook, uji RLS lewat HTTP (README §3) | Migrasi bersih di proyek uji; RLS terbukti dengan JWT nyata |
 | 2 | Tipe DB generated, `adapters/supabase` klien & mapper, tes kontrak bersama adapter memory | Tes kontrak lulus ke proyek uji |
 | 3 | Auth: Google via Supabase, hook allowlist, `middleware.ts` + guard server menggantikan demo-session | Hanya email pemilik masuk; FR-AUTH-001/003/005 |
-| 4 | **Gerbang Cloudflare**: deploy preview dari `develop` (OpenNext), ukur CPU/ukuran bundel, uji `@supabase/ssr` di Workers | Login Google berfungsi di preview; keputusan Free vs berbayar berdasar angka |
-| 5 | Adapter Supabase per modul menggantikan memory: Finance (akun, kategori, transaksi, transfer RPC, anggaran) → Tasks/Inbox/Agenda → Habits → Goals → Journal → Bills/Assets/Health/Settings (commit per modul) | FR terkait persisten; saldo/anggaran dari view |
-| 6 | Dashboard terhubung data nyata + cache/revalidate + RPC overview | < 3 dtk terukur |
-| 7 | Job backup ke Drive/Sheets + ekspor/unduh + `backup_runs` di UI + job restore + **uji restore** (uji akses Drive: SA vs OAuth) | FR-BKP-001..003, FR-EXP-001; restore lulus validasi |
-| 8 | Adapter Notion (Knowledge, Growth), opsional mirror tugas | FR-KNOW; limiter 3 rps |
+| 4 | **Gerbang Cloudflare Workers**: deploy preview dari `develop` (OpenNext), ukur CPU/ukuran bundel, uji `@supabase/ssr` di Workers | Login Google di preview; keputusan Free vs berbayar dari angka |
+| 5 | Adapter Supabase per modul: Finance (akun, kategori, transaksi, transfer RPC, anggaran) → Habits → Goals (+`goal_task_links`) → Journal → Bills/Assets/Health/Agenda/Settings | FR terkait persisten; saldo/anggaran dari view |
+| 5b | **Adapter Notion untuk Tugas/Proyek/Inbox** (`TaskRepository`, `InboxRepository`): klien + limiter ~3 rps + cache/revalidate + join `goal_task_links` + "terlambat" di kode + tugas berulang | FR-TASK-001..007; dashboard < 3 dtk dengan cache |
+| 6 | Dashboard terhubung data nyata + RPC `get_overview` + Insights (tugas dari Notion, cache) | < 3 dtk terukur |
+| 7 | Job **backup mingguan** ke Drive/Sheets (+ Notion Tugas/Proyek/Inbox) + **keep-alive harian** + ekspor/unduh + `backup_runs` di UI + job restore (remap ID Notion→`goal_task_links`) + **uji restore** (uji akses Drive: SA vs OAuth) | FR-BKP-001..003, FR-EXP-001; restore lulus validasi |
+| 8 | Adapter Notion Knowledge, Growth | FR-KNOW; limiter |
 | 9 | PWA (manifest, service worker shell, ikon) + header keamanan | Lighthouse PWA dasar |
 | 10 | Hardening + uji FR (e2e alur utama, audit RLS, secret scan) + dokumentasi status | Acceptance 3.9 |
-| 11 | Phase 2/Should: utang/cicilan, tabungan, impor Excel lama | FR-FIN-010/011 |
+| 11 | Phase 2/Should: utang/cicilan, tabungan (tabelnya sudah ada), impor Excel lama | FR-FIN-010/011 |
 
-(Urutan 4 sengaja sebelum adapter modul besar agar risiko hosting terdeteksi dini.)
+(Langkah 4 sengaja sebelum adapter modul besar agar risiko hosting terdeteksi dini.)
 
-### 11.1 Keputusan terbuka (yang sudah dijawab dihapus: DB, hosting)
-1. 🟡 **Disetujui peran ini?** Supabase = sumber tunggal; Sheets = backup/baca/impor; Notion = Knowledge/Growth.
-2. 🟡 **Tugas pekerjaan**: Supabase + cermin Notion (usulan) atau hanya Notion (§1.2).
-3. 🟡 **Penamaan produk Cloudflare**: terima Workers+OpenNext sebagai wujud "Cloudflare Pages" (§5.2)? Dan paket Workers Free vs berbayar setelah pengukuran CPU.
-4. 🟡 Akses Drive untuk backup: service account (diuji dulu) atau OAuth pemilik (§8.1); enkripsi berkas backup?
-5. 🟡 Frekuensi backup (harian usulan; 2×/hari menurunkan RPO) dan retensi 30 harian + 12 bulanan + tahunan.
-6. 🟡 Tetap di Free (risiko pause + tanpa backup bawaan) atau Pro bila anggaran ada.
-7. 🟡 Offline PWA: online-only dulu (usulan)?
-8. 🟡 Mata uang: IDR saja (usulan) atau multi-mata-uang sejak MVP?
-9. 🟡 Enkripsi isi jurnal sisi-aplikasi (mengorbankan pencarian)?
-10. 🟡 Kebijakan AI Phase 3 (data apa, layanan mana).
-11. 🟡 Matikan *Allow new users to sign up* setelah login pertama (setelah diuji)?
+### 11.1 Keputusan terbuka (yang sudah dijawab dihapus: DB, hosting Workers+OpenNext, tugas di Notion, backup mingguan, login Google satu email)
+1. 🟡 **Retensi backup** 12 mingguan + 12 bulanan (usulan; angka bisa diubah) dan apakah perlu arsip tahunan.
+2. 🟡 **Terima RPO hingga 7 hari**, atau naik ke Supabase Pro (backup harian) / tambah backup manual rutin?
+3. 🟡 Akses Drive untuk backup: service account (diuji dulu) atau OAuth pemilik (§8.1); enkripsi berkas backup?
+4. 🟡 Paket Workers Free vs berbayar setelah mengukur CPU (langkah 4).
+5. 🟡 **Agenda** (jadwal berjam) tetap di Supabase (usulan) atau ikut Notion?
+6. 🟡 Cache tugas Notion: TTL ≈ 60 dtk (dashboard) / 15 mnt (Insights) — setuju? Tugas berulang hanya dibuat saat diselesaikan lewat LIFLOO — cukup?
+7. 🟡 Bootstrap login pertama: nyalakan sementara *Allow new users to sign up* lalu matikan, atau buat pengguna lewat Dashboard (§4.1; belum diuji).
+8. 🟡 Lapisan kedua keep-alive (Cloudflare Cron) — perlu?
+9. 🟡 Offline PWA: online-only dulu (usulan)? Mata uang: IDR saja? Enkripsi isi jurnal (mengorbankan pencarian)? Kebijakan AI Phase 3.
 
-### 11.2 Persiapan pemilik (tanpa mengirim rahasia lewat chat)
-1. **Supabase**: buat proyek produksi (region terdekat, mis. Singapore) dan proyek **uji** terpisah; simpan *database password* di password manager. URL & publishable key ke `.env.local`/Cloudflare; secret key **hanya** ke GitHub Secrets.
-2. **Google OAuth (login)**: Google Cloud → OAuth client Web; redirect = callback yang ditampilkan di Dashboard Supabase; tempel Client ID/Secret **langsung** di Dashboard Supabase → Auth → Google. Aktifkan hook "Before User Created" dan isi `owner_allowlist` dengan email pemilik lewat SQL editor.
-3. **Cloudflare**: akun + proyek terhubung ke repo GitHub `salmanfaishal27/lifloo` (build dari `main` untuk produksi, preview dari `develop`); isi variabel/secret di dashboard Cloudflare.
-4. **Google backup**: Google Cloud → aktifkan Drive & Sheets API; buat **service account**, simpan kunci JSON langsung ke GitHub Secrets (lalu hapus berkasnya dari mesin); buat folder Drive "LIFLOO Backup" (+ Spreadsheet `LIFLOO Salinan Baca <tahun>` bila memakai opsi A) dan **bagikan ke email service account** sebagai Editor. Bila uji menunjukkan kuota service account bermasalah: buat OAuth client Desktop/Web dan terbitkan refresh token (dibantu skrip, token → GitHub Secrets).
-5. **Notion**: *internal integration* "LIFLOO"; halaman induk + database Knowledge & Growth (struktur §3.1, atau minta skrip setup); *Connect* integration ke halaman itu; token ke `.env.local`/Cloudflare secret.
-6. Aktifkan **2FA** di Google, Supabase, Cloudflare, GitHub, Notion; siapkan password manager.
-7. Aktifkan GitHub **secret scanning + push protection**; repo sebaiknya privat.
-8. Putuskan butir §11.1 terutama 1–4 sebelum langkah 3.
+### 11.2 Persiapan pemilik (tanpa mengirim rahasia atau email lewat chat)
+1. **Supabase**: proyek produksi (region terdekat, mis. Singapore) dan proyek **uji** terpisah; *database password* di password manager. URL & publishable key → `.env.local`/Cloudflare; secret key **hanya** ke GitHub Secrets.
+2. **Google OAuth (login)**: Google Cloud → OAuth client Web; redirect = callback dari Dashboard Supabase; Client ID/Secret ditempel **langsung** di Dashboard Supabase → Auth → Google.
+3. **Jalankan migrasi** (`supabase/README.md`), lalu **isi `owner_allowlist` dengan email Anda sendiri lewat SQL Editor atau `psql` dengan variabel `OWNER_EMAIL` di shell Anda** (nilai tak masuk repo); aktifkan hook Before User Created; lakukan login pertama (§4.1).
+4. **Cloudflare**: akun + proyek **Workers** terhubung ke repo GitHub `salmanfaishal27/lifloo` (produksi dari `main`, preview dari `develop`); variabel/secret di dashboard Cloudflare.
+5. **Notion**: *internal integration* "LIFLOO"; halaman induk + database `Tugas`, `Proyek`, `Inbox`, `Knowledge`, `Growth` sesuai §3.1 (atau minta skrip setup); *Connect* integration; token → `.env.local`/Cloudflare secret; ID database → env.
+6. **Google backup**: aktifkan Drive & Sheets API; service account (kunci JSON langsung ke GitHub Secrets, hapus berkasnya dari mesin); folder Drive "LIFLOO Backup" dibagikan ke email service account sebagai Editor. Bila kuota SA bermasalah: OAuth pemilik (refresh token → GitHub Secrets).
+7. **GitHub Secrets/Variables** untuk job: `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (keep-alive), `SUPABASE_SECRET_KEY` (backup), kredensial Google, `NOTION_TOKEN`, ID database Notion, `BACKUP_DRIVE_FOLDER_ID`.
+8. 2FA di Google, Supabase, Cloudflare, GitHub, Notion; password manager; GitHub secret scanning + push protection; repo sebaiknya privat.
 
 ---
 
-*Dokumen ini merancang; belum ada kode aplikasi, akun, proyek, atau panggilan API berkredensial yang dibuat. Angka batas dan nama produk diverifikasi dari dokumentasi resmi pada 2026-12-12 dan harus dicek ulang saat implementasi.*
+*Dokumen ini merancang; migrasi SQL ditulis dan divalidasi di PGlite, tetapi belum ada akun, proyek, atau panggilan API berkredensial yang dibuat/dijalankan. Angka batas dan nama produk diverifikasi dari dokumentasi resmi pada 2026-12-12 dan harus dicek ulang saat implementasi.*

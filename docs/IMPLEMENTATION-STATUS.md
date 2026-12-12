@@ -50,7 +50,7 @@
 | FR-ANA-002 | Jelaskan rentang tanggal & sumber data | ✅ | Banner informasi pada Insights. |
 | FR-AI-003 | AI tidak mengubah data tanpa konfirmasi | ✅ | Asisten AI nonaktif; syarat ini tercantum di UI. Tidak ada kode AI. |
 | FR-EXP-001 | Ekspor data inti CSV/JSON | 🟡 | Pratinjau + "Salin isi file" untuk transaksi, tugas, habit, tujuan, jurnal. **Belum mengunduh berkas.** |
-| FR-BKP-001 | Mekanisme backup | 🟡 | Daftar & tombol "Buat backup" bersifat simulasi (hanya menambah catatan). Snapshot nyata (DATA-ARCHITECTURE §8) menunggu backend. |
+| FR-BKP-001 | Mekanisme backup | 🟡 | Daftar & tombol "Buat backup" bersifat simulasi (hanya menambah catatan). Backup nyata MINGGUAN ke Drive + keep-alive harian (DATA-ARCHITECTURE §8) menunggu backend. Migrasi SQL Supabase sudah ada di `supabase/` (diuji PGlite; belum di proyek nyata). |
 | FR-BKP-002 | Prosedur restore & validasi | 🟡 | Alur validasi + konfirmasi ada, termasuk validasi struktur berkas `.json`; **tidak menimpa data** sungguhan. |
 
 ## Yang menunggu backend / keputusan pemilik

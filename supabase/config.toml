@@ -1,0 +1,32 @@
+# Konfigurasi Supabase CLI LIFLOO. TANPA rahasia: nilai sensitif dibaca dari variabel lingkungan lewat env(...).
+# Hanya berlaku untuk `supabase start` lokal dan `supabase config push`; proyek cloud juga diatur di Dashboard.
+# Berkas ini sengaja minimal; kunci lain memakai bawaan CLI. ⚠ Nama kunci mengikuti dokumentasi CLI per 2026-12 dan
+# belum dijalankan terhadap CLI nyata di sesi ini — jalankan `supabase start` sekali untuk memastikan tidak ada peringatan.
+project_id = "lifloo"
+
+[db]
+major_version = 17          # ⚠ samakan dengan versi Postgres proyek Anda (Dashboard > Settings > Infrastructure)
+
+[db.seed]
+enabled = false             # seed.sql HANYA untuk proyek uji dan dijalankan manual (lihat README)
+
+[auth]
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/**"]   # tambahkan URL preview/produksi di Dashboard, bukan di sini
+enable_signup = false       # pendaftaran umum dimatikan; lihat README "Login pertama" untuk bootstrap pemilik
+enable_anonymous_sign_ins = false
+
+[auth.email]
+enable_signup = false       # tanpa email+kata sandi: login hanya Google
+enable_confirmations = true
+
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+skip_nonce_check = false
+
+# Hook "Before User Created": hanya email di public.owner_allowlist yang boleh dibuat (migrasi 1).
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/hook_before_user_created"
