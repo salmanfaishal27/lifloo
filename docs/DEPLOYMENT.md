@@ -51,13 +51,13 @@ pull_request / push branch lain ──► ci.yml langsung (tanpa deploy)
 
 ## 3. Variabel lingkungan (hanya nama)
 
-Saat ini kode **belum** membaca variabel apa pun (login masih simulasi, data contoh di memori). Daftar di bawah untuk tahap Supabase; lihat `.env.example` dan `.dev.vars.example`.
+Kode membaca `APP_ENV`, `AUTH_MODE`, `APP_URL` dan `NEXT_PUBLIC_SUPABASE_*` (auth Google; lihat `docs/AUTH-SETUP.md`). Data masih contoh di memori. Daftar di bawah; lihat `.env.example` dan `.dev.vars.example`.
 
 | Nama | Jenis | Tempat mengisi |
 |---|---|---|
-| `APP_ENV`, `APP_TIMEZONE` | publik | sudah di `wrangler.jsonc` → `vars` (per lingkungan) |
+| `APP_ENV`, `AUTH_MODE`, `APP_TIMEZONE` | publik | sudah di `wrangler.jsonc` → `vars` (per lingkungan) |
 | `APP_URL` | publik | `vars` di `wrangler.jsonc` atau dashboard |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publik, **dibutuhkan saat build** (di-inline Next) | `.env.local` lokal; di CI deploy lewat GitHub *Variables* (bukan secrets) — tambahkan ke langkah `env` workflow saat tahap ini dimulai |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publik, **dibutuhkan saat build** (di-inline Next) | `.env.local` lokal; di CI deploy lewat GitHub *Environment variables* (`vars.*`, bukan secrets) per environment; `deploy.yml` meneruskannya dan `scripts/check-build-env.mjs` menggagalkan deploy bila kosong/salah |
 | `NOTION_TOKEN`, `NOTION_DB_KNOWLEDGE`, `NOTION_DB_GROWTH`, `NOTION_DB_TASKS_MIRROR` | **rahasia** (runtime) | `npx wrangler secret put NOTION_TOKEN` (tambah `--env staging` untuk staging) atau dashboard: Worker → Settings → Variables and Secrets |
 | `SUPABASE_SECRET_KEY`, kunci Google | **jangan** di Cloudflare | hanya GitHub Actions job backup (DATA-ARCHITECTURE §4.2) |
 
