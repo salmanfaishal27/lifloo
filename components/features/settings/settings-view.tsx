@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Empty, PageHead, Tabs, Widget } from "@/components/ui/blocks";
 import { Icon } from "@/components/ui/icon";
@@ -75,7 +74,6 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
   const { data, repos, refresh, today } = useApp();
   const dlg = useDialog();
   const toast = useToast();
-  const router = useRouter();
   const openLayout = useLayoutDialog();
   const [tab, setTab] = useState<STab>(initialTab);
   const p = data.workspace.prefs;
@@ -183,7 +181,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
 
   const openExport = (f: "csv" | "json") => dlg.open({ title: `Ekspor data ${f.toUpperCase()}`, wide: true, nofoot: true, render: (fm) => <ExportBody initialFormat={f} onClose={fm.close} /> });
   const backups: BackupRecord[] = data.workspace.backups;
-  const logout = () => { endDemoSession(); router.push("/login?keluar=1"); };
+  const logout = () => { endDemoSession(); window.location.assign("/login?keluar=1"); };
   const sel = (id: string, label: string, hint: React.ReactNode, value: string, opts: [string, string][], onChange: (v: string) => void, disabled?: string[]) => (
     <div className="fld"><label htmlFor={id}>{label}</label>
       <select id={id} className="in" value={value} onChange={(e) => onChange(e.target.value)}>{opts.map(([v, l]) => <option key={v} value={v} disabled={disabled?.includes(v)}>{l}</option>)}</select>

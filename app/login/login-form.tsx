@@ -1,11 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { TextField } from "@/components/modal/form";
 import { useDialog } from "@/components/modal/dialog-provider";
-import { useToast } from "@/components/providers/toast";
 import { startDemoSession } from "@/lib/auth/demo-session";
 
 /**
@@ -15,9 +13,7 @@ import { startDemoSession } from "@/lib/auth/demo-session";
  * kredensial yang diperiksa atau disimpan.
  */
 export function LoginForm({ loggedOut }: { loggedOut: boolean }) {
-  const router = useRouter();
   const dlg = useDialog();
-  const toast = useToast();
   const [user, setUser] = useState("owner");
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
@@ -48,8 +44,8 @@ export function LoginForm({ loggedOut }: { loggedOut: boolean }) {
       return;
     }
     startDemoSession();
-    toast("Selamat datang kembali.", "shield");
-    router.push("/overview");
+    // Navigasi penuh (bukan router.push): cache router bisa menyimpan redirect guard ke /login.
+    window.location.assign("/overview");
   }
 
   function forgot() {

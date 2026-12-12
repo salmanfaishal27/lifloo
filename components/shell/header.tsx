@@ -90,7 +90,7 @@ export function Header() {
 
   function logout() {
     endDemoSession();
-    router.push("/login?keluar=1");
+    window.location.assign("/login?keluar=1");
   }
 
   const quick = (fn: () => void) => () => { setPop(null); fn(); };
