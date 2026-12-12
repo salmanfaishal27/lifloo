@@ -12,12 +12,8 @@ import type {
 import { createSeed } from "./seed";
 import { createMemoryDismissals } from "./dismissals";
 
-export class NotFoundError extends Error {
-  constructor(what: string) {
-    super(`${what} not found`);
-    this.name = "NotFoundError";
-  }
-}
+import { NotFoundError } from "../../repositories/errors";
+export { NotFoundError };
 
 function memoryCrud<T extends { id: string }>(initial: T[], prefix: string): CrudRepository<T> {
   let items = structuredClone(initial);

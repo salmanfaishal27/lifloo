@@ -41,6 +41,11 @@ export interface Transaction {
   category: string;
   subcategory: string;
   note: string;
+  /**
+   * Kunci idempotensi opsional (UUID) yang dibuat form saat dibuka. Adapter database memakainya agar
+   * "coba lagi"/klik ganda tidak menggandakan transaksi. Tidak pernah dikembalikan saat membaca.
+   */
+  opId?: string;
 }
 
 export interface Category {

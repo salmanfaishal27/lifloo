@@ -82,3 +82,15 @@ export function formatDate(s: string | undefined | null, f: DateFormat = "short"
   if (f === "dmy") return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
   return `${d} ${MONTHS_SHORT[m - 1]} ${y}`;
 }
+
+/** `2026-12` → "Dec 2026" (atau "December 2026" bila `long`). */
+export function monthLabel(m: string, long = false): string {
+  const [y, mo] = m.split("-").map(Number);
+  return `${(long ? MONTHS_LONG : MONTHS_SHORT)[mo - 1]} ${y}`;
+}
+
+/** Bulan sebelumnya dari `YYYY-MM`. */
+export function prevMonth(m: string): string {
+  const [y, mo] = m.split("-").map(Number);
+  return mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, "0")}`;
+}
