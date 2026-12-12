@@ -26,8 +26,9 @@
 | FR-FIN-007 | Saldo dari saldo awal + transaksi | ✅ | `accountBalance` (dites). |
 | FR-FIN-008 | Anggaran per kategori & periode | ✅ | Periode terkunci Des 2026 di UI (selektor periode belum ada). |
 | FR-FIN-009 | Realisasi vs anggaran | ✅ | Aman <80 / Hampir habis 80–100 / Melebihi >100 (dites); teks + ikon. |
-| FR-FIN-012 | Ringkasan arus kas per periode | ✅ | Grafik batang per minggu pada bulan berjalan; ringkasan per periode juga di Insights. |
+| FR-FIN-012 | Ringkasan arus kas per periode | ✅ | Grafik batang per minggu pada bulan berjalan; ringkasan per periode juga di Insights. Tab **Financial Health** di Finance menambah pembacaan arus kas sebagai *savings rate* 30 hari bergulir (transfer tidak dihitung). |
 | FR-FIN-013 | Cegah nominal tidak valid/negatif | ✅ | Nominal ≤ 0 atau bukan angka ditolak; Transfer memeriksa saldo akun asal. |
+| (fitur baru) Financial Health | Status kesehatan keuangan, 8 indikator, 15 aturan saran, ambang dapat diubah | ✅ | Mockup CPgYwXv4wo4DpzamXWrNmN disetujui pemilik. Fungsi murni di `lib/domain/financial-health/` (≈180 tes Vitest), tab **Financial Health** di Finance, kartu ringkas di Overview (juga di Layout), tautan di Finance › Summary, Settings › Financial health (ambang + validasi + reset). Tanpa AI (slot AI nonaktif). Rincian: `docs/FINANCIAL-HEALTH.md`. Menunggu backend: ambang kini ikut data contoh (hilang saat muat ulang, seperti pengaturan lain); snooze/dismiss tersimpan per perangkat (localStorage) lewat `DismissalRepository`. |
 | FR-TASK-001 | Buat/ubah/selesaikan/hapus tugas | ✅ | Persisten menunggu adapter Notion. |
 | FR-TASK-002 | Judul, deskripsi, status, prioritas, tanggal | ✅ | |
 | FR-TASK-004 | Tampilan berdasarkan status & deadline | ✅ | Filter status + area, urut deadline. |
@@ -46,8 +47,8 @@
 | FR-JRN-005 | Jurnal tidak dikirim ke AI tanpa izin | ✅ | Tidak ada integrasi AI sama sekali; kebijakan tampil di UI dan Settings. |
 | FR-HEALTH-004 | Hanya tren/catatan, bukan diagnosis | ✅ | Pernyataan tampil di Health (Fase 2). |
 | FR-GEN-002 | Zona waktu, format tanggal, mata uang, tampilan | 🟡 | **Format tanggal** berlaku di seluruh UI. Zona waktu & kepadatan tampilan tersimpan tetapi belum memengaruhi tampilan; hanya IDR. |
-| FR-ANA-001 | Ringkasan transaksi, tugas, habit, tujuan per periode | ✅ | Menu Insights. |
-| FR-ANA-002 | Jelaskan rentang tanggal & sumber data | ✅ | Banner informasi pada Insights. |
+| FR-ANA-001 | Ringkasan transaksi, tugas, habit, tujuan per periode | ✅ | Menu Insights. Financial Health menambah ringkasan keuangan berbasis aturan (status, indikator, saran) untuk bulan berjalan dan 30 hari terakhir. |
+| FR-ANA-002 | Jelaskan rentang tanggal & sumber data | ✅ | Banner informasi pada Insights. Setiap panel Financial Health (status, tiap kartu indikator, kartu Overview) menampilkan periode dan sumber datanya; "How it's calculated" memuat rumus, periode, dan data yang dipakai. |
 | FR-AI-003 | AI tidak mengubah data tanpa konfirmasi | ✅ | Asisten AI nonaktif; syarat ini tercantum di UI. Tidak ada kode AI. |
 | FR-EXP-001 | Ekspor data inti CSV/JSON | 🟡 | Pratinjau + "Salin isi file" untuk transaksi, tugas, habit, tujuan, jurnal. **Belum mengunduh berkas.** |
 | FR-BKP-001 | Mekanisme backup | 🟡 | Daftar & tombol "Buat backup" bersifat simulasi (hanya menambah catatan). Backup nyata MINGGUAN ke Drive + keep-alive harian (DATA-ARCHITECTURE §8) menunggu backend. Migrasi SQL Supabase sudah ada di `supabase/` (diuji PGlite; belum di proyek nyata). |
@@ -61,7 +62,8 @@
 4. Backup/restore/ekspor berkas yang nyata (unduh, snapshot terjadwal).
 5. Keputusan terbuka di DATA-ARCHITECTURE §11.1 (penyimpanan modul lain, auth final, hosting).
 6. PWA (manifest, service worker, ikon) — belum dibuat.
-7. "Hari ini" pada data contoh dikunci ke 12 Des 2026; beralih ke jam nyata Asia/Jakarta (`todayInJakarta`) saat data nyata dipakai.
+7. Financial Health: pindahkan snooze/dismiss saran dan ambang ke database (tabel/`app_settings` kunci `financeHealth`) dengan adapter baru; antarmuka `DismissalRepository` dan UI tidak berubah. Kolom Supabase baru (`accounts.purpose`, `categories.is_essential/is_fixed/is_debt`) ada di migrasi `20261212020000` (belum dijalankan di proyek nyata).
+8. "Hari ini" pada data contoh dikunci ke 12 Des 2026; beralih ke jam nyata Asia/Jakarta (`todayInJakarta`) saat data nyata dipakai.
 
 ## Perbedaan dengan mockup
 
