@@ -82,5 +82,7 @@ Kerjakan di **`lifloo-staging` dulu**, ulangi untuk `lifloo-prod` hanya setelah 
 
 ## 7. Rencana wiring data (untuk sesi berikutnya)
 
+> **Diperbarui:** slice 1 (Finance + Settings) dikerjakan dengan rancangan K1 yang disempurnakan: layout server `app/(app)/layout.tsx` memuat snapshot awal lewat sesi pengguna dan memberikannya ke `AppProvider`; mutasi lewat route handler `/api/v1/*` (bukan Server Actions) supaya adapter klien tetap mengikuti antarmuka repository dan dapat diuji tanpa Next. Lihat `docs/DATA-ARCHITECTURE.md` §6.2.1. Teks di bawah dipertahankan sebagai konteks historis.
+
 - `lib/container.ts` kini masih membuat adapter memory **di komponen klien** (`AppProvider`; temuan APP-002/K1). Tidak diubah di tahap ini karena perubahan itu memengaruhi semua halaman (data awal sinkron) dan bukan perubahan kecil.
 - Rencana minimal: (1) tambahkan `createServerContainer()` di sisi server yang memanggil `createSupabaseServerClient()` per request dan menyusun `Repositories` dari adapter Supabase (antarmuka repository tidak berubah); (2) `app/(app)/layout.tsx` menjadi komponen server yang memanggil `requireUserId()`, memuat `loadSnapshot(repos)` dan menyerahkan `Snapshot` ke `AppProvider` sebagai prop `initial`; (3) mutasi lewat Server Actions (per modul) yang memanggil `requireUserId()` ulang lalu `revalidatePath`; `AppProvider.refresh()` memanggil aksi pemuatan. Selama adapter belum ada, `AppProvider` tetap memakai memory + seed. Helper `lib/auth/session.ts` (`getSessionUserId`/`requireUserId`) sudah tersedia untuk titik pemeriksaan ulang itu.

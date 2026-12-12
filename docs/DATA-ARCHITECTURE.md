@@ -255,8 +255,20 @@ Aturan: UI/services mengimpor hanya `lib/repositories`; adapter ditandai `server
 | `notes` (Knowledge) | **notion** | DB `Knowledge` |
 | `growth` | **notion** | DB `Growth` |
 | `assets`, `health` | supabase | `assets`, `health_logs` |
-| `workspace` | supabase | `app_settings`, `backup_runs` |
+| `workspace` | supabase (**sebagian**: `prefs` + `financeHealth` di `app_settings`; sisanya memory) | `app_settings` (kunci `prefs`, `financeHealth`), `backup_runs` |
 | (job) backup/restore | google drive/sheets | folder "LIFLOO Backup" |
+
+### 6.2.1 Status implementasi adapter (slice 1, `DATA_MODE=supabase`)
+
+| Lapisan | Berkas | Peran |
+|---|---|---|
+| Adapter server | `lib/adapters/supabase/{finance,settings,db,index}.ts` | Repository `accounts`, `transactions`, `categories`, `budgets`, `bills` + penyimpanan `app_settings` di atas klien Supabase **per request** (publishable + cookie sesi; RLS aktif; tanpa service_role; `owner_id` tidak pernah dikirim). Transfer = RPC `record_transfer`/`archive_transfer`; hapus = arsip; nominal bigint→number hanya bila ≤ 2⁵³ (`DataIntegrityError` bila lebih); paginasi 1000 baris. |
+| Route handler | `app/api/v1/[[...path]]/route.ts` → `lib/api/router.ts` | Satu router murni: origin/CSRF (Origin atau Sec-Fetch-Site), sesi (`getClaims`; middleware menjawab 401 JSON untuk `/api`), body ≤ 64 KB JSON, validasi ketat (`lib/api/validate.ts`, tanpa dependensi baru), kode error 400/401/403/404/405/409/413/415/422/503 tanpa detail SQL, `Cache-Control: no-store`. |
+| Adapter klien | `lib/adapters/http` | Repository yang memanggil `/api/v1`: satu request snapshot dipakai bersama 6 `list()`; setiap create transaksi membawa `opId` (UUID dari form; kunci idempotensi, dipakai ulang pada retry jaringan). |
+| Komposisi | `lib/container.ts`, `lib/data-mode.ts`, `app/(app)/layout.tsx` | Server memuat snapshot awal (slice 1 dari DB, lainnya memory) → `AppProvider`. `workspace` = `lib/adapters/hybrid-workspace.ts` (prefs/financeHealth persisten, sisanya lokal). |
+| Pengisian awal | `lib/finance-setup.ts`, `POST /api/v1/setup/defaults` | Tombol **Create default categories**: hanya membuat kategori yang belum ada dan satu akun Cash bila belum ada akun sama sekali. Bukan `seed.sql`. |
+
+Pemetaan penting: transfer = SATU `Transaction` domain (id = `transfer_group_id`) ↔ dua baris; kategori nama ↔ `category_id` (transaksi bersubkategori memakai id anak); `Account.type` ↔ enum DB; `Budget.month` ↔ `period` tanggal 1. Transfer tidak dapat diedit (batalkan lalu buat baru). Utang (`debts`) dan tabungan (`savings_goals`) belum punya repository/UI sehingga belum diadaptasi. Hanya `Transaction.opId` (opsional) ditambahkan ke tipe domain; antarmuka repository tidak berubah.
 
 ### 6.3 Pemetaan tipe & validasi
 - Tipe DB dari skema: `supabase gen types typescript` → `database.types.ts` (di-commit; dijalankan oleh pemilik/CI dengan akses proyek, tanpa menaruh kunci di repo). Mapper `rowToDomain`/`domainToRow` per adapter; tipe domain (`lib/domain/types.ts`) tetap kontrak UI.

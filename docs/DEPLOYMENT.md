@@ -51,17 +51,38 @@ pull_request / push branch lain ──► ci.yml langsung (tanpa deploy)
 
 ## 3. Variabel lingkungan (hanya nama)
 
-Kode membaca `APP_ENV`, `AUTH_MODE`, `APP_URL` dan `NEXT_PUBLIC_SUPABASE_*` (auth Google; lihat `docs/AUTH-SETUP.md`). Data masih contoh di memori. Daftar di bawah; lihat `.env.example` dan `.dev.vars.example`.
+Kode membaca `APP_ENV`, `AUTH_MODE`, `DATA_MODE`, `APP_URL` dan `NEXT_PUBLIC_SUPABASE_*` (auth Google; lihat `docs/AUTH-SETUP.md`). Selama `DATA_MODE` belum diisi, data masih contoh di memori; dengan `DATA_MODE=supabase` modul **Finance + Settings** tersimpan di Supabase, modul lain tetap contoh (§3.1). Daftar di bawah; lihat `.env.example` dan `.dev.vars.example`.
 
 | Nama | Jenis | Tempat mengisi |
 |---|---|---|
 | `APP_ENV`, `AUTH_MODE`, `APP_TIMEZONE` | publik | sudah di `wrangler.jsonc` → `vars` (per lingkungan) |
+| `DATA_MODE` | publik, **runtime Worker** (bukan `NEXT_PUBLIC`) | GitHub *Environment variables* (`vars.DATA_MODE`) per environment; `deploy.yml` meneruskannya ke `wrangler deploy --var DATA_MODE:<nilai>`. **Diisi pemilik** (nilai: `supabase`). Lokal: `.env.local` (`memory`) |
 | `APP_URL` | publik | `vars` di `wrangler.jsonc` atau dashboard |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publik, **dibutuhkan saat build** (di-inline Next) | `.env.local` lokal; di CI deploy lewat GitHub *Environment variables* (`vars.*`, bukan secrets) per environment; `deploy.yml` meneruskannya dan `scripts/check-build-env.mjs` menggagalkan deploy bila kosong/salah |
 | `NOTION_TOKEN`, `NOTION_DB_KNOWLEDGE`, `NOTION_DB_GROWTH`, `NOTION_DB_TASKS_MIRROR` | **rahasia** (runtime) | `npx wrangler secret put NOTION_TOKEN` (tambah `--env staging` untuk staging) atau dashboard: Worker → Settings → Variables and Secrets |
 | `SUPABASE_SECRET_KEY`, kunci Google | **jangan** di Cloudflare | hanya GitHub Actions job backup (DATA-ARCHITECTURE §4.2) |
 
 Aturan: rahasia tidak pernah di `wrangler.jsonc`, repo, atau chat. Staging memakai proyek Supabase **uji**, bukan produksi. `.dev.vars`, `.env*` (kecuali `.example`), `.wrangler`, `.open-next` sudah di-gitignore. Setelah mengubah `wrangler.jsonc` jalankan `npm run cf-typegen`.
+
+### 3.1 `DATA_MODE` — sumber data (variabel baru; diisi pemilik)
+
+| Nilai | Arti |
+|---|---|
+| kosong (kondisi sekarang) | **Masa transisi.** Aplikasi tetap jalan seperti sebelumnya (data contoh, tidak menyimpan) dan menampilkan banner peringatan permanen *"Sample data only…"*. Deploy **tidak gagal**; `check-build-env` hanya memberi `::warning::`. |
+| `supabase` | Finance + Settings (preferensi, ambang Financial Health) dibaca/ditulis lewat server ke Supabase dengan sesi pengguna dan RLS. Modul lain (Habits, Goals, Journal, Health, Growth, Knowledge, Commitments, Assets, Insights) tetap data contoh dan diberi banner. **Tugas tidak pernah di Supabase** (Notion). Butuh `AUTH_MODE=supabase`. |
+| `memory` | Hanya development/tes. **Ditolak** di staging/production bila `AUTH_MODE=supabase` (runtime 503 dan deploy gagal): login nyata dengan data palsu yang tampak tersimpan. |
+| nilai lain | Ditolak (runtime 503, deploy gagal). |
+
+**Mengapa peringatan, bukan error, bila kosong:** variabel ini baru; membuat deploy produksi gagal sebelum pemilik mengisinya akan menghentikan rilis tanpa pemberitahuan. Setelah `DATA_MODE` terisi di kedua Environment dan terverifikasi, ubah dua hal dalam commit kecil: `REQUIRE_EXPLICIT_DATA_MODE = true` di `lib/data-mode.ts` (runtime menolak kosong) dan peringatan di `scripts/check-build-env.mjs` menjadi error.
+
+**Langkah pemilik (urutan penting):**
+1. Pastikan migrasi 1–10 sudah terpasang di proyek Supabase **yang sesuai** dan Anda bisa login (`docs/AUTH-SETUP.md`).
+2. GitHub → Settings → Environments → pilih environment → *Environment variables* → tambah `DATA_MODE` = `supabase`. Lakukan di `staging` (jika ada) lebih dulu; produksi bila siap.
+3. Jalankan ulang deploy (push ke `main`/`develop` atau *Re-run*). Tidak ada rahasia baru; tidak ada perubahan Cloudflare.
+4. Buka `/finance` → **Create default categories** → ikuti `docs/SMOKE-TEST-FINANCE.md`.
+5. Kembali ke data contoh bila perlu: hapus variabel `DATA_MODE` dan deploy ulang (data di database tidak dihapus).
+
+Catatan teknis: `DATA_MODE` dibaca **saat runtime** (`process.env`), jadi tidak termasuk `NEXT_PUBLIC_*` dan tidak ada di bundel klien; nilainya dikirim ke komponen klien sebagai prop dari server. Halaman aplikasi dan `/api/v1/*` dinamis dan `Cache-Control: no-store`: data pribadi tidak masuk cache bersama. `DATA_MODE` kosong/`memory` membuat `/api/v1/*` menjawab 503.
 
 ## 4. Menjalankan lokal
 
