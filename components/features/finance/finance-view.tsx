@@ -131,9 +131,10 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
     const r = range(MONTH);
     const inc = sumByKind(data.transactions, "income", r), ex = sumByKind(data.transactions, "expense", r);
     const total = totalBalance(data.accounts, data.transactions);
-    const g1 = data.goals.find((g) => g.id === "g1")!;
-    const acc = data.accounts.find((a) => a.id === g1.linkedAccountId);
-    const p = goalProgress(g1, acc ? accountBalance(acc, data.transactions) : 0);
+    // Tujuan tabungan = tujuan aktif pertama yang tertaut ke akun (data nyata; bisa belum ada).
+    const g1 = data.goals.find((g) => g.status === "Active" && g.linkedAccountId);
+    const acc = g1 ? data.accounts.find((a) => a.id === g1.linkedAccountId) : undefined;
+    const p = g1 ? goalProgress(g1, acc ? accountBalance(acc, data.transactions) : 0) : null;
     return (
       <>
         {head}
@@ -153,11 +154,11 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
         <div className="cols">
           <Widget title="Weekly cash flow" sub={`Period 1–31 ${monthLabel(MONTH)}. Transfers between accounts are not counted.`}><WeekBars month={MONTH} /></Widget>
           <Widget title="Savings & debt" sub="Savings targets and installments (Should)">
-            <Metric label={`Emergency fund: ${p.label}`} value={`${p.pct}%`} pct={p.pct} />
-            <div className="card" style={{ marginTop: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>Phone installment</b><Badge kind="wn" icon="clock">5 installments left</Badge></div>
-              <div className="sub" style={{ marginTop: 4 }}>Remaining {rp(3625000)} · due on the 10th each month · Rp 725,000/month</div>
-            </div>
+            {g1 && p ? (
+              <Metric label={`${g1.name}: ${p.label}`} value={`${p.pct}%`} pct={p.pct} />
+            ) : (
+              <p className="sub">No savings goal linked to an account yet. Create one in Goals and link it to an account to track it here.</p>
+            )}
           </Widget>
         </div>
       </>
