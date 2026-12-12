@@ -122,6 +122,8 @@ export interface Habit {
   target: string;
   kind: "bangun" | "kurangi";
   archived?: boolean;
+  /** Kunci idempotensi opsional saat membuat (UUID); tidak pernah dikembalikan saat membaca. */
+  opId?: string;
 }
 export interface HabitCheckin {
   habitId: string;
@@ -154,6 +156,8 @@ export interface Goal {
   linkedAccountId?: string;
   milestones: Milestone[];
   log: [date: string, text: string][];
+  /** Kunci idempotensi opsional saat membuat (UUID); tidak pernah dikembalikan saat membaca. */
+  opId?: string;
 }
 
 /* ---------- Jurnal, pengetahuan, dll ---------- */
@@ -166,6 +170,8 @@ export interface JournalEntry {
   /** 0 = tanpa mood */
   mood: Mood;
   tags: string[];
+  /** Kunci idempotensi opsional saat membuat (UUID); tidak pernah dikembalikan saat membaca. */
+  opId?: string;
 }
 export interface Note {
   id: string;
@@ -184,6 +190,8 @@ export interface Asset {
   nextServiceDate: string;
   nextServiceTitle: string;
   estimatedValue: number;
+  /** Kunci idempotensi opsional saat membuat (UUID); tidak pernah dikembalikan saat membaca. */
+  opId?: string;
 }
 
 export interface HealthData {

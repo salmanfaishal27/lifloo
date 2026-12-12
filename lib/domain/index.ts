@@ -6,3 +6,6 @@ export * from "./habits";
 export * from "./goals";
 export * from "./tasks";
 export * from "./financial-health";
+export * from "./diff";
+export * from "./health";
+export * from "./journal";
