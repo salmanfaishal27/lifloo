@@ -1,7 +1,8 @@
 # LIFLOO — Status Implementasi (UI) terhadap FRS
 
 > Cabang `develop`. Tahap ini = **UI + data contoh + lapisan data tiruan**. Belum ada Notion, Google Sheets, atau data Supabase; autentikasi Google (Supabase) sudah dikodekan tetapi belum teruji di staging.
-> **Slice 1 persistensi (Finance + Settings) — dikodekan dan diuji dengan klien Supabase palsu; BELUM diuji terhadap Supabase nyata.** Aktif hanya bila `DATA_MODE=supabase` (variabel baru, diisi pemilik; lihat `docs/DEPLOYMENT.md` §3.1). Tanpa itu aplikasi berjalan seperti sebelumnya (data contoh + banner peringatan di staging/production). Uji manual: `docs/SMOKE-TEST-FINANCE.md`. Modul lain (Habits, Goals, Journal, Health, Growth, Knowledge, Commitments, Assets, Insights) dan Tugas **tidak** diubah: tetap data contoh (tugas nanti Notion).
+> **Slice 1 persistensi (Finance + Settings) — dikodekan dan diuji dengan klien Supabase palsu; BELUM diuji terhadap Supabase nyata.** Aktif hanya bila `DATA_MODE=supabase` (variabel baru, diisi pemilik; lihat `docs/DEPLOYMENT.md` §3.1). Tanpa itu aplikasi berjalan seperti sebelumnya (data contoh + banner peringatan di staging/production). Uji manual: `docs/SMOKE-TEST-FINANCE.md`. 
+> **Slice 2 persistensi (Habits, Goals, Journal, Health, Commitments/bills, Assets; Insights dihitung dari data aktif) — dikodekan dan diuji dengan klien Supabase palsu + PGlite; BELUM diuji terhadap Supabase nyata.** Ikut `DATA_MODE=supabase` (tanpa variabel/migrasi baru). Uji manual: `docs/SMOKE-TEST-LIFE.md`. Yang tetap data contoh (banner biru): **Activities/Tugas, Knowledge, Growth** (milik Notion; adapter menyusul). Overview menampilkan banner "sebagian contoh" (widget tugas/inbox/agenda/link).
 > Sumber FR: `docs/LIFLOO_Product_Foundation_v1.0.docx` (§4.2). Hanya FR prioritas **Must** yang dirinci di sini.
 
 **Legenda:** ✅ UI sudah ada dan berfungsi terhadap data contoh · 🟡 UI ada tetapi perilakunya simulasi/sebagian · ⏳ belum (butuh backend/keputusan).
@@ -64,9 +65,10 @@
 5. Keputusan terbuka di DATA-ARCHITECTURE §11.1 (penyimpanan modul lain, auth final, hosting).
 6. PWA (manifest, service worker, ikon) — belum dibuat.
 7. Financial Health: ambang sudah ke database (slice 1); tinggal snooze/dismiss saran (adapter `DismissalRepository` baru; antarmuka dan UI tidak berubah). Kolom Supabase baru (`accounts.purpose`, `categories.is_essential/is_fixed/is_debt`) ada di migrasi `20261212020000` (belum dijalankan di proyek nyata).
-8. "Hari ini": mode memory tetap dikunci ke 12 Des 2026; mode supabase memakai jam nyata Asia/Jakarta dari server. Sisa teks tetap di luar slice yang masih menyebut Des 2026: sub-judul widget Finance di Overview ("December 2026") dan rentang tanggal Insights.
-9. Slice berikutnya: Habits, Goals, Journal, Health, Assets, Agenda ke Supabase (tabel sudah ada); utang/tabungan butuh repository + UI; adapter Notion untuk Tugas/Inbox/Knowledge; job backup.
-10. Hibrida saat `DATA_MODE=supabase`: tujuan (Goals) contoh yang tertaut ke akun contoh ("a1") tidak menemukan akun nyata sehingga kemajuannya 0; ini wajar sampai Goals punya adapter.
+8. "Hari ini": mode memory tetap dikunci ke 12 Des 2026; mode supabase memakai jam nyata Asia/Jakarta dari server. Sub-judul widget Finance di Overview dan rentang "This month/Last month" Insights kini mengikuti "hari ini".
+9. Slice berikutnya: Agenda ke Supabase (tabel sudah ada, bukan bagian slice 2); utang/tabungan butuh repository + UI; adapter Notion untuk Tugas/Inbox/Knowledge/Growth (+ tautan goal↔tugas lewat `goal_task_links`); job backup. Slice 2 sudah selesai (lihat `docs/DATA-ARCHITECTURE.md` §6.2.2).
+10. Hibrida saat `DATA_MODE=supabase`: tugas contoh yang menunjuk `goalId` contoh tidak tertaut ke goal nyata (tautan nyata menunggu adapter Notion); chip "Linked" pada goal hanya menampilkan tugas contoh yang kebetulan cocok (tidak ada di production). Menghapus habit di mode database = mengarsipkannya (riwayat check-in dipertahankan; tampil di "Archived habits").
+11. Slice 2: riwayat goal dibaca/ditulis 200 entri terbaru; berat 30 / tidur 7 / olahraga 20 entri terbaru dibaca (baris lama tetap di DB). Log tidur dicatat pada tanggal HARI INI (antarmuka `HealthData.sleep` tidak membawa tanggal).
 
 ## Perbedaan dengan mockup
 
