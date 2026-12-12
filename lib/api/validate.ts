@@ -82,3 +82,27 @@ export function patch<S extends Shape>(shape: S) {
     return r as Parsed<Partial<Infer<S>>>;
   };
 }
+
+/** Tanggal `YYYY-MM-DD` atau teks kosong (tanggal opsional di domain). */
+export const dateOrEmpty: Check<string> = (v, p, f) => (v === "" ? "" : date(v, p, f));
+/** Bilangan berhingga (boleh desimal) dalam rentang. */
+export const num = (min: number, max: number): Check<number> => (v, p, f) => {
+  if (typeof v !== "number" || !Number.isFinite(v)) { f[p] = "Must be a number."; return undefined; }
+  if (v < min || v > max) { f[p] = `Must be between ${min} and ${max}.`; return undefined; }
+  return v;
+};
+/** Pasangan [tanggal, teks] (riwayat). */
+export const dateText = (max: number): Check<[string, string]> => (v, p, f) => {
+  if (!Array.isArray(v) || v.length !== 2) { f[p] = "Must be [date, text]."; return undefined; }
+  const a = date(v[0], `${p}[0]`, f), b = str({ min: 1, max })(v[1], `${p}[1]`, f);
+  return a !== undefined && b !== undefined ? [a, b] : undefined;
+};
+/** Sub-objek bersarang dengan galat diberi awalan jalur. */
+export function nested<T>(parse: (v: unknown) => Parsed<T>): Check<T> {
+  return (v, p, f) => {
+    const r = parse(v);
+    if (r.ok) return r.value;
+    for (const [k, m] of Object.entries(r.fields)) f[k === "_" ? p : `${p}.${k}`] = m;
+    return undefined;
+  };
+}

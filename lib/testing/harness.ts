@@ -1,11 +1,11 @@
 /** Perakitan tes: tiga cara mendapatkan repository Finance + Workspace yang harus berperilaku sama. */
-import { createHttpFinance } from "../adapters/http";
+import { createHttpFinance, createHttpLife } from "../adapters/http";
 import { createHybridWorkspace } from "../adapters/hybrid-workspace";
 import { createMemoryRepositories } from "../adapters/memory";
 import { createSeed } from "../adapters/memory/seed";
-import { createSupabaseSlice } from "../adapters/supabase";
+import { createSupabaseLife, createSupabaseSlice } from "../adapters/supabase";
 import { handleApi, type ApiContext } from "../api/router";
-import type { FinanceRepositories, WorkspaceRepository } from "../repositories";
+import type { FinanceRepositories, Repositories, WorkspaceRepository } from "../repositories";
 import { createFakeSupabase, type FakeOptions } from "./fake-supabase";
 
 export interface Harness {
@@ -18,7 +18,10 @@ export interface Harness {
 
 export function emptyMemory() {
   const seed = createSeed();
-  return createMemoryRepositories({ ...seed, accounts: [], transactions: [], categories: [], budgets: [], bills: [] });
+  return createMemoryRepositories({
+    ...seed, accounts: [], transactions: [], categories: [], budgets: [], bills: [],
+    habits: [], checkins: [], goals: [], journal: [], assets: [], health: { weight: [], sleep: [], water: 0, exercise: [] },
+  });
 }
 
 export function makeMemory(): Harness {
@@ -49,7 +52,33 @@ export function makeHttp(): Harness {
   const fake = createFakeSupabase();
   const slice = createSupabaseSlice(fake.client, { newId: ids, today: () => "2026-12-13" });
   const { settings, ...finance } = slice;
-  const fetchImpl = apiFetchFor({ userId: "u", finance, settings });
+  const life = createSupabaseLife(fake.client, { newId: ids, today: () => "2026-12-13" });
+  const fetchImpl = apiFetchFor({ userId: "u", finance, settings, life });
   const http = createHttpFinance({ fetch: fetchImpl, base: "http://localhost/api/v1" });
   return { name: "http→api→supabase(fake)", repos: http.repos, workspace: createHybridWorkspace(http.settings, emptyMemory().workspace), fake };
+}
+
+/* ---------------- slice 2 (Habits, Goals, Journal, Health, Assets) ---------------- */
+export type LifeRepos = Pick<Repositories, "habits" | "checkins" | "goals" | "journal" | "assets" | "health">;
+export interface LifeHarness {
+  name: string;
+  repos: LifeRepos;
+  fake?: ReturnType<typeof createFakeSupabase>;
+}
+export const LIFE_TODAY = "2026-12-13";
+
+export function makeLifeMemory(): LifeHarness {
+  return { name: "memory", repos: emptyMemory() };
+}
+export function makeLifeSupabase(opts?: FakeOptions): LifeHarness {
+  const fake = createFakeSupabase(opts);
+  return { name: "supabase(fake)", repos: createSupabaseLife(fake.client, { newId: ids, today: () => LIFE_TODAY }), fake };
+}
+export function makeLifeHttp(): LifeHarness {
+  const fake = createFakeSupabase();
+  const slice = createSupabaseSlice(fake.client, { newId: ids, today: () => LIFE_TODAY });
+  const { settings, ...finance } = slice;
+  const life = createSupabaseLife(fake.client, { newId: ids, today: () => LIFE_TODAY });
+  const http = createHttpLife({ fetch: apiFetchFor({ userId: "u", finance, settings, life }), base: "http://localhost/api/v1", newId: ids });
+  return { name: "http→api→supabase(fake)", repos: http.repos, fake };
 }

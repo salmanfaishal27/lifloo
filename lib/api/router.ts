@@ -5,9 +5,11 @@
  */
 import { validateThresholds, type FinancialHealthThresholds } from "../domain/financial-health/thresholds";
 import type { Account, Bill, Preferences, Transaction } from "../domain/types";
+import type { LifeRepositories } from "../adapters/supabase/life";
 import type { SettingsStore } from "../adapters/supabase/settings";
 import { ensureFinanceDefaults } from "../finance-setup";
 import type { FinanceRepositories } from "../repositories";
+import { lifeRoutes } from "./life";
 import { checkSameOrigin, fail, json, readJsonBody, repoErrorResponse } from "./http";
 import { arr, bool, date, int, month, object, oneOf, patch, str, uuid, type Fields, type Parsed } from "./validate";
 
@@ -15,6 +17,8 @@ export interface ApiContext {
   userId: string;
   finance: FinanceRepositories;
   settings: SettingsStore;
+  /** Slice 2: Habits, Check-ins, Goals, Journal, Assets, Health. */
+  life: LifeRepositories;
 }
 export interface ApiDeps {
   /** null = tidak ada sesi valid (401). Melempar = layanan tidak tersedia (503). */
@@ -74,8 +78,8 @@ const settingsPatch = patch({
   },
 });
 
-type Handler = (c: ApiContext, a: { params: string[]; body: unknown }) => Promise<Response>;
-interface Route { method: string; re: RegExp; body?: (v: unknown) => Parsed<unknown>; handle: Handler }
+export type Handler = (c: ApiContext, a: { params: string[]; body: unknown }) => Promise<Response>;
+export interface Route { method: string; re: RegExp; body?: (v: unknown) => Parsed<unknown>; handle: Handler }
 
 const ok = (data: unknown, status = 200) => json(status, { data });
 const seg = (s: string): string => decodeURIComponent(s);
@@ -134,6 +138,8 @@ const routes: Route[] = [
 
   // Hanya pemilik (sesi + RLS); idempoten; membuat yang belum ada saja.
   { method: "POST", re: /^setup\/defaults$/, handle: async (c) => ok(await ensureFinanceDefaults(c.finance), 201) },
+
+  ...lifeRoutes,
 ];
 
 const PREFIX = "/api/v1/";

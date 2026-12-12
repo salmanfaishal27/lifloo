@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createContainer } from "./container";
 import { apiFetchFor } from "./testing/harness";
 import { createFakeSupabase } from "./testing/fake-supabase";
-import { createSupabaseSlice } from "./adapters/supabase";
+import { createSupabaseLife, createSupabaseSlice } from "./adapters/supabase";
 import { createSeed } from "./adapters/memory/seed";
 import { loadSnapshot } from "./repositories";
 
@@ -16,13 +16,13 @@ describe("createContainer", () => {
   it("supabase mode requires a server-loaded snapshot (no silent sample fallback)", () => {
     expect(() => createContainer({ mode: "supabase" })).toThrow(/snapshot/i);
   });
-  it("supabase mode: Finance + settings go over HTTP; every other module stays in memory and never touches the network", async () => {
+  it("supabase mode: Finance, Settings and slice 2 go over HTTP; tasks/Knowledge/Growth stay in memory and never touch the network", async () => {
     const fake = createFakeSupabase();
     const { settings, ...finance } = createSupabaseSlice(fake.client);
     const urls: string[] = [];
-    const inner = apiFetchFor({ userId: "u", finance, settings });
+    const inner = apiFetchFor({ userId: "u", finance, settings, life: createSupabaseLife(fake.client) });
     const spy = (async (u: RequestInfo | URL, i?: RequestInit) => { urls.push(`${i?.method ?? "GET"} ${new URL(String(u)).pathname}`); return inner(u, i); }) as typeof fetch;
-    const initial = { ...createSeed(), accounts: [], transactions: [], categories: [], budgets: [], bills: [] };
+    const initial = { ...createSeed(), accounts: [], transactions: [], categories: [], budgets: [], bills: [], habits: [], checkins: [], goals: [], journal: [], assets: [], health: { weight: [], sleep: [], water: 0, exercise: [] } };
     const c = createContainer({ mode: "supabase", initial, fetch: spy, base: "http://localhost/api/v1" });
     expect(c.initial).toBe(initial);
 
@@ -31,15 +31,24 @@ describe("createContainer", () => {
     const snap = await loadSnapshot(c.repositories);
     expect(snap.accounts.map((x) => x.id)).toEqual([a.id]);
     expect(urls.filter((u) => u === "GET /api/v1/finance/snapshot")).toHaveLength(1);
+    // Slice 2: the six list()/get() calls of loadSnapshot share ONE request; nothing from the sample seed leaks in.
+    expect(urls.filter((u) => u === "GET /api/v1/life/snapshot")).toHaveLength(1);
+    expect(snap.habits).toEqual([]);
+    expect(snap.goals).toEqual([]);
+    expect(snap.journal).toEqual([]);
+    expect(snap.assets).toEqual([]);
+    expect(snap.health).toEqual({ weight: [], sleep: [], water: 0, exercise: [] });
+    const hb = await c.repositories.habits.create({ name: "Run", days: [1], target: "x", kind: "bangun" });
+    expect((await c.repositories.habits.list()).map((x) => x.id)).toEqual([hb.id]);
+    expect(urls).toContain("POST /api/v1/habits");
 
-    // Other modules: sample data in memory, no requests.
+    // Notion-owned modules (tasks, Knowledge, Growth): sample data in memory, no requests.
     const before = urls.length;
     const task = await c.repositories.tasks.create({ title: "x", description: "", status: "Not started", priority: "Low", area: "Work", startDate: "", dueDate: "" });
-    await c.repositories.habits.list();
-    await c.repositories.goals.list();
+    await c.repositories.notes.list();
+    await c.repositories.growth.skills();
     expect((await c.repositories.tasks.list()).some((t) => t.id === task.id)).toBe(true);
     expect(urls.length).toBe(before);
-    expect(snap.habits.length).toBeGreaterThan(0);
     // The sample finance data of the seed must NOT leak into supabase mode.
     expect(snap.transactions).toEqual([]);
   });
