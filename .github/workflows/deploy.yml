@@ -9,6 +9,10 @@ name: Deploy
 # diambil dari GitHub Environment variables (vars.*) milik `staging` / `production`:
 # NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (publishable saja), AUTH_MODE
 # (kosong/supabase), APP_ENV (= nama environment). Bila kosong/salah, deploy GAGAL sebelum build.
+# DATA_MODE (sumber data; nilai pemilik nanti: supabase): runtime Worker, bukan NEXT_PUBLIC, jadi diteruskan saat
+# deploy lewat `wrangler deploy --var DATA_MODE:<nilai>`. MASA TRANSISI: bila variabel belum diisi, deploy TETAP
+# berjalan dengan `::warning::` (aplikasi tampil sebagai data contoh dengan banner peringatan). Nilai selain
+# supabase/memory, atau memory di staging/production, membuat deploy gagal (lihat docs/DEPLOYMENT.md).
 # Persetujuan manual produksi: pemilik memasang "Required reviewers" pada
 # Environment `production` di pengaturan repo (lihat docs/DEPLOYMENT.md).
 on:
@@ -43,6 +47,7 @@ jobs:
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
       AUTH_MODE: ${{ vars.AUTH_MODE }}
       APP_ENV: ${{ vars.APP_ENV }}
+      DATA_MODE: ${{ vars.DATA_MODE }}
     steps:
       - name: Pastikan secrets Cloudflare terisi
         run: |
@@ -60,7 +65,10 @@ jobs:
         run: node scripts/check-build-env.mjs staging
       - run: npm ci
       - name: Deploy staging
-        run: npm run deploy:staging
+        run: |
+          EXTRA=""
+          if [ -n "$DATA_MODE" ]; then EXTRA="--var DATA_MODE:$DATA_MODE"; fi
+          npm run deploy:staging -- $EXTRA
 
   deploy-production:
     name: Deploy production (main)
@@ -81,6 +89,7 @@ jobs:
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
       AUTH_MODE: ${{ vars.AUTH_MODE }}
       APP_ENV: ${{ vars.APP_ENV }}
+      DATA_MODE: ${{ vars.DATA_MODE }}
     steps:
       - name: Pastikan secrets Cloudflare terisi
         run: |
@@ -98,4 +107,7 @@ jobs:
         run: node scripts/check-build-env.mjs production
       - run: npm ci
       - name: Deploy produksi
-        run: npm run deploy
+        run: |
+          EXTRA=""
+          if [ -n "$DATA_MODE" ]; then EXTRA="--var DATA_MODE:$DATA_MODE"; fi
+          npm run deploy -- $EXTRA
