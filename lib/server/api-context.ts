@@ -1,0 +1,22 @@
+import { createSupabaseSlice } from "@/lib/adapters/supabase";
+import type { ApiContext, ApiDeps } from "@/lib/api/router";
+import { userIdFromClient } from "@/lib/auth/session";
+import { readDataModeEnv, resolveDataMode } from "@/lib/data-mode";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+/**
+ * Konteks per request untuk /api/v1: klien Supabase milik pengguna (cookie sesi + kunci publishable,
+ * RLS aktif; TANPA service_role) dan adapter di atasnya. Sesi dicek ulang di sini (getClaims) walau
+ * middleware sudah memeriksanya. DATA_MODE bukan `supabase` -> API mati (503), tidak diam-diam memakai data lain.
+ */
+async function getContext(): Promise<ApiContext | null> {
+  const dm = resolveDataMode(readDataModeEnv());
+  if (!dm.ok || dm.mode !== "supabase") throw new Error("DATA_MODE is not supabase");
+  const client = await createSupabaseServerClient();
+  const userId = await userIdFromClient(client);
+  if (!userId) return null;
+  const { settings, ...finance } = createSupabaseSlice(client);
+  return { userId, finance, settings };
+}
+
+export const productionApiDeps: ApiDeps = { getContext };

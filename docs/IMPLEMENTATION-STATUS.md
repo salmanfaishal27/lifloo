@@ -1,6 +1,7 @@
 # LIFLOO — Status Implementasi (UI) terhadap FRS
 
 > Cabang `develop`. Tahap ini = **UI + data contoh + lapisan data tiruan**. Belum ada Notion, Google Sheets, atau data Supabase; autentikasi Google (Supabase) sudah dikodekan tetapi belum teruji di staging.
+> **Slice 1 persistensi (Finance + Settings) — dikodekan dan diuji dengan klien Supabase palsu; BELUM diuji terhadap Supabase nyata.** Aktif hanya bila `DATA_MODE=supabase` (variabel baru, diisi pemilik; lihat `docs/DEPLOYMENT.md` §3.1). Tanpa itu aplikasi berjalan seperti sebelumnya (data contoh + banner peringatan di staging/production). Uji manual: `docs/SMOKE-TEST-FINANCE.md`. Modul lain (Habits, Goals, Journal, Health, Growth, Knowledge, Commitments, Assets, Insights) dan Tugas **tidak** diubah: tetap data contoh (tugas nanti Notion).
 > Sumber FR: `docs/LIFLOO_Product_Foundation_v1.0.docx` (§4.2). Hanya FR prioritas **Must** yang dirinci di sini.
 
 **Legenda:** ✅ UI sudah ada dan berfungsi terhadap data contoh · 🟡 UI ada tetapi perilakunya simulasi/sebagian · ⏳ belum (butuh backend/keputusan).
@@ -17,18 +18,18 @@
 | FR-DASH-003 | Ringkasan pemasukan, pengeluaran, saldo | ✅ | Widget Ringkasan Keuangan (dihitung dari transaksi). |
 | FR-DASH-004 | Progres kebiasaan periode berjalan | ✅ | Widget Habit Streaks (check-in langsung dari Overview). |
 | FR-DASH-005 | Tujuan aktif & progres | ✅ | Widget Tujuan Aktif. |
-| FR-FIN-001 | Buat/ubah/arsipkan akun | ✅ | Persisten menunggu adapter Sheets. |
-| FR-FIN-002 | Catat pemasukan & pengeluaran | ✅ | Tab Transaksi + Catat cepat. |
-| FR-FIN-003 | Transfer antar-akun, bukan pemasukan/pengeluaran | ✅ | Dihitung benar (ada tes). Penulisan dua baris atomik di Sheets (DATA-ARCHITECTURE §5.1) menunggu adapter. |
+| FR-FIN-001 | Buat/ubah/arsipkan akun | ✅ | Dengan `DATA_MODE=supabase` tersimpan di tabel `accounts` (tes palsu lulus; **perlu uji nyata**). |
+| FR-FIN-002 | Catat pemasukan & pengeluaran | ✅ | Tab Transaksi + Catat cepat. Supabase: `POST /api/v1/transactions` dengan kunci idempotensi `opId`; kegagalan tampil sebagai "Not saved", tidak pernah "saved". |
+| FR-FIN-003 | Transfer antar-akun, bukan pemasukan/pengeluaran | ✅ | Dihitung benar (ada tes). Supabase: RPC `record_transfer` (atomik, idempoten), batal lewat `archive_transfer`; transfer tidak dapat diedit. **RPC perlu uji nyata** (smoke test §4). |
 | FR-FIN-004 | Tanggal, nominal, akun, jenis, kategori valid | ✅ | Validasi di dialog; pesan galat per isian. |
 | FR-FIN-005 | Kelola kategori & subkategori | ✅ | Tambah/hapus; kategori yang dipakai tidak bisa dihapus. |
 | FR-FIN-006 | Filter transaksi (periode, akun, jenis, kategori) | ✅ | Plus pencarian teks. |
 | FR-FIN-007 | Saldo dari saldo awal + transaksi | ✅ | `accountBalance` (dites). |
-| FR-FIN-008 | Anggaran per kategori & periode | ✅ | Periode terkunci Des 2026 di UI (selektor periode belum ada). |
+| FR-FIN-008 | Anggaran per kategori & periode | ✅ | Periode = bulan berjalan (dari tanggal hari ini; selektor periode belum ada). Supabase: `budgets` (satu baris aktif per bulan+kategori). |
 | FR-FIN-009 | Realisasi vs anggaran | ✅ | Aman <80 / Hampir habis 80–100 / Melebihi >100 (dites); teks + ikon. |
 | FR-FIN-012 | Ringkasan arus kas per periode | ✅ | Grafik batang per minggu pada bulan berjalan; ringkasan per periode juga di Insights. Tab **Financial Health** di Finance menambah pembacaan arus kas sebagai *savings rate* 30 hari bergulir (transfer tidak dihitung). |
 | FR-FIN-013 | Cegah nominal tidak valid/negatif | ✅ | Nominal ≤ 0 atau bukan angka ditolak; Transfer memeriksa saldo akun asal. |
-| (fitur baru) Financial Health | Status kesehatan keuangan, 8 indikator, 15 aturan saran, ambang dapat diubah | ✅ | Mockup CPgYwXv4wo4DpzamXWrNmN disetujui pemilik. Fungsi murni di `lib/domain/financial-health/` (≈180 tes Vitest), tab **Financial Health** di Finance, kartu ringkas di Overview (juga di Layout), tautan di Finance › Summary, Settings › Financial health (ambang + validasi + reset). Tanpa AI (slot AI nonaktif). Rincian: `docs/FINANCIAL-HEALTH.md`. Menunggu backend: ambang kini ikut data contoh (hilang saat muat ulang, seperti pengaturan lain); snooze/dismiss tersimpan per perangkat (localStorage) lewat `DismissalRepository`. |
+| (fitur baru) Financial Health | Status kesehatan keuangan, 8 indikator, 15 aturan saran, ambang dapat diubah | ✅ | Mockup CPgYwXv4wo4DpzamXWrNmN disetujui pemilik. Fungsi murni di `lib/domain/financial-health/` (≈180 tes Vitest), tab **Financial Health** di Finance, kartu ringkas di Overview (juga di Layout), tautan di Finance › Summary, Settings › Financial health (ambang + validasi + reset). Tanpa AI (slot AI nonaktif). Rincian: `docs/FINANCIAL-HEALTH.md`. Ambang kini tersimpan di `app_settings` (kunci `financeHealth`) bila `DATA_MODE=supabase`; snooze/dismiss tetap per perangkat (localStorage) lewat `DismissalRepository` (belum ke database). |
 | FR-TASK-001 | Buat/ubah/selesaikan/hapus tugas | ✅ | Persisten menunggu adapter Notion. |
 | FR-TASK-002 | Judul, deskripsi, status, prioritas, tanggal | ✅ | |
 | FR-TASK-004 | Tampilan berdasarkan status & deadline | ✅ | Filter status + area, urut deadline. |
@@ -62,8 +63,10 @@
 4. Backup/restore/ekspor berkas yang nyata (unduh, snapshot terjadwal).
 5. Keputusan terbuka di DATA-ARCHITECTURE §11.1 (penyimpanan modul lain, auth final, hosting).
 6. PWA (manifest, service worker, ikon) — belum dibuat.
-7. Financial Health: pindahkan snooze/dismiss saran dan ambang ke database (tabel/`app_settings` kunci `financeHealth`) dengan adapter baru; antarmuka `DismissalRepository` dan UI tidak berubah. Kolom Supabase baru (`accounts.purpose`, `categories.is_essential/is_fixed/is_debt`) ada di migrasi `20261212020000` (belum dijalankan di proyek nyata).
-8. "Hari ini" pada data contoh dikunci ke 12 Des 2026; beralih ke jam nyata Asia/Jakarta (`todayInJakarta`) saat data nyata dipakai.
+7. Financial Health: ambang sudah ke database (slice 1); tinggal snooze/dismiss saran (adapter `DismissalRepository` baru; antarmuka dan UI tidak berubah). Kolom Supabase baru (`accounts.purpose`, `categories.is_essential/is_fixed/is_debt`) ada di migrasi `20261212020000` (belum dijalankan di proyek nyata).
+8. "Hari ini": mode memory tetap dikunci ke 12 Des 2026; mode supabase memakai jam nyata Asia/Jakarta dari server. Sisa teks tetap di luar slice yang masih menyebut Des 2026: sub-judul widget Finance di Overview ("December 2026") dan rentang tanggal Insights.
+9. Slice berikutnya: Habits, Goals, Journal, Health, Assets, Agenda ke Supabase (tabel sudah ada); utang/tabungan butuh repository + UI; adapter Notion untuk Tugas/Inbox/Knowledge; job backup.
+10. Hibrida saat `DATA_MODE=supabase`: tujuan (Goals) contoh yang tertaut ke akun contoh ("a1") tidak menemukan akun nyata sehingga kemajuannya 0; ini wajar sampai Goals punya adapter.
 
 ## Perbedaan dengan mockup
 

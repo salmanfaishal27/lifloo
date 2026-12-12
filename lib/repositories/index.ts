@@ -124,3 +124,9 @@ export async function loadSnapshot(r: Repositories): Promise<Snapshot> {
     ]);
   return { accounts, transactions, categories, budgets, bills, tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace };
 }
+
+/**
+ * Slice 1 yang didukung database (DATA_MODE=supabase): Finance + Settings (workspace.prefs/financeHealth).
+ * Modul lain tetap memory. Tugas TIDAK pernah di Supabase (Notion saja).
+ */
+export type FinanceRepositories = Pick<Repositories, "accounts" | "transactions" | "categories" | "budgets" | "bills">;

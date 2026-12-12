@@ -33,6 +33,14 @@ export async function middleware(req: NextRequest) {
 
   if (decision.type === "refuse") return refuse();
   if (decision.type === "redirect") {
+    // API: jawab 401 JSON (bukan redirect HTML ke /login); klien yang memanggil fetch membutuhkan status yang jelas.
+    if (pathname.startsWith("/api/")) {
+      const res = NextResponse.json(
+        { error: { code: "unauthenticated", message: "Sign in again to continue." } },
+        { status: 401, headers: { "Cache-Control": "no-store, private" } },
+      );
+      return supabase ? carryOver(supabase.response, res) : res;
+    }
     const res = NextResponse.redirect(new URL(decision.to, req.url));
     return supabase ? carryOver(supabase.response, res) : res;
   }
