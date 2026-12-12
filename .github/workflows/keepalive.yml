@@ -1,0 +1,53 @@
+name: Keep-alive
+
+# Satu panggilan ringan per hari ke RPC publik `keepalive()` agar proyek Supabase Free tidak di-pause (~7 hari tanpa
+# aktivitas). Hanya kunci PUBLISHABLE (publik, bukan secret) yang dipakai; fungsi hanya mengembalikan waktu server.
+# Variabel (tingkat REPO, bukan Environment, supaya job tidak menunggu persetujuan production):
+#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY   (nilai yang sama dengan yang dipakai deploy)
+# Belum diisi -> `::warning::` jelas + Job Summary (run tidak merah, tetapi TIDAK ada keep-alive). Gagal memanggil -> MERAH.
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    name: Ping keepalive()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - name: Panggil keepalive()
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::warning title=KEEP-ALIVE TIDAK BERJALAN::Variabel repo NEXT_PUBLIC_SUPABASE_URL dan/atau NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY kosong. Proyek Supabase Free bisa di-pause setelah ~7 hari tanpa aktivitas (docs/BACKUP-RESTORE.md)."
+            echo "### ⚠️ KEEP-ALIVE TIDAK BERJALAN: variabel repo NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY kosong" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          URL="${SUPABASE_URL%/}"
+          if ! printf '%s' "$URL" | grep -Eq '^https://[a-z0-9-]+\.supabase\.(co|in)$'; then
+            echo "::error::NEXT_PUBLIC_SUPABASE_URL tidak berbentuk https://<ref>.supabase.co"; exit 1
+          fi
+          echo "::add-mask::$SUPABASE_PUBLISHABLE_KEY"
+          code=$(curl --silent --show-error --max-time 30 --retry 3 --retry-delay 5 --retry-all-errors \
+            -o body.txt -w '%{http_code}' -X POST "$URL/rest/v1/rpc/keepalive" \
+            -H "apikey: $SUPABASE_PUBLISHABLE_KEY" -H "Content-Type: application/json" -d '{}') || code="curl-gagal"
+          body=$(head -c 300 body.txt 2>/dev/null || true)
+          if [ "$code" = "200" ] && printf '%s' "$body" | grep -Eq '^"[0-9]{4}-[0-9]{2}-[0-9]{2}T'; then
+            echo "keepalive() OK (HTTP 200): $body"
+            echo "### Keep-alive OK — waktu server: $body" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=Keep-alive GAGAL::HTTP $code. Proyek mungkin sudah di-pause (Dashboard Supabase -> Resume project), migrasi 1 belum diterapkan, atau kunci salah. Respons: $body"
+            echo "### ❌ Keep-alive GAGAL (HTTP $code)" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
