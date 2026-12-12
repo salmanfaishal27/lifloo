@@ -54,9 +54,16 @@ async function main() {
     if (args.dryRun) {
       result = await runBackup({ source, log, secrets }, cfg, { dryRun: true, outDir: args.out });
     } else {
-      const key = parseServiceAccount(saJson);
-      secrets.push(key.private_key);
-      const drive = new GoogleDrive(key, env.DRIVE_FOLDER_ID ?? "");
+      const oauth = { clientId: env.GOOGLE_OAUTH_CLIENT_ID ?? "", clientSecret: env.GOOGLE_OAUTH_CLIENT_SECRET ?? "", refreshToken: env.GOOGLE_OAUTH_REFRESH_TOKEN ?? "" };
+      let drive: GoogleDrive;
+      if (oauth.clientId && oauth.clientSecret && oauth.refreshToken) {
+        secrets.push(oauth.clientSecret, oauth.refreshToken);
+        drive = new GoogleDrive(oauth, env.DRIVE_FOLDER_ID ?? "");
+      } else {
+        const key = parseServiceAccount(saJson);
+        secrets.push(key.private_key);
+        drive = new GoogleDrive(key, env.DRIVE_FOLDER_ID ?? "");
+      }
       result = await runBackup({ source, runs: source, drive, log, secrets }, cfg, { dryRun: false });
     }
     summary(renderSummary(result));

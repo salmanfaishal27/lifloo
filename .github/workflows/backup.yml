@@ -39,6 +39,9 @@ jobs:
       SUPABASE_URL: ${{ vars.SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${{ secrets.GOOGLE_OAUTH_REFRESH_TOKEN }}
       DRIVE_FOLDER_ID: ${{ vars.DRIVE_FOLDER_ID }}
       BACKUP_ENABLED: ${{ vars.BACKUP_ENABLED }}
       BACKUP_STRICT: ${{ vars.BACKUP_STRICT }}
@@ -58,7 +61,13 @@ jobs:
           if [ "$DRY_RUN" != "true" ] && [ "$BACKUP_ENABLED" != "true" ]; then missing="$missing BACKUP_ENABLED(harus bernilai true)"; fi
           need SUPABASE_URL
           need SUPABASE_SECRET_KEY
-          if [ "$DRY_RUN" != "true" ]; then need GOOGLE_SERVICE_ACCOUNT_JSON; need DRIVE_FOLDER_ID; fi
+          if [ "$DRY_RUN" != "true" ]; then
+            if [ -n "$GOOGLE_OAUTH_REFRESH_TOKEN" ]; then
+              need GOOGLE_OAUTH_CLIENT_ID; need GOOGLE_OAUTH_CLIENT_SECRET   # mode OAuth: folder dibuat sendiri
+            else
+              need GOOGLE_SERVICE_ACCOUNT_JSON; need DRIVE_FOLDER_ID         # mode service account (butuh Shared Drive)
+            fi
+          fi
           if [ -n "$missing" ]; then
             echo "::warning title=BACKUP TIDAK BERJALAN::Tidak ada backup yang dibuat. Konfigurasi belum lengkap:$missing. Data TIDAK tercadangkan sampai ini diperbaiki (lihat docs/BACKUP-RESTORE.md)."
             {
