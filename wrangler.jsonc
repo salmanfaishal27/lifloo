@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lifloo",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": true },
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "lifloo" }],
+  // Hanya variabel PUBLIK non-rahasia. Rahasia: `wrangler secret put` / dashboard (lihat docs/DEPLOYMENT.md).
+  "vars": { "APP_ENV": "production", "APP_TIMEZONE": "Asia/Jakarta" },
+  "env": {
+    "staging": {
+      "name": "lifloo-staging",
+      "observability": { "enabled": true },
+      "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+      "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "lifloo-staging" }],
+      "vars": { "APP_ENV": "staging", "APP_TIMEZONE": "Asia/Jakarta" }
+    }
+  }
+}

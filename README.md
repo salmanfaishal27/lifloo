@@ -79,3 +79,7 @@ Bottom nav di ponsel (<1024 px) dan sidebar di desktop; status memakai teks + ik
 ## Cabang
 
 `main` = produksi (digabung oleh pemilik setelah persetujuan) · `develop` = pengembangan.
+
+## Deploy (Cloudflare Workers)
+
+Next.js 15 → Cloudflare Workers lewat OpenNext. `develop` → staging (`lifloo-staging`), `main` → produksi (`lifloo`), via GitHub Actions. Perintah: `npm run preview` (uji di runtime Workers), `npm run deploy` / `npm run deploy:staging`. Langkah satu kali pemilik, variabel lingkungan, rollback, dan batas paket Free: lihat [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).

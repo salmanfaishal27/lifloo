@@ -1,0 +1,64 @@
+name: Deploy
+
+# develop -> staging (lifloo-staging); main -> produksi (lifloo).
+# Produksi hanya dari main; PEMILIK yang menggabungkan ke main.
+# Bila secrets belum diisi, langkah deploy DILEWATI (job tetap hijau).
+on:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Tentukan target
+        id: target
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            echo "env=production" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF" = "refs/heads/develop" ]; then
+            echo "env=staging" >> "$GITHUB_OUTPUT"
+          else
+            echo "env=none" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Deploy dilewati: secrets CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID belum diisi (lihat docs/DEPLOYMENT.md)."
+            echo "Deploy dilewati: secrets Cloudflare belum diisi." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env != 'none'
+      - uses: actions/setup-node@v4
+        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env != 'none'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env != 'none'
+        run: npm ci
+      - name: Deploy staging (develop)
+        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env == 'staging'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy:staging
+      - name: Deploy produksi (main)
+        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env == 'production'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy
