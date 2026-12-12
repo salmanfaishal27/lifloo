@@ -117,6 +117,12 @@ Catatan teknis restore:
 
 Lokal tanpa akun cloud: `npm run backup:demo -- --restore` menjalankan backup (dry-run) → kosongkan → restore → verifikasi terhadap PGlite; `npm test` memuat uji yang sama.
 
+## 7b. Mode OAuth (wajib untuk Google Drive pribadi/Gmail)
+
+Service account **tidak punya kuota** di My Drive, sehingga unggahan gagal `storageQuotaExceeded` (kecuali ke Shared Drive di Google Workspace). Untuk akun Gmail biasa pakai OAuth: job mengunggah atas nama akun Anda dengan scope sempit `drive.file` (hanya berkas yang dibuat job ini).
+
+Secret GitHub (Environment `production`, bagian **secrets**): `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN`. Jika ketiganya ada, job memakai mode ini dan `DRIVE_FOLDER_ID` tidak diperlukan: folder **"LIFLOO Backup"** dicari/dibuat otomatis di root My Drive (boleh Anda pindahkan; aplikasi tetap menemukannya lewat ID). Layar persetujuan OAuth harus berstatus **In production** agar refresh token tidak kedaluwarsa 7 hari.
+
 ## 8. RPO / RTO jujur dan batasan
 
 - **RPO ≤ 7 hari** (kenyataan: sampai 7 hari + jeda antrean GitHub). Transaksi/check-in/jurnal sejak backup terakhir **hilang** bila Supabase rusak/terhapus. Mitigasi: *Run workflow* manual setelah input banyak; Supabase Pro (backup harian) bila tak dapat diterima.
