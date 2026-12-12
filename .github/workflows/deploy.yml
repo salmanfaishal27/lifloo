@@ -1,8 +1,12 @@
 name: Deploy
 
-# develop -> staging (lifloo-staging); main -> produksi (lifloo).
-# Produksi hanya dari main; PEMILIK yang menggabungkan ke main.
-# Bila secrets belum diisi, langkah deploy DILEWATI (job tetap hijau).
+# develop -> staging (worker lifloo-staging); main -> produksi (worker lifloo).
+# Alur: checks (ci.yml: lint, tsc, test, test:db, build OpenNext, dry-run)
+#       -> deploy-staging | deploy-production, untuk commit yang sama.
+# Deploy TIDAK jalan bila salah satu cek gagal. Secrets Cloudflare kosong
+# -> job deploy GAGAL (merah) dengan pesan jelas, bukan hijau menyesatkan.
+# Persetujuan manual produksi: pemilik memasang "Required reviewers" pada
+# Environment `production` di pengaturan repo (lihat docs/DEPLOYMENT.md).
 on:
   push:
     branches: [main, develop]
@@ -11,54 +15,71 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  deploy:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
+  deploy-staging:
+    name: Deploy staging (develop)
+    needs: checks
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      name: staging
+      url: https://lifloo-staging.salman-3d9.workers.dev
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - name: Tentukan target
-        id: target
-        env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Pastikan secrets Cloudflare terisi
         run: |
-          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            echo "env=production" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_REF" = "refs/heads/develop" ]; then
-            echo "env=staging" >> "$GITHUB_OUTPUT"
-          else
-            echo "env=none" >> "$GITHUB_OUTPUT"
-          fi
-          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Deploy dilewati: secrets CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID belum diisi (lihat docs/DEPLOYMENT.md)."
-            echo "Deploy dilewati: secrets Cloudflare belum diisi." >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Deploy staging GAGAL: secret CLOUDFLARE_API_TOKEN dan/atau CLOUDFLARE_ACCOUNT_ID kosong. Isi di Settings > Secrets and variables > Actions (lihat docs/DEPLOYMENT.md)."
+            echo "### Deploy staging GAGAL: secrets Cloudflare kosong" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
       - uses: actions/checkout@v4
-        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env != 'none'
       - uses: actions/setup-node@v4
-        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env != 'none'
         with:
           node-version: 22
           cache: npm
-      - name: Install
-        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env != 'none'
-        run: npm ci
-      - name: Deploy staging (develop)
-        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env == 'staging'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - run: npm ci
+      - name: Deploy staging
         run: npm run deploy:staging
-      - name: Deploy produksi (main)
-        if: steps.target.outputs.ready == 'true' && steps.target.outputs.env == 'production'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  deploy-production:
+    name: Deploy production (main)
+    needs: checks
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://lifloo.salman-3d9.workers.dev
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Pastikan secrets Cloudflare terisi
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Deploy PRODUKSI GAGAL: secret CLOUDFLARE_API_TOKEN dan/atau CLOUDFLARE_ACCOUNT_ID kosong. Produksi TIDAK diperbarui. Isi di Settings > Secrets and variables > Actions (lihat docs/DEPLOYMENT.md)."
+            echo "### Deploy PRODUKSI GAGAL: secrets Cloudflare kosong (produksi tidak diperbarui)" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Deploy produksi
         run: npm run deploy

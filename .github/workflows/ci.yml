@@ -1,21 +1,30 @@
 name: CI
 
-# Tanpa rahasia. Jalan di setiap push dan pull request.
+# Pemeriksaan wajib. Tanpa rahasia.
+# - pull_request dan push ke branch selain main/develop: jalan langsung.
+# - push ke main/develop: TIDAK dipicu langsung; dipanggil oleh deploy.yml
+#   (workflow_call) supaya deploy hanya jalan bila semua job di sini lulus
+#   dan untuk commit yang sama (github.sha).
 on:
   push:
+    branches-ignore: [main, develop]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
+# Grup mencakup nama event: saat dipanggil dari deploy.yml event-nya "push"
+# sehingga tidak bentrok dengan grup deploy; run main/develop tidak dibatalkan.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' }}
 
 jobs:
   verify:
+    name: Lint, typecheck, unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,6 +35,31 @@ jobs:
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm test
+
+  db-test:
+    name: Database tests (PGlite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:db
+
+  build:
+    name: OpenNext build + Cloudflare dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Build OpenNext (menjalankan `next build` di dalamnya)
         run: npm run build:cf
       - name: Ukur bundel Worker (dry-run, tanpa login/kirim)
