@@ -1,5 +1,5 @@
-import LiflooDashboard from "@/components/lifloo-dashboard";
+import { redirect } from "next/navigation";
 
 export default function Home() {
-  return <LiflooDashboard />;
+  redirect("/overview");
 }
