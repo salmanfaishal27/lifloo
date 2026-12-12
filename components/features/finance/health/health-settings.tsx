@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/blocks";
 import { Icon } from "@/components/ui/icon";
 import { useApp } from "@/components/providers/app-provider";
 import { useToast } from "@/components/providers/toast";
+import { userMessage } from "@/lib/repositories/errors";
 import {
   DEFAULT_THRESHOLDS, resolveThresholds, THRESHOLD_GROUPS, THRESHOLD_KEYS, validateThresholds,
   type ThresholdErrors, type ThresholdKey,
@@ -32,8 +33,13 @@ export function HealthSettings() {
       return;
     }
     setErrors({});
-    await repos.workspace.update({ financeHealth: v.value });
-    await refresh();
+    try {
+      await repos.workspace.update({ financeHealth: v.value });
+      await refresh();
+    } catch (err) {
+      toast(userMessage(err), "alert");
+      return;
+    }
     setDraft(toDraft(v.value));
     toast("Thresholds saved. Financial health is recalculated.");
   }

@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
+import { userMessage } from "@/lib/repositories/errors";
 import { FormContext, type Errors, type FormApi, type Values } from "./form";
 
 export type SubmitResult = Errors | void | "keep";
@@ -76,6 +77,7 @@ function DialogView({ id, cfg, currentRef, close }: { id: number; cfg: DialogCon
   const [values, setValues] = useState<Values>(cfg.initial ?? {});
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [errVersion, setErrVersion] = useState(0);
   const dlgRef = useRef<HTMLDivElement>(null);
 
@@ -121,11 +123,16 @@ function DialogView({ id, cfg, currentRef, close }: { id: number; cfg: DialogCon
     if (busy) return;
     if (!cfg.onSubmit) { close(); return; }
     setBusy(true);
+    setSubmitError("");
     try {
       const r = await cfg.onSubmit(values, form);
       if (r === "keep") return;
       if (r && Object.keys(r).length) { setErrors(r); setErrVersion((v) => v + 1); return; }
       if (currentRef.current === id) close();
+    } catch (e) {
+      // Gagal menyimpan: dialog tetap terbuka dan pesan jelas ditampilkan (tidak pernah "tersimpan" palsu).
+      setSubmitError(userMessage(e));
+      setErrVersion((v) => v + 1);
     } finally {
       setBusy(false);
     }
@@ -144,6 +151,12 @@ function DialogView({ id, cfg, currentRef, close }: { id: number; cfg: DialogCon
             <div className="al" role="alert">
               <Icon name="alert" size={16} />
               <div>Check the {errCount} highlighted {errCount === 1 ? "field" : "fields"} before saving. Nothing has been saved.</div>
+            </div>
+          )}
+          {submitError && (
+            <div className="al" role="alert">
+              <Icon name="alert" size={16} />
+              <div><b>Not saved.</b> {submitError}</div>
             </div>
           )}
           <form onSubmit={submit} noValidate>

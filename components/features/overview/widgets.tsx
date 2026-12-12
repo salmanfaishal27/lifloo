@@ -147,8 +147,7 @@ const dragStart = (id: string) => (e: DragEvent) => {
 
 /* ---------- Ringkasan Keuangan ---------- */
 export function FinanceWidget() {
-  const { data } = useApp();
-  const m = "2026-12";
+  const { data, month: m } = useApp();
   const r = monthRange(m);
   const inc = sumByKind(data.transactions, "income", r), ex = sumByKind(data.transactions, "expense", r);
   const total = totalBalance(data.accounts, data.transactions);

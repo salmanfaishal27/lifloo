@@ -14,12 +14,13 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import {
   accountBalance, budgetPercent, budgetStatus, formatNumber, goalProgress, monthOf, rp,
-  spentInCategory, sumByKind, totalBalance, type Transaction,
+  monthLabel, prevMonth, spentInCategory, sumByKind, totalBalance, type Transaction,
 } from "@/lib/domain";
+import { userMessage } from "@/lib/repositories/errors";
 import { PURPOSE_LABELS, useFinanceDialogs } from "./dialogs";
+import { SetupPanel } from "./setup-panel";
 
 export type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori" | "health";
-const MONTH = "2026-12";
 const range = (m: string) => [`${m}-01`, `${m}-31`] as const;
 
 function TxRow({ t }: { t: Transaction }) {
@@ -79,17 +80,18 @@ function WeekBars({ month }: { month: string }) {
 }
 
 export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: { initialTab?: FTab; initialCategory?: string }) {
-  const { data, repos, refresh } = useApp();
+  const { data, repos, refresh, month: MONTH } = useApp();
   const fh = useFinancialHealth();
   const dlg = useDialog();
   const toast = useToast();
   const d = useFinanceDialogs();
   const [tab, setTab] = useState<FTab>(initialTab);
   const [showArch, setShowArch] = useState(false);
-  const [f, setF] = useState({ p: "2026-12", a: "", t: "", c: initialCategory, q: "" });
+  const [f, setF] = useState({ p: MONTH, a: "", t: "", c: initialCategory, q: "" });
 
   const head = (
     <>
+      <SetupPanel />
       <PageHead sub="Accounts, transactions, budgets, categories, and financial health. Balances are calculated from opening balance + transactions.">
         <button type="button" className="btn" onClick={d.transferDialog}><Icon name="swap" size={15} /><span className="lb">Transfer</span></button>
         <button type="button" className="btn pri keep" onClick={() => d.txDialog()}><Icon name="plus" size={15} /><span className="lb">Transaction</span></button>
@@ -116,7 +118,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
         <HealthTab view={fh} onNavigate={(t, category) => {
           const map = { accounts: "akun", transactions: "transaksi", budgets: "anggaran", categories: "kategori" } as const;
           if (t in map) {
-            if (t === "transactions") setF({ p: "2026-12", a: "", t: "", c: category ?? "", q: "" });
+            if (t === "transactions") setF({ p: MONTH, a: "", t: "", c: category ?? "", q: "" });
             setTab(map[t as keyof typeof map]);
             window.scrollTo(0, 0);
           }
@@ -144,12 +146,12 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
         </button>
         <div className="stats sec">
           <Stat label="Total balance" value={rp(total)} />
-          <Stat label="Income Dec 2026" value={rp(inc)} />
-          <Stat label="Expenses Dec 2026" value={rp(ex)} />
+          <Stat label="Income {monthLabel(MONTH)}" value={rp(inc)} />
+          <Stat label="Expenses {monthLabel(MONTH)}" value={rp(ex)} />
           <Stat label="Net cash flow" value={`${inc - ex >= 0 ? "+ " : ""}${rp(inc - ex)}`} />
         </div>
         <div className="cols">
-          <Widget title="Weekly cash flow" sub="Period 1–31 Dec 2026. Transfers between accounts are not counted."><WeekBars month={MONTH} /></Widget>
+          <Widget title="Weekly cash flow" sub={`Period 1–31 ${monthLabel(MONTH)}. Transfers between accounts are not counted.`}><WeekBars month={MONTH} /></Widget>
           <Widget title="Savings & debt" sub="Savings targets and installments (Should)">
             <Metric label={`Emergency fund: ${p.label}`} value={`${p.pct}%`} pct={p.pct} />
             <div className="card" style={{ marginTop: 12 }}>
@@ -180,7 +182,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
               <div style={{ display: "flex", gap: 8 }}>
                 <button type="button" className="btn sm" onClick={() => d.accountDialog(a.id)}><Icon name="edit" size={14} /> Edit</button>
                 <button type="button" className="btn sm" onClick={() => {
-                  if (a.archived) { repos.accounts.update(a.id, { archived: false }).then(refresh); toast("Account reactivated"); return; }
+                  if (a.archived) { repos.accounts.update(a.id, { archived: false }).then(refresh).then(() => toast("Account reactivated"), (e) => toast(userMessage(e), "alert")); return; }
                   dlg.confirm("Archive account?", <><b>{a.name}</b> (balance {rp(accountBalance(a, data.transactions))}) will be hidden from the active list and the total balance. Transaction history is kept.</>, "Archive", async () => {
                     await repos.accounts.update(a.id, { archived: true }); await refresh(); toast("Account archived", "arch");
                   });
@@ -207,7 +209,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
           <div className="fld" style={{ margin: 0, flex: "1 1 150px" }}>
             <label htmlFor="fp" className="sr">Period</label>
             <select id="fp" className="in" value={f.p} onChange={(ev) => setF({ ...f, p: ev.target.value })}>
-              <option value="2026-12">Dec 2026</option><option value="2026-11">Nov 2026</option><option value="semua">All periods</option>
+              <option value={MONTH}>{monthLabel(MONTH)}</option><option value={prevMonth(MONTH)}>{monthLabel(prevMonth(MONTH))}</option><option value="semua">All periods</option>
             </select>
           </div>
           <select className="in" aria-label="Account" value={f.a} onChange={(ev) => setF({ ...f, a: ev.target.value })}>
@@ -227,7 +229,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
         <section className="w" aria-label="Transaction list">
           <div className="list">
             {l.map((t) => <TxRow key={t.id} t={t} />)}
-            {!l.length && <Empty>No transactions match the filters. <button type="button" className="btn sm" onClick={() => setF({ p: "2026-12", a: "", t: "", c: "", q: "" })}>Reset filters</button></Empty>}
+            {!l.length && <Empty>No transactions match the filters. <button type="button" className="btn sm" onClick={() => setF({ p: MONTH, a: "", t: "", c: "", q: "" })}>Reset filters</button></Empty>}
           </div>
         </section>
       </>
@@ -242,7 +244,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
     return (
       <>
         {head}
-        <Alert kind="inf" icon="info">Budget period: <b>December 2026</b>. Status uses text and icons: On track (&lt; 80%), Near limit (80–100%), Over budget (&gt; 100%).</Alert>
+        <Alert kind="inf" icon="info">Budget period: <b>{monthLabel(MONTH, true)}</b>. Status uses text and icons: On track (&lt; 80%), Near limit (80–100%), Over budget (&gt; 100%).</Alert>
         <div className="stats sec"><Stat label="Total budget" value={rp(bt)} /><Stat label="Spent" value={rp(bs)} /><Stat label="Remaining" value={rp(bt - bs)} /></div>
         <section className="w" aria-label="Budget by category">
           <div className="list">
@@ -297,7 +299,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
                       <div className="flags" role="group" aria-label={`${c.name} flags for Financial Health`}>
                         {([["essential", "Essential"], ["fixed", "Fixed"], ["debt", "Debt"]] as const).map(([flag, lb]) => (
                           <label className="chk" key={flag}>
-                            <input type="checkbox" checked={c[flag]} onChange={async (e) => { await repos.categories.update(c.name, { [flag]: e.target.checked }); await refresh(); }} />
+                            <input type="checkbox" checked={c[flag]} onChange={async (e) => { try { await repos.categories.update(c.name, { [flag]: e.target.checked }); await refresh(); } catch (err) { toast(userMessage(err), "alert"); } }} />
                             {lb}
                           </label>
                         ))}

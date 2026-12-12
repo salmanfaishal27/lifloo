@@ -2,19 +2,16 @@
 
 import type { ReactNode } from "react";
 import { DialogProvider } from "@/components/modal/dialog-provider";
-import { AppProvider } from "./app-provider";
 import { ToastProvider } from "./toast";
 
 /**
- * Data, toast, dan dialog tersedia di seluruh aplikasi (termasuk halaman login).
- * Dialog berada di dalam AppProvider sehingga isinya boleh memakai `useApp()`.
+ * Toast dan dialog tersedia di seluruh aplikasi (termasuk halaman login). Data (AppProvider) hanya
+ * dipasang di `app/(app)/layout.tsx` karena memuat data pengguna dari server.
  */
 export function UiProviders({ children }: { children: ReactNode }) {
   return (
-    <AppProvider>
-      <ToastProvider>
-        <DialogProvider>{children}</DialogProvider>
-      </ToastProvider>
-    </AppProvider>
+    <ToastProvider>
+      <DialogProvider>{children}</DialogProvider>
+    </ToastProvider>
   );
 }

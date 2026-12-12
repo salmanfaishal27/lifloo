@@ -7,7 +7,7 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useApp } from "@/components/providers/app-provider";
 import { useToast } from "@/components/providers/toast";
 import {
-  ACCOUNT_PURPOSES, accountBalance, defaultPurpose, isValidDate, monthOf, parseAmount, rp, spentInCategory,
+  ACCOUNT_PURPOSES, accountBalance, defaultPurpose, isValidDate, monthLabel, monthOf, parseAmount, rp, spentInCategory,
   type Account, type AccountPurpose, type AccountType, type Transaction,
 } from "@/lib/domain";
 
@@ -15,7 +15,7 @@ const ACC_TYPES: AccountType[] = ["Bank", "Cash", "E-wallet", "Savings", "Invest
 export const PURPOSE_LABELS: Record<AccountPurpose, string> = { spendable: "Spendable", emergency: "Emergency fund", other: "Other" };
 
 export function useFinanceDialogs() {
-  const { data, repos, refresh, today } = useApp();
+  const { data, repos, refresh, today, month } = useApp();
   const dlg = useDialog();
   const toast = useToast();
   const accName = useCallback((id?: string) => data.accounts.find((a) => a.id === id)?.name ?? "?", [data.accounts]);
@@ -24,6 +24,8 @@ export function useFinanceDialogs() {
   const catsOf = useCallback((k: "income" | "expense") => data.categories.filter((c) => c.kind === k), [data.categories]);
 
   function txDialog(id?: string, kind: "income" | "expense" = "expense") {
+    // Kunci idempotensi dibuat saat form dibuka: klik ganda / "coba lagi" memakai kunci yang sama.
+    const opId = crypto.randomUUID();
     const ex = id ? data.transactions.find((t) => t.id === id) : undefined;
     const k0 = (ex?.kind === "income" ? "income" : ex?.kind === "expense" ? "expense" : kind);
     dlg.open({
@@ -31,14 +33,14 @@ export function useFinanceDialogs() {
       submit: ex ? "Save changes" : "Save transaction",
       initial: ex
         ? { type: k0, date: ex.date, amt: String(ex.amount), acc: ex.accountId, cat: ex.category, sub: ex.subcategory, note: ex.note }
-        : { type: k0, date: today, amt: "", acc: "a1", cat: catsOf(k0)[0].name, sub: "", note: "" },
+        : { type: k0, date: today, amt: "", acc: accOpts()[0]?.[0] ?? "", cat: catsOf(k0)[0]?.name ?? "", sub: "", note: "" },
       render: (f) => {
         const type = f.str("type") === "income" ? "income" : "expense";
         const cat = data.categories.find((c) => c.name === f.str("cat"));
         return (
           <>
             <SelectField name="type" label="Type" options={[["expense", "Expense"], ["income", "Income"]]}
-              onValueChange={(v, ff) => ff.patch({ cat: catsOf(v === "income" ? "income" : "expense")[0].name, sub: "" })} />
+              onValueChange={(v, ff) => ff.patch({ cat: catsOf(v === "income" ? "income" : "expense")[0]?.name ?? "", sub: "" })} />
             <div className="row2">
               <TextField name="date" label="Date" type="date" req />
               <TextField name="amt" label="Amount (Rp)" req num placeholder="150000" hint="Numbers only, e.g. 150000 or 150,000" />
@@ -63,11 +65,12 @@ export function useFinanceDialogs() {
         if (!d.cat) e.cat = "Select a category.";
         if (Object.keys(e).length) return e;
         const rec = { date, kind: type, amount: Math.round(a), accountId: String(d.acc), category: String(d.cat), subcategory: String(d.sub || ""), note: String(d.note).trim() } as const;
+        if (!d.cat) return { cat: "No category yet. Create categories first (Finance › Categories)." };
         const projected: Transaction[] = ex
           ? data.transactions.map((t) => (t.id === ex.id ? { ...t, ...rec, toAccountId: undefined } : t))
           : [...data.transactions, { id: "new", ...rec }];
         if (ex) await repos.transactions.update(ex.id, { ...rec, toAccountId: undefined });
-        else await repos.transactions.create(rec);
+        else await repos.transactions.create({ ...rec, opId });
         await refresh();
         const acc = data.accounts.find((x) => x.id === rec.accountId)!;
         const bud = data.budgets.find((b) => b.category === rec.category && b.month === monthOf(rec.date));
@@ -78,9 +81,11 @@ export function useFinanceDialogs() {
   }
 
   function transferDialog() {
+    const opId = crypto.randomUUID();
+    const open = accOpts();
     dlg.open({
       title: "Transfer between accounts", submit: "Save transfer",
-      initial: { date: today, from: "a1", to: "a4", amt: "", note: "" },
+      initial: { date: today, from: open[0]?.[0] ?? "", to: open[1]?.[0] ?? open[0]?.[0] ?? "", amt: "", note: "" },
       render: () => (
         <>
           <Alert kind="inf" icon="info" style={{ marginBottom: 12 }}>Transfers are not counted as income or expenses.</Alert>
@@ -105,7 +110,7 @@ export function useFinanceDialogs() {
         else if (from !== to && fromAcc && a > accountBalance(fromAcc, data.transactions)) e.amt = `Insufficient balance in the source account (${rp(accountBalance(fromAcc, data.transactions))} available).`;
         if (from === to) e.to = "Destination account must differ from the source account.";
         if (Object.keys(e).length) return e;
-        await repos.transactions.create({ date: String(d.date), kind: "transfer", amount: Math.round(a), accountId: from, toAccountId: to, category: "", subcategory: "", note: String(d.note).trim() || "Transfer" });
+        await repos.transactions.create({ date: String(d.date), kind: "transfer", amount: Math.round(a), accountId: from, toAccountId: to, category: "", subcategory: "", note: String(d.note).trim() || "Transfer", opId });
         await refresh();
         toast(`Transfer of ${rp(a)} saved: ${accName(from)} → ${accName(to)}`);
       },
@@ -144,7 +149,6 @@ export function useFinanceDialogs() {
   }
 
   function budgetDialog(category?: string) {
-    const month = "2026-12";
     const existing = category ? data.budgets.find((b) => b.category === category && b.month === month) : undefined;
     const free = data.categories.filter((c) => c.kind === "expense" && !data.budgets.some((b) => b.category === c.name && b.month === month)).map((c) => c.name);
     dlg.open({
@@ -155,11 +159,12 @@ export function useFinanceDialogs() {
           {category
             ? <div className="fld"><span className="lbl">Category</span><b>{category}</b></div>
             : <SelectField name="cat" label="Category" req options={free} />}
-          <div className="hint" style={{ marginBottom: 10 }}>Period: December 2026</div>
+          <div className="hint" style={{ marginBottom: 10 }}>Period: {monthLabel(month, true)}</div>
           <TextField name="amt" label="Budget (Rp)" req num />
         </>
       ),
-      onSubmit: async (d) => {
+      onSubmit: async (d): Promise<Errors | void> => {
+        if (!d.cat) return { cat: "Select a category (create expense categories first)." };
         const a = parseAmount(d.amt);
         if (isNaN(a) || a <= 0) return { amt: "Budget must be a number greater than 0." };
         await repos.budgets.upsert({ month, category: String(d.cat), amount: Math.round(a) });
@@ -172,7 +177,7 @@ export function useFinanceDialogs() {
   function categoryDialog(sub = false) {
     dlg.open({
       title: sub ? "Add subcategory" : "Add category", submit: "Save",
-      initial: { t: "expense", name: "", c: data.categories[0].name, essential: "", fixed: "", debt: "" },
+      initial: { t: "expense", name: "", c: data.categories[0]?.name ?? "", essential: "", fixed: "", debt: "" },
       render: () => (
         <>
           {sub
