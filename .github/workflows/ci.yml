@@ -62,6 +62,12 @@ jobs:
       - run: npm ci
       - name: Build OpenNext (menjalankan `next build` di dalamnya)
         run: npm run build:cf
+        env:
+          # Nilai DUMMY non-rahasia agar build CI tidak bergantung pada proyek Supabase nyata.
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-dummy.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_dummy_000000
+      - name: Pastikan tidak ada rahasia di bundel klien
+        run: npm run check:bundle
       - name: Ukur bundel Worker (dry-run, tanpa login/kirim)
         run: |
           npx wrangler deploy --dry-run --outdir .wrangler/dry-run | tee dry-run.txt

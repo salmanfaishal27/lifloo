@@ -1,9 +1,7 @@
-# Salin ke .dev.vars (di-gitignore) untuk `npm run preview`. Hanya NAMA; isi nilai sendiri, jangan di-commit.
+# Salin ke .dev.vars (di-gitignore) untuk `npm run preview` (runtime Workers lokal). Hanya NAMA; isi nilai sendiri.
+# NEXT_PUBLIC_* dibakukan saat BUILD: isi di shell/.env.local sebelum `npm run preview`, bukan hanya di sini.
 NEXTJS_ENV=development
-# --- Tahap Supabase (belum dipakai kode saat ini) ---
-# NEXT_PUBLIC_SUPABASE_URL=
-# NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+APP_ENV=development
+AUTH_MODE=demo
+APP_URL=http://localhost:8787
 # NOTION_TOKEN=
-# NOTION_DB_KNOWLEDGE=
-# NOTION_DB_GROWTH=
-# NOTION_DB_TASKS_MIRROR=

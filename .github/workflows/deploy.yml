@@ -5,6 +5,10 @@ name: Deploy
 #       -> deploy-staging | deploy-production, untuk commit yang sama.
 # Deploy TIDAK jalan bila salah satu cek gagal. Secrets Cloudflare kosong
 # -> job deploy GAGAL (merah) dengan pesan jelas, bukan hijau menyesatkan.
+# Variabel build per Environment (APP-004): NEXT_PUBLIC_* dibakukan saat build, jadi
+# diambil dari GitHub Environment variables (vars.*) milik `staging` / `production`:
+# NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (publishable saja), AUTH_MODE
+# (kosong/supabase), APP_ENV (= nama environment). Bila kosong/salah, deploy GAGAL sebelum build.
 # Persetujuan manual produksi: pemilik memasang "Required reviewers" pada
 # Environment `production` di pengaturan repo (lihat docs/DEPLOYMENT.md).
 on:
@@ -35,6 +39,10 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      AUTH_MODE: ${{ vars.AUTH_MODE }}
+      APP_ENV: ${{ vars.APP_ENV }}
     steps:
       - name: Pastikan secrets Cloudflare terisi
         run: |
@@ -48,6 +56,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Validasi variabel build (staging)
+        run: node scripts/check-build-env.mjs staging
       - run: npm ci
       - name: Deploy staging
         run: npm run deploy:staging
@@ -67,6 +77,10 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      AUTH_MODE: ${{ vars.AUTH_MODE }}
+      APP_ENV: ${{ vars.APP_ENV }}
     steps:
       - name: Pastikan secrets Cloudflare terisi
         run: |
@@ -80,6 +94,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Validasi variabel build (production)
+        run: node scripts/check-build-env.mjs production
       - run: npm ci
       - name: Deploy produksi
         run: npm run deploy
