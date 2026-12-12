@@ -6,6 +6,7 @@
  *
  * Semua metode async agar adapter jaringan bisa menggantikan tiruan tanpa mengubah UI.
  */
+import type { SuggestionDismissal } from "../domain/financial-health/dismissals";
 import type {
   Account, AgendaItem, Asset, BackupRecord, Bill, Budget, Category, Goal, Habit, HabitCheckin,
   HealthData, InboxItem, JobApplication, JournalEntry, Note, Snapshot, Task, Transaction, Workspace,
@@ -29,6 +30,8 @@ export interface CategoryRepository {
   list(): Promise<Category[]>;
   create(input: Category): Promise<Category>;
   addSubcategory(category: string, name: string): Promise<void>;
+  /** Mengubah penanda (essential/fixed/debt) satu kategori. */
+  update(name: string, patch: Partial<Pick<Category, "essential" | "fixed" | "debt">>): Promise<Category>;
   remove(name: string): Promise<void>;
 }
 export interface BudgetRepository {
@@ -75,7 +78,22 @@ export interface WorkspaceRepository {
   addBackup(b: Omit<BackupRecord, "id">): Promise<BackupRecord>;
 }
 
+/**
+ * Snooze/dismiss saran Financial Health. Disimpan per perangkat (localStorage) lebih dulu;
+ * implementasi database nanti cukup mengganti adapter, antarmuka dan UI tidak berubah.
+ */
+export interface DismissalRepository {
+  list(): Promise<SuggestionDismissal[]>;
+  /** Sembunyikan sampai dipulihkan. */
+  dismiss(key: string): Promise<SuggestionDismissal[]>;
+  /** Sembunyikan sampai tanggal `until` (ISO). */
+  snooze(key: string, until: string): Promise<SuggestionDismissal[]>;
+  restore(key: string): Promise<SuggestionDismissal[]>;
+  restoreAll(): Promise<SuggestionDismissal[]>;
+}
+
 export interface Repositories {
+  dismissals: DismissalRepository;
   accounts: AccountRepository;
   transactions: TransactionRepository;
   categories: CategoryRepository;

@@ -2,6 +2,7 @@
  * Data contoh — dipindahkan dari mockup LIFLOO v0.4 (hari ini = 2026-12-12).
  * Semua nominal rupiah bilangan bulat.
  */
+import { DEFAULT_THRESHOLDS } from "../../domain/financial-health/thresholds";
 import { addDays, dayOfWeek, DEMO_TODAY } from "../../domain/time";
 import type {
   Account, AgendaItem, Asset, Bill, Budget, Category, Goal, Habit, HabitCheckin, JournalEntry, Note,
@@ -11,23 +12,24 @@ import type {
 const TODAY = DEMO_TODAY;
 
 const accounts: Account[] = [
-  { id: "a1", name: "BCA Main", type: "Bank", openingBalance: 12_500_000 },
-  { id: "a2", name: "Cash Wallet", type: "Cash", openingBalance: 850_000 },
-  { id: "a3", name: "GoPay", type: "E-wallet", openingBalance: 325_000 },
-  { id: "a4", name: "Emergency Fund (Jago)", type: "Savings", openingBalance: 20_000_000 },
-  { id: "a5", name: "Old Mandiri Account", type: "Bank", openingBalance: 0, archived: true },
+  { id: "a1", name: "BCA Main", type: "Bank", purpose: "spendable", openingBalance: 12_500_000 },
+  { id: "a2", name: "Cash Wallet", type: "Cash", purpose: "spendable", openingBalance: 850_000 },
+  { id: "a3", name: "GoPay", type: "E-wallet", purpose: "spendable", openingBalance: 325_000 },
+  { id: "a4", name: "Emergency Fund (Jago)", type: "Savings", purpose: "emergency", openingBalance: 20_000_000 },
+  { id: "a5", name: "Old Mandiri Account", type: "Bank", purpose: "other", openingBalance: 0, archived: true },
 ];
 
 const categories: Category[] = [
-  { name: "Food & Drink", kind: "expense", subcategories: ["Restaurants", "Groceries"] },
-  { name: "Transport", kind: "expense", subcategories: ["Fuel", "Ride-hailing", "Parking"] },
-  { name: "Bills", kind: "expense", subcategories: ["Electricity", "Internet", "Phone credit"] },
-  { name: "Entertainment", kind: "expense", subcategories: ["Streaming", "Outings"] },
-  { name: "Shopping", kind: "expense", subcategories: ["Clothing", "Household"] },
-  { name: "Health", kind: "expense", subcategories: ["Medicine", "Doctor"] },
-  { name: "Salary", kind: "income", subcategories: [] },
-  { name: "Freelance", kind: "income", subcategories: [] },
-  { name: "Other", kind: "income", subcategories: [] },
+  { name: "Food & Drink", kind: "expense", subcategories: ["Restaurants", "Groceries"], essential: true, fixed: false, debt: false },
+  { name: "Transport", kind: "expense", subcategories: ["Fuel", "Ride-hailing", "Parking"], essential: true, fixed: false, debt: false },
+  { name: "Bills", kind: "expense", subcategories: ["Electricity", "Internet", "Phone credit"], essential: true, fixed: true, debt: false },
+  { name: "Entertainment", kind: "expense", subcategories: ["Streaming", "Outings"], essential: false, fixed: false, debt: false },
+  { name: "Shopping", kind: "expense", subcategories: ["Clothing", "Household"], essential: false, fixed: false, debt: false },
+  { name: "Health", kind: "expense", subcategories: ["Medicine", "Doctor"], essential: true, fixed: false, debt: false },
+  { name: "Debt & Installments", kind: "expense", subcategories: ["Phone installment"], essential: true, fixed: true, debt: true },
+  { name: "Salary", kind: "income", subcategories: [], essential: false, fixed: false, debt: false },
+  { name: "Freelance", kind: "income", subcategories: [], essential: false, fixed: false, debt: false },
+  { name: "Other", kind: "income", subcategories: [], essential: false, fixed: false, debt: false },
 ];
 
 const budgets: Budget[] = Object.entries({
@@ -63,13 +65,13 @@ const transactions: Transaction[] = txRows.map(([id, date, kind, amount, account
 }));
 
 const bills: Bill[] = [
-  { id: "c1", name: "PLN electricity (postpaid)", amount: 350000, dueDate: "2026-12-20", frequency: "Monthly", paid: false },
-  { id: "c2", name: "Home internet", amount: 385000, dueDate: "2026-12-03", frequency: "Monthly", paid: true, paidOn: "2026-12-03" },
-  { id: "c3", name: "Netflix", amount: 186000, dueDate: "2026-12-15", frequency: "Monthly", paid: false, subscription: true },
-  { id: "c4", name: "Spotify", amount: 55000, dueDate: "2026-12-06", frequency: "Monthly", paid: true, paidOn: "2026-12-06", subscription: true },
-  { id: "c5", name: "Phone installment (7/12)", amount: 725000, dueDate: "2026-12-10", frequency: "Monthly", paid: false },
-  { id: "c6", name: "Health insurance premium", amount: 1450000, dueDate: "2026-12-28", frequency: "Quarterly", paid: false },
-  { id: "c7", name: "Domain & hosting", amount: 480000, dueDate: "2027-01-05", frequency: "Yearly", paid: false, subscription: true },
+  { id: "c1", name: "PLN electricity (postpaid)", amount: 350000, dueDate: "2026-12-20", frequency: "Monthly", paid: false, category: "Bills" },
+  { id: "c2", name: "Home internet", amount: 385000, dueDate: "2026-12-03", frequency: "Monthly", paid: true, paidOn: "2026-12-03", category: "Bills" },
+  { id: "c3", name: "Netflix", amount: 186000, dueDate: "2026-12-15", frequency: "Monthly", paid: false, subscription: true, category: "Entertainment" },
+  { id: "c4", name: "Spotify", amount: 55000, dueDate: "2026-12-06", frequency: "Monthly", paid: true, paidOn: "2026-12-06", subscription: true, category: "Entertainment" },
+  { id: "c5", name: "Phone installment (7/12)", amount: 725000, dueDate: "2026-12-10", frequency: "Monthly", paid: false, category: "Debt & Installments" },
+  { id: "c6", name: "Health insurance premium", amount: 1450000, dueDate: "2026-12-28", frequency: "Quarterly", paid: false, category: "Health" },
+  { id: "c7", name: "Domain & hosting", amount: 480000, dueDate: "2027-01-05", frequency: "Yearly", paid: false, subscription: true, category: "Bills" },
 ];
 
 const tasks: Task[] = [
@@ -197,8 +199,9 @@ export function createSeed(): Snapshot {
       { company: "Konsultan Arunika", role: "Business Analyst", status: "Rejected", updatedOn: "2026-11-20" },
     ],
     workspace: {
+      financeHealth: { ...DEFAULT_THRESHOLDS },
       prefs: { timezone: "Asia/Jakarta", dateFormat: "short", currency: "IDR", density: "nyaman", autosave: true, backupSchedule: "harian", aiEnabled: false, aiScope: { tx: false, task: false, jr: false, hab: false } },
-      widgets: ["activity", "priority", "finance", "habits", "goals", "upcoming", "cal", "focus", "focusmode", "briefing", "inbox", "quote", "vision", "links", "values"].map((id) => ({ id, on: true })),
+      widgets: ["activity", "priority", "finance", "finhealth", "habits", "goals", "upcoming", "cal", "focus", "focusmode", "briefing", "inbox", "quote", "vision", "links", "values"].map((id) => ({ id, on: true })),
       top3: {
         day: [["d1", "Send Q1 client proposal"], ["d2", "Finish tax return"], ["d3", "Run 5 km"]],
         week: [["w1", "Test prototype with 5 users"], ["w2", "Add to emergency fund"], ["w3", "Weekly review & plan for next week"]],

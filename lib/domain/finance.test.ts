@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { accountBalance, budgetPercent, budgetStatus, billStatus, netCashFlow, spentInCategory, sumByKind, totalBalance } from "./finance";
 import type { Account, Transaction } from "./types";
 
-const acc = (id: string, openingBalance: number, archived = false): Account => ({ id, name: id, type: "Bank", openingBalance, archived });
+const acc = (id: string, openingBalance: number, archived = false): Account => ({ id, name: id, type: "Bank", purpose: "spendable", openingBalance, archived });
 const tx = (p: Partial<Transaction> & Pick<Transaction, "kind" | "amount" | "accountId">): Transaction => ({
   id: Math.random().toString(36), date: "2026-12-05", category: "Food & Drink", subcategory: "", note: "", ...p,
 });

@@ -5,6 +5,7 @@
  * Nanti: keuangan/habit/goals → `adapters/sheets`, tugas/inbox/jurnal/knowledge → `adapters/notion`,
  * dipilih lewat konfigurasi per modul. UI tidak berubah karena hanya mengenal `Repositories`.
  */
+import { createLocalStorageDismissals } from "./adapters/browser/local-dismissals";
 import { createMemoryRepositories } from "./adapters/memory";
 import { createSeed } from "./adapters/memory/seed";
 import type { Snapshot } from "./domain/types";
@@ -18,5 +19,8 @@ export interface Container {
 
 export function createContainer(): Container {
   const seed = createSeed();
-  return { repositories: createMemoryRepositories(seed), initial: structuredClone(seed) };
+  // Snooze/dismiss saran Financial Health: per perangkat (localStorage) dulu, lewat DismissalRepository
+  // sehingga nanti dapat dipindah ke database tanpa mengubah UI.
+  const repositories: Repositories = { ...createMemoryRepositories(seed), dismissals: createLocalStorageDismissals() };
+  return { repositories, initial: structuredClone(seed) };
 }

@@ -5,3 +5,4 @@ export * from "./finance";
 export * from "./habits";
 export * from "./goals";
 export * from "./tasks";
+export * from "./financial-health";

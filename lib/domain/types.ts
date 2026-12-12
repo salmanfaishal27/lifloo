@@ -3,12 +3,27 @@
  * Nominal rupiah = bilangan bulat; tanggal = ISO `YYYY-MM-DD` (Asia/Jakarta).
  */
 
+import type { FinancialHealthThresholds } from "./financial-health/thresholds";
+
 /* ---------- Keuangan (Google Sheets) ---------- */
 export type AccountType = "Bank" | "Cash" | "E-wallet" | "Savings" | "Investment";
+/**
+ * Tujuan akun untuk Financial Health. `spendable` dihitung sebagai kas untuk tagihan,
+ * `emergency` sebagai dana darurat, `other` tidak masuk keduanya.
+ */
+export type AccountPurpose = "spendable" | "emergency" | "other";
+export const ACCOUNT_PURPOSES: readonly AccountPurpose[] = ["spendable", "emergency", "other"];
+
+/** Tujuan bawaan dari jenis akun: Bank, Cash, E-wallet = spendable; lainnya = other. */
+export function defaultPurpose(type: AccountType): AccountPurpose {
+  return type === "Bank" || type === "Cash" || type === "E-wallet" ? "spendable" : "other";
+}
+
 export interface Account {
   id: string;
   name: string;
   type: AccountType;
+  purpose: AccountPurpose;
   /** Saldo awal. Saldo saat ini dihitung dari saldo awal + transaksi (lib/domain/finance.ts). */
   openingBalance: number;
   archived?: boolean;
@@ -32,7 +47,15 @@ export interface Category {
   name: string;
   kind: "income" | "expense";
   subcategories: string[];
+  /** Kebutuhan pokok (essential) vs diskresioner. */
+  essential: boolean;
+  /** Pengeluaran tetap (tagihan, sewa, cicilan) vs variabel. */
+  fixed: boolean;
+  /** Pembayaran utang/cicilan. */
+  debt: boolean;
 }
+
+export type CategoryFlag = "essential" | "fixed" | "debt";
 
 export interface Budget {
   /** `YYYY-MM` */
@@ -50,6 +73,8 @@ export interface Bill {
   paid: boolean;
   paidOn?: string;
   subscription?: boolean;
+  /** Kategori pengeluaran tagihan ini (opsional). Dipakai Financial Health untuk kategori tetap. */
+  category?: string;
 }
 
 /* ---------- Pekerjaan (Notion) ---------- */
@@ -204,6 +229,8 @@ export interface Device {
 }
 export interface Workspace {
   prefs: Preferences;
+  /** Ambang Financial Health (nilai default bila tidak diubah). */
+  financeHealth: FinancialHealthThresholds;
   widgets: WidgetPref[];
   top3: Top3;
   focusRefs: string[];

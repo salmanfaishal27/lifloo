@@ -2,16 +2,17 @@
 
 import { useCallback } from "react";
 import { Alert } from "@/components/ui/blocks";
-import { SelectField, TextField, type Errors } from "@/components/modal/form";
+import { CheckField, SelectField, TextField, type Errors } from "@/components/modal/form";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useApp } from "@/components/providers/app-provider";
 import { useToast } from "@/components/providers/toast";
 import {
-  accountBalance, isValidDate, monthOf, parseAmount, rp, spentInCategory,
-  type Account, type AccountType, type Transaction,
+  ACCOUNT_PURPOSES, accountBalance, defaultPurpose, isValidDate, monthOf, parseAmount, rp, spentInCategory,
+  type Account, type AccountPurpose, type AccountType, type Transaction,
 } from "@/lib/domain";
 
 const ACC_TYPES: AccountType[] = ["Bank", "Cash", "E-wallet", "Savings", "Investment"];
+export const PURPOSE_LABELS: Record<AccountPurpose, string> = { spendable: "Spendable", emergency: "Emergency fund", other: "Other" };
 
 export function useFinanceDialogs() {
   const { data, repos, refresh, today } = useApp();
@@ -115,11 +116,13 @@ export function useFinanceDialogs() {
     const a: Account | undefined = id ? data.accounts.find((x) => x.id === id) : undefined;
     dlg.open({
       title: a ? "Edit account" : "Add account", submit: "Save",
-      initial: a ? { name: a.name, type: a.type, open: String(a.openingBalance) } : { name: "", type: "Bank", open: "0" },
+      initial: a ? { name: a.name, type: a.type, purpose: a.purpose, open: String(a.openingBalance) } : { name: "", type: "Bank", purpose: "spendable", open: "0" },
       render: () => (
         <>
           <TextField name="name" label="Account name" req />
-          <SelectField name="type" label="Type" options={ACC_TYPES} />
+          <SelectField name="type" label="Type" options={ACC_TYPES} onValueChange={(v, ff) => { if (!a) ff.patch({ purpose: defaultPurpose(v as AccountType) }); }} />
+          <SelectField name="purpose" label="Purpose" options={ACCOUNT_PURPOSES.map((p): [string, string] => [p, PURPOSE_LABELS[p]])}
+            hint="Spendable counts toward paying bills. Emergency fund counts toward emergency coverage. Used by Financial Health." />
           <TextField name="open" label="Opening balance (Rp)" req num hint="Account balance = opening balance + related transactions." />
         </>
       ),
@@ -131,7 +134,7 @@ export function useFinanceDialogs() {
         const o = parseAmount(d.open);
         if (isNaN(o) || o < 0) e.open = "Opening balance must be 0 or more.";
         if (Object.keys(e).length) return e;
-        const rec = { name, type: d.type as AccountType, openingBalance: Math.round(o) };
+        const rec = { name, type: d.type as AccountType, purpose: (ACCOUNT_PURPOSES.includes(d.purpose as AccountPurpose) ? d.purpose : "other") as AccountPurpose, openingBalance: Math.round(o) };
         if (a) await repos.accounts.update(a.id, rec);
         else await repos.accounts.create(rec);
         await refresh();
@@ -169,13 +172,21 @@ export function useFinanceDialogs() {
   function categoryDialog(sub = false) {
     dlg.open({
       title: sub ? "Add subcategory" : "Add category", submit: "Save",
-      initial: { t: "expense", name: "", c: data.categories[0].name },
+      initial: { t: "expense", name: "", c: data.categories[0].name, essential: "", fixed: "", debt: "" },
       render: () => (
         <>
           {sub
             ? <SelectField name="c" label="Parent category" options={data.categories.map((c): [string, string] => [c.name, `${c.name} (${c.kind === "income" ? "income" : "expense"})`])} />
             : <SelectField name="t" label="Type" options={[["expense", "Expense"], ["income", "Income"]]} />}
           <TextField name="name" label="Name" req />
+          {!sub && (
+            <fieldset style={{ border: 0, padding: 0, margin: "0 0 8px" }}>
+              <legend className="lbl" style={{ marginBottom: 2 }}>Financial health flags (expense categories)</legend>
+              <CheckField name="essential" label="Essential (a need, not a want)" />
+              <CheckField name="fixed" label="Fixed (bills, rent, installments)" />
+              <CheckField name="debt" label="Debt or installment payment" />
+            </fieldset>
+          )}
         </>
       ),
       onSubmit: async (d) => {
@@ -187,7 +198,8 @@ export function useFinanceDialogs() {
           await repos.categories.addSubcategory(c.name, n);
         } else {
           if (data.categories.some((x) => x.name.toLowerCase() === n.toLowerCase())) return { name: "Category already exists." };
-          await repos.categories.create({ name: n, kind: d.t === "income" ? "income" : "expense", subcategories: [] });
+          const isExp = d.t !== "income";
+          await repos.categories.create({ name: n, kind: isExp ? "expense" : "income", subcategories: [], essential: isExp && d.essential === "1", fixed: isExp && d.fixed === "1", debt: isExp && d.debt === "1" });
         }
         await refresh();
         toast("Saved");

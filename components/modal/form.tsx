@@ -90,6 +90,21 @@ export function TextAreaField({ rows, ...p }: BaseProps & { rows?: number }) {
   );
 }
 
+/** Kotak centang; nilai disimpan sebagai "1" (aktif) atau "" (nonaktif). */
+export function CheckField({ name, label, hint, onValueChange }: Pick<BaseProps, "name" | "label" | "hint" | "onValueChange">) {
+  const f = useForm();
+  return (
+    <div className="fld" style={{ marginBottom: 4 }}>
+      <label className="chk" htmlFor={`f_${name}`} style={{ fontWeight: 500 }}>
+        <input id={`f_${name}`} name={name} type="checkbox" checked={f.str(name) === "1"} aria-describedby={hint ? `f_${name}_h` : undefined}
+          onChange={(e) => { f.set(name, e.target.checked ? "1" : ""); onValueChange?.(e.target.checked ? "1" : "", f); }} />
+        {label}
+      </label>
+      {hint && <div className="hint" id={`f_${name}_h`} style={{ marginTop: -6 }}>{hint}</div>}
+    </div>
+  );
+}
+
 export function FormError({ name }: { name: string }) {
   const f = useForm();
   const e = f.errors[name];

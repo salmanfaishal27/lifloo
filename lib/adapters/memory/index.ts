@@ -10,6 +10,7 @@ import type {
   CrudRepository, Repositories,
 } from "../../repositories";
 import { createSeed } from "./seed";
+import { createMemoryDismissals } from "./dismissals";
 
 export class NotFoundError extends Error {
   constructor(what: string) {
@@ -52,6 +53,7 @@ export function createMemoryRepositories(seed: Snapshot = createSeed()): Reposit
   let backupCounter = 1000;
 
   return {
+    dismissals: createMemoryDismissals(),
     accounts: memoryCrud(seed.accounts, "a"),
     transactions: memoryCrud(seed.transactions, "t"),
     bills: memoryCrud(seed.bills, "c"),
@@ -71,6 +73,13 @@ export function createMemoryRepositories(seed: Snapshot = createSeed()): Reposit
       },
       async addSubcategory(category, name) {
         categories = categories.map((c) => (c.name === category ? { ...c, subcategories: [...c.subcategories, name] } : c));
+      },
+      async update(name, patch) {
+        const cur = categories.find((c) => c.name === name);
+        if (!cur) throw new NotFoundError(`Category ${name}`);
+        const next = { ...cur, ...patch };
+        categories = categories.map((c) => (c.name === name ? next : c));
+        return structuredClone(next);
       },
       async remove(name) {
         categories = categories.filter((c) => c.name !== name);
