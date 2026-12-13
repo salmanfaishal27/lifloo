@@ -3,7 +3,7 @@ import { createHttpFinance, createHttpLife } from "../adapters/http";
 import { createHybridWorkspace } from "../adapters/hybrid-workspace";
 import { createMemoryRepositories } from "../adapters/memory";
 import { createSeed } from "../adapters/memory/seed";
-import { createSupabaseLife, createSupabaseSlice } from "../adapters/supabase";
+import { createSupabaseActivities, createSupabaseLife, createSupabaseSlice } from "../adapters/supabase";
 import { handleApi, type ApiContext } from "../api/router";
 import type { FinanceRepositories, Repositories, WorkspaceRepository } from "../repositories";
 import { createFakeSupabase, type FakeOptions } from "./fake-supabase";
@@ -53,7 +53,7 @@ export function makeHttp(): Harness {
   const slice = createSupabaseSlice(fake.client, { newId: ids, today: () => "2026-12-13" });
   const { settings, ...finance } = slice;
   const life = createSupabaseLife(fake.client, { newId: ids, today: () => "2026-12-13" });
-  const fetchImpl = apiFetchFor({ userId: "u", finance, settings, life });
+  const fetchImpl = apiFetchFor({ userId: "u", finance, settings, life, activities: createSupabaseActivities(fake.client, { newId: ids, today: () => "2026-12-13" }) });
   const http = createHttpFinance({ fetch: fetchImpl, base: "http://localhost/api/v1" });
   return { name: "http→api→supabase(fake)", repos: http.repos, workspace: createHybridWorkspace(http.settings, emptyMemory().workspace), fake };
 }
@@ -79,6 +79,6 @@ export function makeLifeHttp(): LifeHarness {
   const slice = createSupabaseSlice(fake.client, { newId: ids, today: () => LIFE_TODAY });
   const { settings, ...finance } = slice;
   const life = createSupabaseLife(fake.client, { newId: ids, today: () => LIFE_TODAY });
-  const http = createHttpLife({ fetch: apiFetchFor({ userId: "u", finance, settings, life }), base: "http://localhost/api/v1", newId: ids });
+  const http = createHttpLife({ fetch: apiFetchFor({ userId: "u", finance, settings, life, activities: createSupabaseActivities(fake.client, { newId: ids, today: () => LIFE_TODAY }) }), base: "http://localhost/api/v1", newId: ids });
   return { name: "http→api→supabase(fake)", repos: http.repos, fake };
 }

@@ -10,3 +10,4 @@ export * from "./financial-health";
 export * from "./diff";
 export * from "./health";
 export * from "./journal";
+export * from "./workspace-settings";

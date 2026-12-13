@@ -10,13 +10,14 @@
  */
 import { historyMeta } from "../../domain/history";
 import type { Account, Bill, Budget, Category, HistoryMeta, Transaction } from "../../domain/types";
-import type { FinanceRepositories, TxPage } from "../../repositories";
+import type { BillPayResult, BillReminder, BillUnpayResult, FinanceRepositories, TxPage } from "../../repositories";
 import { UnauthenticatedError, UnavailableError } from "../../repositories/errors";
 import { createCaller, stripUndefined, type HttpOptions } from "./call";
 import type { PersistedSettingsSource } from "../hybrid-workspace";
 import type { PersistedSettings } from "../supabase/settings";
 
 export type { HttpOptions };
+export { createHttpActivities } from "./activities";
 export { createHttpLife } from "./life";
 
 interface FinanceData {
@@ -83,6 +84,10 @@ export function createHttpFinance(opts: HttpFinanceOptions = {}): { repos: Finan
       create: (i) => call("POST", "/bills", stripUndefined(i)),
       update: (id, p) => call("PATCH", `/bills/${enc(id)}`, stripUndefined(p)),
       remove: async (id) => { await call("DELETE", `/bills/${enc(id)}`); },
+      // Kunci dibuat SEKALI per pemanggilan; retry jaringan memakai kunci yang sama -> pembayaran tidak ganda.
+      pay: (id, o) => call<BillPayResult>("POST", `/bills/${enc(id)}/pay`, stripUndefined({ accountId: o.accountId, paidOn: o.paidOn, opId: o.opId ?? newId() }), true),
+      unpay: (id, opId) => call<BillUnpayResult>("POST", `/bills/${enc(id)}/unpay`, { opId: opId ?? newId() }, true),
+      reminders: () => call<BillReminder[]>("GET", "/bills/reminders"),
     },
   };
   const settings: PersistedSettingsSource = {

@@ -9,7 +9,7 @@
 import type { SuggestionDismissal } from "../domain/financial-health/dismissals";
 import type {
   Account, AgendaItem, Asset, BackupRecord, Bill, Budget, Category, Goal, Habit, HabitCheckin,
-  HealthData, HistoryMeta, InboxItem, JobApplication, JournalEntry, Note, Snapshot, Task, Transaction, TxKind, Workspace,
+  HealthData, HistoryMeta, InboxItem, JobApplication, JournalEntry, Note, Snapshot, Subtask, Task, Transaction, TxKind, Workspace,
 } from "../domain/types";
 
 type WithoutId<T extends { id: string }> = Omit<T, "id">;
@@ -48,7 +48,19 @@ export interface TransactionRepository extends CrudRepository<Transaction> {
   /** Riwayat berhalaman, terbaru dulu (tanggal turun). Satu transfer = satu item. */
   page(q: TxPageQuery): Promise<TxPage>;
 }
-export type BillRepository = CrudRepository<Bill>;
+/** Hasil pay_bill (atomik di database): transaksi pembayaran terhubung + tagihan periode berikutnya (bila berulang). */
+export interface BillPayResult { billId: string; transactionId: string; nextBillId: string | null; created: boolean }
+/** Hasil unpay_bill. `undone:false` = tagihan memang belum dibayar (tanpa efek). */
+export interface BillUnpayResult { billId: string; transactionId: string | null; undone: boolean; nextBillArchived: boolean }
+export interface BillReminder { billId: string; name: string; amount: number; dueDate: string; frequency: Bill["frequency"]; subscription: boolean; daysUntil: number; state: "overdue" | "today" | "soon" | "upcoming" }
+export interface BillRepository extends CrudRepository<Bill> {
+  /** Bayar: satu transaksi expense terhubung + tandai lunas (+ periode berikutnya). `opId` = kunci idempotensi; pemanggilan ulang tidak menggandakan. */
+  pay(id: string, o: { accountId: string; paidOn?: string; opId?: string }): Promise<BillPayResult>;
+  /** Batalkan pembayaran: arsipkan transaksi terhubung, `paid=false`; periode berikutnya yang belum dipakai diarsipkan, yang sudah dipakai = ConflictError. */
+  unpay(id: string, opId?: string): Promise<BillUnpayResult>;
+  /** Tagihan belum dibayar menurut view `v_bill_reminders`. */
+  reminders(): Promise<BillReminder[]>;
+}
 export interface CategoryRepository {
   list(): Promise<Category[]>;
   create(input: Category): Promise<Category>;
@@ -63,8 +75,30 @@ export interface BudgetRepository {
 }
 
 /* Pekerjaan → Notion */
-export type TaskRepository = CrudRepository<Task>;
-export type InboxRepository = CrudRepository<InboxItem>;
+/** Hasil menyelesaikan tugas: tugas itu + penerusnya bila tugas berulang (tepat satu penerus per tugas asal). */
+export interface TaskCompletion { task: Task; next: Task | null }
+/** Batas baris yang dimuat di snapshot (payload kecil; lihat docs/PERF-REPORT.md). */
+export const TASK_ACTIVE_LIMIT = 500;
+export const TASK_DONE_LIMIT = 200;
+/** Tugas selesai ditampilkan di snapshot hanya sejak N hari terakhir. */
+export const TASK_DONE_WINDOW_DAYS = 60;
+export const SUBTASK_MAX = 50;
+export interface TaskRepository extends CrudRepository<Task> {
+  /** Selesai LEWAT RPC `complete_task` (membuat penerus bila berulang; idempoten). `opId` = id penerus. Membuka kembali tugas = `update(id,{status})`. */
+  complete(id: string, opId?: string): Promise<TaskCompletion>;
+  addSubtask(taskId: string, title: string, opId?: string): Promise<Subtask>;
+  updateSubtask(id: string, patch: { title?: string; done?: boolean }): Promise<Subtask>;
+  /** Geser satu posisi dalam tugasnya (-1 naik, 1 turun). */
+  moveSubtask(id: string, dir: -1 | 1): Promise<void>;
+  /** Arsip (tidak dihapus). */
+  removeSubtask(id: string): Promise<void>;
+  /** false = tabel Activities belum ada di database (modul "belum tersedia"); diketahui setelah `list()` pertama. */
+  available?(): boolean;
+}
+export interface InboxRepository extends CrudRepository<InboxItem> {
+  /** Ubah catatan inbox menjadi tugas (atomik, RPC `process_inbox_item`); ulangan mengembalikan tugas yang sama. */
+  process(id: string, o?: { priority?: Task["priority"]; dueDate?: string; area?: string; opId?: string }): Promise<Task>;
+}
 export interface AgendaRepository {
   list(): Promise<AgendaItem[]>;
 }
@@ -157,14 +191,16 @@ export async function loadSnapshot(r: Repositories, opts: SnapshotOptions = {}):
     ]);
   const accounts = w ? w.accounts : accountsAll!;
   const transactions = w ? w.transactions : transactionsAll!;
+  const activities = r.tasks.available ? r.tasks.available() : true;
   return {
     accounts, transactions, categories, budgets, bills, tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace,
+    ...(activities ? {} : { modules: { activities: false } }),
     ...(w ? { history: w.history } : {}),
   };
 }
 
 /**
  * Slice 1 yang didukung database (DATA_MODE=supabase): Finance + Settings (workspace.prefs/financeHealth).
- * Modul lain tetap memory. Tugas TIDAK pernah di Supabase (Notion saja).
+ * (Tugas/Inbox kini juga di Supabase: lihat adapters/supabase/activities.ts.)
  */
 export type FinanceRepositories = Pick<Repositories, "accounts" | "transactions" | "categories" | "budgets" | "bills">;

@@ -12,6 +12,7 @@ import type {
 } from "../../repositories";
 import { createSeed } from "./seed";
 import { createMemoryDismissals } from "./dismissals";
+import { createMemoryBillPayments, createMemoryInbox, createMemoryTasks } from "./activities";
 
 import { NotFoundError } from "../../repositories/errors";
 export { NotFoundError };
@@ -67,13 +68,15 @@ export function createMemoryRepositories(seed: Snapshot = createSeed()): Reposit
     },
   };
 
+  const billCrud = memoryCrud(seed.bills, "c");
+  const tasks = createMemoryTasks(seed.tasks);
   return {
     dismissals: createMemoryDismissals(),
     accounts,
     transactions,
-    bills: memoryCrud(seed.bills, "c"),
-    tasks: memoryCrud(seed.tasks, "k"),
-    inbox: memoryCrud(seed.inbox, "i"),
+    bills: { ...billCrud, ...createMemoryBillPayments(billCrud, txCrud) },
+    tasks,
+    inbox: createMemoryInbox(seed.inbox, tasks),
     habits: memoryCrud(seed.habits, "h"),
     goals: memoryCrud(seed.goals, "g"),
     journal: memoryCrud(seed.journal, "j"),

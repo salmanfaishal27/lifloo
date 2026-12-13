@@ -17,10 +17,10 @@ import { historyMeta, rebaseAccounts } from "../../domain/history";
 import { isValidDate as isDate, todayInJakarta } from "../../domain/time";
 import { TX_PAGE_MAX, type FinanceRepositories } from "../../repositories";
 import {
-  ConflictError, InvalidInputError, NotFoundError, UnavailableError,
+  ConflictError, InvalidInputError, NotConnectedError, NotFoundError, UnavailableError,
 } from "../../repositories/errors";
 import { isUuid, newUuid } from "../../uuid";
-import { assertRupiah, fetchAll, toRepoError, toSafeInt, unwrap, type PgError } from "./db";
+import { assertDate, assertRupiah, fetchAll, toRepoError, toSafeInt, unwrap, type PgError } from "./db";
 
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -79,6 +79,17 @@ function transferOf(out: Row, inn: Row): Transaction {
     id: str(out.transfer_group_id), date: str(out.tx_date), kind: "transfer", amount: toSafeInt(out.amount, "transactions.amount"),
     accountId: str(out.account_id), toAccountId: str(inn.account_id), category: "", subcategory: "", note: str(out.note),
   };
+}
+
+/** Error RPC pay_bill/unpay_bill -> RepoError dengan pesan yang bisa ditindaklanjuti. */
+function billRpcError(err: PgError, kind: "pay" | "unpay"): Error {
+  const c = err.code ?? "";
+  if (c === "PGRST202" || c === "42883") return new NotConnectedError("Bill payments are not set up in the database yet. Nothing was saved.");
+  if (c === "23503") return new InvalidInputError(kind === "pay" ? "The bill or the account was not found." : "That bill was not found.");
+  if (c === "55000") return new ConflictError(kind === "pay" ? "This bill is already paid or archived, or that payment was cancelled. Reload and try again." : "This bill is archived.");
+  if (c === "23505") return new ConflictError("That request key was already used for a different payment. Reload and try again.");
+  if (c === "23514") return new InvalidInputError("This bill needs an expense category before it can be paid (edit the bill), and the account and category must not be archived.");
+  return toRepoError(err, `rpc.${kind}_bill`);
 }
 
 function billOf(r: Row, idx: CatIndex): Bill {
@@ -494,6 +505,43 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
     },
     async remove(id) {
       await archiveRows("bills", id);
+    },
+
+    /** RPC `pay_bill` (migrasi 13): satu transaksi expense terhubung + lunas + penerus (bila berulang), atomik dan idempoten per `opId`. */
+    async pay(id, o) {
+      if (!isUuid(id)) throw new NotFoundError("Bill");
+      if (!isUuid(o.accountId)) throw new InvalidInputError("Select the account the payment comes from.");
+      if (o.opId !== undefined && !isUuid(o.opId)) throw new InvalidInputError("Invalid request key.");
+      const paidOn = assertDate(o.paidOn ?? "", "Payment date", { allowEmpty: true, max: today() });
+      const res = await db.rpc("pay_bill", { p_op_id: o.opId ?? newId(), p_bill_id: id, p_account_id: o.accountId, p_paid_on: paidOn });
+      if (res.error) throw billRpcError(res.error as PgError, "pay");
+      const d = (res.data ?? {}) as { bill_id?: unknown; transaction_id?: unknown; next_bill_id?: unknown; created?: unknown };
+      if (typeof d.transaction_id !== "string") throw new UnavailableError();
+      return { billId: id, transactionId: d.transaction_id, nextBillId: typeof d.next_bill_id === "string" ? d.next_bill_id : null, created: d.created === true };
+    },
+
+    /** RPC `unpay_bill`: arsipkan transaksi pembayaran, `paid=false`; periode berikutnya yang belum dipakai diarsipkan, yang sudah dipakai ditolak. */
+    async unpay(id, opId) {
+      if (!isUuid(id)) throw new NotFoundError("Bill");
+      if (opId !== undefined && !isUuid(opId)) throw new InvalidInputError("Invalid request key.");
+      const res = await db.rpc("unpay_bill", { p_op_id: opId ?? newId(), p_bill_id: id });
+      if (res.error) throw billRpcError(res.error as PgError, "unpay");
+      const d = (res.data ?? {}) as { transaction_id?: unknown; undone?: unknown; next_archived?: unknown };
+      return { billId: id, transactionId: typeof d.transaction_id === "string" ? d.transaction_id : null, undone: d.undone === true, nextBillArchived: d.next_archived === true };
+    },
+
+    /** View `v_bill_reminders`. View belum ada (migrasi belum diterapkan) -> daftar kosong. */
+    async reminders() {
+      const res = await db.from("v_bill_reminders").select("*").order("due_date").order("bill_id").limit(200);
+      if (res.error) {
+        if (res.error.code === "PGRST205" || res.error.code === "42P01") return [];
+        throw toRepoError(res.error as PgError, "bills.reminders");
+      }
+      return ((res.data ?? []) as Row[]).map((r) => ({
+        billId: str(r.bill_id), name: str(r.name), amount: toSafeInt(r.amount, "bills.amount"), dueDate: str(r.due_date),
+        frequency: FREQ_FROM_DB[str(r.frequency)] ?? "One-time", subscription: r.is_subscription === true,
+        daysUntil: Number(r.days_until) || 0, state: (["overdue", "today", "soon", "upcoming"].includes(str(r.state)) ? str(r.state) : "upcoming") as "overdue",
+      }));
     },
   };
 

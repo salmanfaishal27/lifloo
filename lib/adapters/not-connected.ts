@@ -1,6 +1,6 @@
 /**
- * Repositori untuk modul yang BELUM tersimpan di database (DATA_MODE=supabase): Tugas/Inbox/Agenda, Knowledge,
- * Growth, serta bagian Workspace lokal (Top 3, fokus, tautan, backup, perangkat).
+ * Repositori untuk modul yang BELUM tersimpan di database (DATA_MODE=supabase): Agenda, Knowledge,
+ * Growth, serta bagian Workspace lokal (tata letak widget, backup, perangkat).
  *
  * Aturan jujur: BACA mengembalikan kosong (tidak pernah data contoh), TULIS melempar `NotConnectedError`
  * sehingga UI tidak pernah tampak "berhasil" untuk data yang akan hilang saat muat ulang.
@@ -21,12 +21,11 @@ function readOnlyCrud<T extends { id: string }>(): CrudRepository<T> {
   };
 }
 
-export type NotConnectedRepositories = Pick<Repositories, "tasks" | "inbox" | "agenda" | "notes" | "growth">;
+/** Tugas/Inbox sudah tersambung (adapters/supabase/activities.ts); tersisa: Agenda, Knowledge (notes), Growth. */
+export type NotConnectedRepositories = Pick<Repositories, "agenda" | "notes" | "growth">;
 
 export function createNotConnectedRepositories(): NotConnectedRepositories {
   return {
-    tasks: readOnlyCrud(),
-    inbox: readOnlyCrud(),
     notes: readOnlyCrud(),
     agenda: { list: async () => [] },
     growth: { skills: async () => [], applications: async () => [] },

@@ -106,3 +106,6 @@ export function nested<T>(parse: (v: unknown) => Parsed<T>): Check<T> {
     return undefined;
   };
 }
+
+/** Nilai boleh `null` (untuk mengosongkan kolom lewat PATCH); selain itu mengikuti validator. */
+export const nullable = <T>(c: Check<T>): Check<T | null> => (v, p, f) => (v === null ? null : c(v, p, f));

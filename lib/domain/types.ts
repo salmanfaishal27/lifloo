@@ -101,13 +101,41 @@ export interface Task {
   dueDate: string;
   goalId?: string;
   doneOn?: string;
+  /** @deprecated label lama (data contoh memory); gunakan `recur`. */
   repeat?: string;
+  /** Pengulangan terstruktur; kosong = tidak berulang. */
+  recur?: Recurrence;
+  /** Subtugas (satu tingkat), urut. Hanya diisi adapter yang mendukungnya. */
+  subtasks?: Subtask[];
+  /** Id tugas asal bila ini kejadian berikutnya dari tugas berulang. */
+  recurSourceId?: string;
+  /** Kunci idempotensi dari klien (dipakai sebagai id baris di database). Tidak dikembalikan. */
+  opId?: string;
+}
+
+export type RecurFreq = "daily" | "weekly" | "monthly";
+export interface Recurrence {
+  freq: RecurFreq;
+  /** 1..365. */
+  interval: number;
+  /** Hanya weekly dengan interval 1: hari terpilih (0 = Minggu … 6 = Sabtu). */
+  days?: number[];
+  /** Tanggal terakhir kejadian (YYYY-MM-DD). */
+  until?: string;
+}
+export interface Subtask {
+  id: string;
+  title: string;
+  done: boolean;
 }
 
 export interface InboxItem {
   id: string;
   title: string;
   done: boolean;
+  /** Tugas hasil pemrosesan (bila sudah diubah menjadi tugas). */
+  processedTaskId?: string;
+  opId?: string;
 }
 
 export interface AgendaItem {
@@ -280,6 +308,8 @@ export interface HistoryMeta {
 export interface Snapshot {
   /** Hanya ada bila snapshot dimuat dengan jendela (mode supabase). Tanpa ini `transactions` = seluruh riwayat. */
   history?: HistoryMeta;
+  /** Ketersediaan modul database. `activities:false` = tabel tugas/inbox belum dibuat (migrasi belum diterapkan): data kosong, tulis ditolak. */
+  modules?: { activities: boolean };
   accounts: Account[];
   transactions: Transaction[];
   categories: Category[];
