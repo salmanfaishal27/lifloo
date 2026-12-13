@@ -23,10 +23,12 @@ export function useFinanceDialogs() {
     data.accounts.filter((a) => !a.archived || a.id === cur).map((a) => [a.id, a.name]), [data.accounts]);
   const catsOf = useCallback((k: "income" | "expense") => data.categories.filter((c) => c.kind === k), [data.categories]);
 
-  function txDialog(id?: string, kind: "income" | "expense" = "expense") {
+  /** `tx` = transaksi dari riwayat berhalaman (di luar jendela snapshot); tanpa itu dicari di snapshot. */
+  function txDialog(id?: string, kind: "income" | "expense" = "expense", tx?: Transaction) {
     // Kunci idempotensi dibuat saat form dibuka: klik ganda / "coba lagi" memakai kunci yang sama.
     const opId = crypto.randomUUID();
-    const ex = id ? data.transactions.find((t) => t.id === id) : undefined;
+    const ex = id ? (data.transactions.find((t) => t.id === id) ?? tx) : undefined;
+    const inSnapshot = !ex || data.transactions.some((t) => t.id === ex.id);
     const k0 = (ex?.kind === "income" ? "income" : ex?.kind === "expense" ? "expense" : kind);
     dlg.open({
       title: ex ? "Edit transaction" : kind === "income" ? "Add income" : "Add expense",
@@ -73,6 +75,8 @@ export function useFinanceDialogs() {
         else await repos.transactions.create({ ...rec, opId });
         await refresh();
         const acc = data.accounts.find((x) => x.id === rec.accountId)!;
+        // Transaksi lama (di luar jendela) tidak ada di snapshot: saldo pasti tampil di daftar akun setelah refresh, jangan tebak.
+        if (!inSnapshot) { toast(`${type === "income" ? "Income" : "Expense"} of ${rp(rec.amount)} saved.`); return; }
         const bud = data.budgets.find((b) => b.category === rec.category && b.month === monthOf(rec.date));
         const extra = type === "expense" && bud ? ` · ${rec.category} budget ${Math.round((spentInCategory(projected, rec.category, monthOf(rec.date)) / bud.amount) * 100)}%` : "";
         toast(`${type === "income" ? "Income" : "Expense"} of ${rp(rec.amount)} saved. ${acc.name} balance: ${rp(accountBalance(acc, projected))}${extra}`);
@@ -121,7 +125,7 @@ export function useFinanceDialogs() {
     const a: Account | undefined = id ? data.accounts.find((x) => x.id === id) : undefined;
     dlg.open({
       title: a ? "Edit account" : "Add account", submit: "Save",
-      initial: a ? { name: a.name, type: a.type, purpose: a.purpose, open: String(a.openingBalance) } : { name: "", type: "Bank", purpose: "spendable", open: "0" },
+      initial: a ? { name: a.name, type: a.type, purpose: a.purpose, open: String(a.trueOpeningBalance ?? a.openingBalance) } : { name: "", type: "Bank", purpose: "spendable", open: "0" },
       render: () => (
         <>
           <TextField name="name" label="Account name" req />

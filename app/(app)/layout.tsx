@@ -13,10 +13,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const dm = resolveDataMode(readDataModeEnv());
   if (!dm.ok) throw new Error(`Data mode misconfigured: ${dm.reason}`);
   const supabase = dm.mode === "supabase";
-  const initial = supabase ? await loadServerSnapshot() : undefined;
+  const today = supabase ? todayInJakarta() : undefined;
+  const initial = supabase ? await loadServerSnapshot(today) : undefined;
   // Toast dan dialog dipasang ulang DI DALAM AppProvider agar isinya boleh memakai useApp().
   return (
-    <AppProvider mode={dm.mode} implicit={dm.implicit} initial={initial} today={supabase ? todayInJakarta() : undefined}>
+    <AppProvider mode={dm.mode} implicit={dm.implicit} initial={initial} today={today}>
       <ToastProvider>
         <DialogProvider>
           <AppShell>{children}</AppShell>

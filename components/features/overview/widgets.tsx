@@ -141,7 +141,7 @@ export function PriorityWidget({ ctx }: { ctx: WidgetCtx }) {
         ))}
         {!l.length && <Empty>{data.tasks.length ? "All tasks are done." : <>No tasks yet. <NotSaved /></>}</Empty>}
       </div>
-      <Link href="/activities" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>View all tasks <Icon name="chr" size={14} /></Link>
+      <Link prefetch={false} href="/activities" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>View all tasks <Icon name="chr" size={14} /></Link>
     </>
   );
 }
@@ -171,7 +171,7 @@ export function FinanceWidget() {
       </div>
       <Metric label={`Budget used: ${rp(bs)} of ${rp(bt)}`} value={`${Math.round(p)}%`} pct={p} kind={st.level === "melebihi" ? "er" : st.level === "hampir" ? "wn" : ""} />
       <p className="sub" style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 5 }}><BudgetBadge status={st} /></p>
-      <Link href="/finance" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Open Finance <Icon name="chr" size={14} /></Link>
+      <Link prefetch={false} href="/finance" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Open Finance <Icon name="chr" size={14} /></Link>
     </>
   );
 }
@@ -200,7 +200,7 @@ export function HabitsWidget() {
   }
   return (
     <>
-      {!hs.length && <Empty>No habits yet. <Link href="/habits" className="btn sm">Create your first habit</Link></Empty>}
+      {!hs.length && <Empty>No habits yet. <Link prefetch={false} href="/habits" className="btn sm">Create your first habit</Link></Empty>}
       <div className="hg">
         {hs.map((h) => {
           const sc = isScheduled(h, today), c = hasCheckin(h, today, checkinSet), st = streak(h, checkinSet, today);
@@ -238,9 +238,9 @@ export function GoalsWidget() {
             </div>
           );
         })}
-        {!gs.length && <Empty>No active goals yet. <Link href="/goals" className="btn sm">Create a goal</Link></Empty>}
+        {!gs.length && <Empty>No active goals yet. <Link prefetch={false} href="/goals" className="btn sm">Create a goal</Link></Empty>}
       </div>
-      <Link href="/goals" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>Open Goals <Icon name="chr" size={14} /></Link>
+      <Link prefetch={false} href="/goals" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>Open Goals <Icon name="chr" size={14} /></Link>
     </>
   );
 }
