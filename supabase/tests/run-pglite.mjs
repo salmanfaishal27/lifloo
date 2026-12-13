@@ -477,10 +477,11 @@ console.log("== izin EXECUTE fungsi/RPC (DB-009) ==");
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'`);
   const byName = Object.fromEntries(fns.map((f) => [f.n, f]));
   eq("tidak ada fungsi public yang dapat di-EXECUTE oleh PUBLIC", fns.filter((f) => f.pub).map((f) => f.n), []);
-  eq("satu-satunya fungsi yang boleh anon = keepalive", fns.filter((f) => f.anon).map((f) => f.n), ["keepalive"]);
+  eq("fungsi yang boleh anon = keepalive + capture_transaction (token-gated, migrasi 11)", fns.filter((f) => f.anon).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
   eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","jakarta_today","keepalive","record_transfer"]);
   eq("hook hanya untuk supabase_auth_admin", [byName.hook_before_user_created.anon, byName.hook_before_user_created.auth, byName.hook_before_user_created.authadm], [false, false, true]);
-  eq("satu-satunya SECURITY DEFINER = keepalive", fns.filter((f) => f.def).map((f) => f.n), ["keepalive"]);
+  eq("SECURITY DEFINER hanya keepalive + capture_transaction", fns.filter((f) => f.def).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
+  eq("authenticated TIDAK bisa capture_transaction", byName.capture_transaction.auth, false);
   eq("semua fungsi memakai search_path kosong", fns.filter((f) => !(f.cfg ?? []).some((c) => c.startsWith("search_path="))).map((f) => f.n), []);
 }
 await as("authenticated", OWNER, async () => {
@@ -553,6 +554,84 @@ await as("authenticated", OWNER, async () => {
   await expectErr("aset: harga negatif ditolak", "23514", () => q("insert into public.assets(name,price) values ('x',-1)"));
   await expectErr("aset: DELETE keras ditolak", "42501", () => q("delete from public.assets"));
 });
+
+console.log("== migrasi 11: catat cepat dari HP (capture_transaction) ==");
+{
+  const TOK = "Tok" + "abcdefghijklmnopqrstuvwxyz0123456789ABCD";   // >= 32 karakter
+  const TOK2 = "Two" + "zyxwvutsrqponmlkjihgfedcba9876543210DCBA";
+  const sha = (t) => `encode(sha256(convert_to('${t}','UTF8')),'hex')`;
+  await db.exec(`insert into public.capture_tokens(owner_id,label,token_hash) values ('${OWNER}','iphone',${sha(TOK)}),('${OWNER}','rate',${sha(TOK2)})`);
+  const acc = (await q("select id, name from public.accounts where owner_id=$1 and archived_at is null order by created_at limit 1", [OWNER]))[0];
+  const exp = (await q("select name from public.categories where owner_id=$1 and kind='expense' and parent_id is null and archived_at is null order by created_at limit 1", [OWNER]))[0].name;
+  await db.exec(`insert into public.categories(owner_id,name,kind) values ('${OWNER}','Uncategorized','expense'),('${OWNER}','Other','income') on conflict do nothing`);
+  await db.exec(`insert into public.accounts(owner_id,name,type) values ('${OTHER}','Rekening Orang Lain','bank') on conflict do nothing`);
+  const cap = (tok, op, kind, amt, a = acc.name, c = exp, note = "kopi", date = null) =>
+    q("select public.capture_transaction(p_token => $1, p_op_id => $2::uuid, p_kind => $3, p_amount => $4::bigint, p_account => $5, p_category => $6, p_note => $7, p_date => $8::date) r", [tok, op, kind, amt, a, c, note, date]).then((r) => r[0].r);
+  const before = (await q("select count(*)::int n from public.transactions"))[0].n;
+  const OP1 = "aaaaaaaa-0000-4000-8000-000000000001";
+  const todayJkt = (await q("select public.jakarta_today()::text d"))[0].d;
+
+  await as("anon", null, async () => {
+    const r = await cap(TOK, OP1, "expense", 25000);
+    eq("pengeluaran tercatat (created, akun & kategori benar)", [r.ok, r.created, r.amount, r.account, r.category, r.kind], [true, true, 25000, acc.name, exp, "expense"]);
+  });
+  const row = (await q("select owner_id, type, amount, note, category_id is not null cat, transfer_group_id from public.transactions where id=$1", [OP1]))[0];
+  eq("baris milik pemilik token, jenis expense, catatan bertanda '· HP'", [row.owner_id, row.type, Number(row.amount), row.note, row.cat, row.transfer_group_id], [OWNER, "expense", 25000, "kopi · HP", true, null]);
+  await as("anon", null, async () => {
+    const again = await cap(TOK, OP1, "expense", 25000);
+    eq("kirim ulang kunci yang sama: created=false", again.created, false);
+    await expectErr("kunci sama untuk nominal berbeda ditolak", "23505", () => cap(TOK, OP1, "expense", 26000));
+    const inc = await cap(TOK, "aaaaaaaa-0000-4000-8000-000000000002", "income", 100000, acc.name, "kategori-tak-ada");
+    eq("kategori tak dikenal -> cadangan 'Other' (pemasukan)", [inc.created, inc.category], [true, "Other"]);
+    const exp2 = await cap(TOK, "aaaaaaaa-0000-4000-8000-000000000003", "expense", 5000, acc.name, "kategori-tak-ada");
+    eq("kategori tak dikenal -> cadangan 'Uncategorized' (pengeluaran)", exp2.category, "Uncategorized");
+    const pre = await cap(TOK, "aaaaaaaa-0000-4000-8000-000000000004", "expense", 1000, acc.name.toUpperCase());
+    eq("nama akun tanpa beda huruf besar/kecil", pre.account, acc.name);
+    eq("tanggal kosong = hari ini (Jakarta)", pre.date, todayJkt);
+  });
+  await as("anon", null, async () => {
+    const tol1 = await cap(TOK, "aaaaaaaa-0000-4000-8000-000000000040", "  Expense ", 1000);
+    const tol2 = await cap(TOK, "aaaaaaaa-0000-4000-8000-000000000041", "PEMASUKAN", 1000);
+    eq("jenis toleran: spasi/huruf besar dan sinonim Indonesia", [tol1.kind, tol2.kind], ["expense", "income"]);
+    await expectErr("pesan galat berbahasa Inggris (token)", "Invalid token.", () => cap("x".repeat(40), "aaaaaaaa-0000-4000-8000-000000000042", "expense", 1000));
+    await expectErr("pesan galat berbahasa Inggris (jenis)", "Type must be", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000043", "salah", 1000));
+    await expectErr("pesan galat berbahasa Inggris (akun kosong)", "Account not found or ambiguous: (empty)", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000044", "expense", 1000, null));
+    await expectErr("token salah ditolak", "28000", () => cap("x".repeat(40), "aaaaaaaa-0000-4000-8000-000000000010", "expense", 1000));
+    await expectErr("token terlalu pendek ditolak", "28000", () => cap("pendek", "aaaaaaaa-0000-4000-8000-000000000011", "expense", 1000));
+    await expectErr("token kosong ditolak", "28000", () => cap(null, "aaaaaaaa-0000-4000-8000-000000000012", "expense", 1000));
+    await expectErr("jenis transfer ditolak (hanya income/expense)", "22023", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000013", "transfer", 1000));
+    await expectErr("nominal 0 ditolak", "22023", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000014", "expense", 0));
+    await expectErr("nominal negatif ditolak", "22023", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000015", "expense", -5));
+    await expectErr("nominal di atas batas Rp 100 juta ditolak", "22023", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000016", "expense", 100000001));
+    await expectErr("tanggal terlalu lampau ditolak", "22023", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000017", "expense", 1000, acc.name, exp, "x", "2020-01-01"));
+    await expectErr("tanggal jauh di depan ditolak", "22023", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000018", "expense", 1000, acc.name, exp, "x", "2099-01-01"));
+    await expectErr("akun tak dikenal ditolak", "23503", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000019", "expense", 1000, "akun-tak-ada"));
+    await expectErr("akun milik orang lain tak bisa dituju", "23503", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000020", "expense", 1000, "Rekening Orang Lain"));
+    const noop = await cap(TOK, null, "expense", 1000);
+    eq("tanpa p_op_id: server membuat id sendiri", [noop.created, /^[0-9a-f-]{36}$/.test(noop.id)], [true, true]);
+    await expectErr("anon tak bisa membaca capture_tokens", "42501", () => q("select * from public.capture_tokens"));
+    await expectErr("anon tak bisa membaca capture_events", "42501", () => q("select * from public.capture_events"));
+    await expectErr("anon tak bisa membaca transactions", "42501", () => q("select * from public.transactions"));
+    await expectErr("anon tak bisa menulis transactions langsung", "42501", () => q("insert into public.transactions(owner_id,tx_date,type,account_id,amount,category_id) values ($1,'2026-12-12','expense',$2,1,null)", [OWNER, acc.id]));
+  });
+  await as("authenticated", OWNER, async () => {
+    await expectErr("authenticated tak bisa membaca capture_tokens", "42501", () => q("select * from public.capture_tokens"));
+    await expectErr("authenticated tak bisa memanggil capture_transaction", "42501", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000021", "expense", 1000));
+  });
+  eq("kunci yang sama tidak menggandakan baris", (await q("select count(*)::int n from public.transactions where id=$1", [OP1]))[0].n, 1);
+  const n1 = (await q("select count(*)::int n from public.transactions"))[0].n;
+  eq("hanya 7 transaksi sah yang masuk (penolakan tidak menulis apa pun)", n1 - before, 7);
+  eq("hash tersimpan, token asli tidak", (await q("select count(*)::int n from public.capture_tokens where token_hash = $1", [TOK])).map((r) => r.n), [0]);
+
+  await db.exec(`update public.capture_tokens set revoked_at = now() where label = 'iphone'`);
+  await as("anon", null, async () => {
+    await expectErr("token yang dicabut ditolak", "28000", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000030", "expense", 1000));
+    for (let i = 0; i < 60; i++) await cap(TOK2, `bbbbbbbb-0000-4000-8000-${String(i).padStart(12, "0")}`, "expense", 1000);
+    ok("60 catatan per 10 menit diterima");
+    await expectErr("catatan ke-61 dalam 10 menit ditolak (batas laju)", "54000", () => cap(TOK2, "bbbbbbbb-0000-4000-8000-999999999999", "expense", 1000));
+  });
+  eq("last_used_at terisi untuk token yang dipakai", (await q("select count(*)::int n from public.capture_tokens where last_used_at is not null"))[0].n, 2);
+}
 
 console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat supabase/README.md 'Staging test checklist') ==");
 console.log("  - klaim JWT nyata (request.jwt.claims JSON), peran supabase_admin/authenticator, PostgREST, default ACL Supabase");
