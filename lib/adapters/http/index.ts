@@ -8,8 +8,9 @@
  *   otomatis hanya untuk kegagalan JARINGAN dan memakai kunci yang sama -> tidak menggandakan.
  * - Galat jelas: tidak pernah mengembalikan "sukses" bila server gagal.
  */
-import type { Account, Bill, Budget, Category, Transaction } from "../../domain/types";
-import type { FinanceRepositories } from "../../repositories";
+import { historyMeta } from "../../domain/history";
+import type { Account, Bill, Budget, Category, HistoryMeta, Transaction } from "../../domain/types";
+import type { FinanceRepositories, TxPage } from "../../repositories";
 import { UnauthenticatedError, UnavailableError } from "../../repositories/errors";
 import { createCaller, stripUndefined, type HttpOptions } from "./call";
 import type { PersistedSettingsSource } from "../hybrid-workspace";
@@ -19,17 +20,23 @@ export type { HttpOptions };
 export { createHttpLife } from "./life";
 
 interface FinanceData {
-  accounts: Account[]; transactions: Transaction[]; categories: Category[]; budgets: Budget[]; bills: Bill[];
+  accounts: Account[]; transactions: Transaction[]; categories: Category[]; budgets: Budget[]; bills: Bill[]; history?: HistoryMeta;
   settings: Partial<PersistedSettings>;
 }
 
-export function createHttpFinance(opts: HttpOptions = {}): { repos: FinanceRepositories; settings: PersistedSettingsSource; invalidate(): void } {
+export interface HttpFinanceOptions extends HttpOptions {
+  /** Snapshot berjendela: transaksi hanya sejak tanggal ini (akun dikembalikan dengan saldo awal terkoreksi). Kosong = riwayat penuh. */
+  windowStart?: string;
+}
+
+export function createHttpFinance(opts: HttpFinanceOptions = {}): { repos: FinanceRepositories; settings: PersistedSettingsSource; invalidate(): void } {
   const { call, newId, enc } = createCaller(opts);
 
+  let since = opts.windowStart;
   let inflight: Promise<FinanceData> | null = null;
   const snapshot = (): Promise<FinanceData> => {
     if (!inflight) {
-      inflight = call<FinanceData>("GET", "/finance/snapshot").finally(() => { inflight = null; });
+      inflight = call<FinanceData>("GET", since ? `/finance/snapshot?since=${since}` : "/finance/snapshot").finally(() => { inflight = null; });
     }
     return inflight;
   };
@@ -44,6 +51,17 @@ export function createHttpFinance(opts: HttpOptions = {}): { repos: FinanceRepos
     },
     transactions: {
       list: async () => (await snapshot()).transactions,
+      window: async (from) => {
+        if (from !== since) { since = from; inflight = null; }
+        const d = await snapshot();
+        return { accounts: d.accounts, transactions: d.transactions, history: d.history ?? historyMeta(from, null) };
+      },
+      page: (q) => {
+        const p = new URLSearchParams();
+        for (const k of ["from", "to", "accountId", "kind", "category", "cursor"] as const) if (q[k]) p.set(k, q[k]!);
+        p.set("limit", String(q.limit));
+        return call<TxPage>("GET", `/transactions?${p.toString()}`);
+      },
       // Kunci dibuat SEKALI per pemanggilan; retry jaringan memakai kunci yang sama.
       create: (i) => call("POST", "/transactions", { ...i, opId: i.opId ?? newId() }, true),
       update: (id, p) => call("PATCH", `/transactions/${enc(id)}`, stripUndefined(p)),

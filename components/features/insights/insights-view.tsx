@@ -114,11 +114,14 @@ export function InsightsView() {
       {bad
         ? <Alert role="alert">Invalid date range. Fill in both dates and make sure the start date is not after the end date.</Alert>
         : <Alert kind="inf" icon="info" role="status"><b>Period {fmt(r[0])} – {fmt(r[1])}</b> ({days} {days === 1 ? "day" : "days"}) · Data sources: {(Object.keys(NAMES) as SrcKey[]).filter((k) => src[k]).map((k) => NAMES[k]).join(", ") || "none selected"}. Figures are calculated from data in LIFLOO; there is no single &quot;quality of life&quot; score.</Alert>}
+      {!bad && data.history?.truncated && r[0] < data.history.windowStart && (
+        <Alert kind="wn" icon="alert" role="status" style={{ marginTop: 10 }}>Transactions are loaded from {fmt(data.history.windowStart)} onward, so Finance figures for periods that start earlier are incomplete. Open Finance › Transactions to browse older history.</Alert>
+      )}
       {!Object.values(src).some(Boolean) ? <Empty>Select at least one data source.</Empty> : <div className="g">{sections}</div>}
       <div style={{ marginTop: 16 }} />
       <Widget title="AI Assistant" sub="Optional · Phase 3 · off" right={<Badge kind="mu" icon="lock">Off</Badge>}>
         <p style={{ color: "#d9d1e4" }}>If enabled later: the AI reads only the data categories you allow, states the period and source of every insight, and <b>never creates, changes, or deletes data without your confirmation</b>. Core features work without AI.</p>
-        <Link href="/settings?tab=priv" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Manage AI permissions in Settings</Link>
+        <Link prefetch={false} href="/settings?tab=priv" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Manage AI permissions in Settings</Link>
       </Widget>
     </>
   );

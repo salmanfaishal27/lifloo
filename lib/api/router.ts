@@ -8,7 +8,8 @@ import type { Account, Bill, Preferences, Profile, Transaction } from "../domain
 import type { LifeRepositories } from "../adapters/supabase/life";
 import type { SettingsStore } from "../adapters/supabase/settings";
 import { ensureFinanceDefaults } from "../finance-setup";
-import type { FinanceRepositories } from "../repositories";
+import { TX_PAGE_MAX, type FinanceRepositories, type TxPageQuery } from "../repositories";
+import { isValidDate } from "../domain/time";
 import { lifeRoutes } from "./life";
 import { checkSameOrigin, fail, json, readJsonBody, repoErrorResponse } from "./http";
 import { arr, bool, date, int, month, object, oneOf, patch, str, uuid, type Fields, type Parsed } from "./validate";
@@ -83,7 +84,7 @@ const settingsPatch = patch({
   },
 });
 
-export type Handler = (c: ApiContext, a: { params: string[]; body: unknown }) => Promise<Response>;
+export type Handler = (c: ApiContext, a: { params: string[]; body: unknown; query: URLSearchParams }) => Promise<Response>;
 export interface Route { method: string; re: RegExp; body?: (v: unknown) => Parsed<unknown>; handle: Handler }
 
 const ok = (data: unknown, status = 200) => json(status, { data });
@@ -102,13 +103,64 @@ function checkTx(t: Transaction): Fields | null {
   return Object.keys(f).length ? f : null;
 }
 
+/** Query ketat: hanya kunci yang diizinkan, tiap kunci maksimal sekali, nilai tervalidasi. */
+export function parseDateParam(q: URLSearchParams, key: string, f: Fields): string | undefined {
+  const all = q.getAll(key);
+  if (all.length > 1) { f[key] = "Send this only once."; return undefined; }
+  if (!all.length) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(all[0]) || !isValidDate(all[0])) { f[key] = "Use a valid date (YYYY-MM-DD)."; return undefined; }
+  return all[0];
+}
+const unknownKeys = (q: URLSearchParams, allowed: readonly string[], f: Fields) => {
+  for (const k of new Set(q.keys())) if (!allowed.includes(k)) f[k] = "Unknown parameter.";
+};
+
+export function parseTxQuery(q: URLSearchParams): { ok: true; value: TxPageQuery } | { ok: false; fields: Fields } {
+  const f: Fields = {};
+  unknownKeys(q, ["from", "to", "limit", "cursor", "accountId", "kind", "category"], f);
+  const from = parseDateParam(q, "from", f), to = parseDateParam(q, "to", f);
+  if (from && to && from > to) f.to = "End date must not be before the start date.";
+  const one = (k: string): string | undefined => {
+    const all = q.getAll(k);
+    if (all.length > 1) { f[k] = "Send this only once."; return undefined; }
+    return all[0];
+  };
+  let limit = 100;
+  const lim = one("limit");
+  if (lim !== undefined) {
+    if (!/^\d{1,4}$/.test(lim) || Number(lim) < 1 || Number(lim) > TX_PAGE_MAX) f.limit = `Use a whole number from 1 to ${TX_PAGE_MAX}.`;
+    else limit = Number(lim);
+  }
+  const cursor = one("cursor");
+  if (cursor !== undefined && !/^\d{1,7}$/.test(cursor)) f.cursor = "Invalid cursor.";
+  const accountId = one("accountId");
+  if (accountId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId)) f.accountId = "Invalid account.";
+  const kind = one("kind");
+  if (kind !== undefined && !["income", "expense", "transfer"].includes(kind)) f.kind = "Use income, expense or transfer.";
+  const category = one("category");
+  if (category !== undefined && (category.length < 1 || category.length > 80)) f.category = "Use 1 to 80 characters.";
+  if (Object.keys(f).length) return { ok: false, fields: f };
+  return { ok: true, value: { from, to, limit, cursor, accountId, kind: kind as TxPageQuery["kind"], category } };
+}
+
 const routes: Route[] = [
-  { method: "GET", re: /^finance\/snapshot$/, handle: async (c) => {
-    const [accounts, transactions, categories, budgets, bills, settings] = await Promise.all([
-      c.finance.accounts.list(), c.finance.transactions.list(), c.finance.categories.list(),
-      c.finance.budgets.list(), c.finance.bills.list(), c.settings.get(),
+  { method: "GET", re: /^finance\/snapshot$/, handle: async (c, a) => {
+    const f: Fields = {};
+    unknownKeys(a.query, ["since"], f);
+    const since = parseDateParam(a.query, "since", f);
+    if (Object.keys(f).length) return fail(400, "invalid_input", "Fix the highlighted fields and try again.", f);
+    // Dengan `since`: transaksi hanya sejak tanggal itu + saldo awal akun dikoreksi (saldo tetap benar) + metadata riwayat.
+    const [win, categories, budgets, bills, settings] = await Promise.all([
+      since ? c.finance.transactions.window(since) : Promise.all([c.finance.accounts.list(), c.finance.transactions.list()]).then(([accounts, transactions]) => ({ accounts, transactions, history: undefined })),
+      c.finance.categories.list(), c.finance.budgets.list(), c.finance.bills.list(), c.settings.get(),
     ]);
-    return ok({ accounts, transactions, categories, budgets, bills, settings });
+    return ok({ accounts: win.accounts, transactions: win.transactions, categories, budgets, bills, settings, ...(win.history ? { history: win.history } : {}) });
+  } },
+  // Riwayat berhalaman (terbaru dulu), hanya milik pemilik sesi (RLS). Satu transfer = satu item.
+  { method: "GET", re: /^transactions$/, handle: async (c, a) => {
+    const q = parseTxQuery(a.query);
+    if (!q.ok) return fail(400, "invalid_input", "Fix the highlighted fields and try again.", q.fields);
+    return ok(await c.finance.transactions.page(q.value));
   } },
   { method: "POST", re: /^accounts$/, body: accountCreate, handle: async (c, a) => ok(await c.finance.accounts.create(a.body as Omit<Account, "id">), 201) },
   { method: "PATCH", re: /^accounts\/([^/]+)$/, body: accountPatch, handle: async (c, a) => ok(await c.finance.accounts.update(a.params[0], a.body as Partial<Account>)) },
@@ -178,7 +230,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
   }
   const params = (route.re.exec(path) ?? []).slice(1);
   try {
-    return await route.handle(ctx, { params, body });
+    return await route.handle(ctx, { params, body, query: url.searchParams });
   } catch (e) {
     return repoErrorResponse(e);
   }

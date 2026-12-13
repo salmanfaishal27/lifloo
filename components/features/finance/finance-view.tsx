@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Alert, Empty, PageHead, Stat, Tabs, Widget } from "@/components/ui/blocks";
+import { Alert, PageHead, Stat, Tabs, Widget } from "@/components/ui/blocks";
 import { HealthTab } from "./health/health-tab";
 import { OverallBadge } from "./health/shared";
 import { healthSummaryLine } from "./health/health-widget";
@@ -13,45 +13,16 @@ import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import {
-  accountBalance, budgetPercent, budgetStatus, formatNumber, goalProgress, monthOf, rp,
-  monthLabel, prevMonth, spentInCategory, sumByKind, totalBalance, type Transaction,
+  accountBalance, budgetPercent, budgetStatus, goalProgress, rp,
+  monthLabel, spentInCategory, sumByKind, totalBalance,
 } from "@/lib/domain";
 import { userMessage } from "@/lib/repositories/errors";
 import { PURPOSE_LABELS, useFinanceDialogs } from "./dialogs";
 import { SetupPanel } from "./setup-panel";
+import { TransactionsTab } from "./transactions-tab";
 
 export type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori" | "health";
 const range = (m: string) => [`${m}-01`, `${m}-31`] as const;
-
-function TxRow({ t }: { t: Transaction }) {
-  const { fmt } = useApp();
-  const { txDialog, accName } = useFinanceDialogs();
-  const dlg = useDialog();
-  const toast = useToast();
-  const { repos, refresh } = useApp();
-  const tr = t.kind === "transfer";
-  const sign = t.kind === "income" ? "+" : t.kind === "expense" ? "−" : "⇄";
-  return (
-    <div className="li">
-      <span style={{ width: 34, height: 34, borderRadius: 11, background: "#251d31", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ac2)", flex: "none" }}>
-        <Icon name={tr ? "swap" : t.kind === "income" ? "trend" : "wallet"} size={17} />
-      </span>
-      <div className="grow">
-        <div className="t">{t.note || "(no note)"}</div>
-        <div className="s">{fmt(t.date)} · {tr ? `${accName(t.accountId)} → ${accName(t.toAccountId)}` : `${accName(t.accountId)} · ${t.category}${t.subcategory ? ` › ${t.subcategory}` : ""}`}</div>
-      </div>
-      <div style={{ textAlign: "right" }}>
-        <b style={{ fontSize: 14 }}>{sign} {formatNumber(t.amount)}</b>
-        <div className="s">{tr ? "Transfer · not income/expense" : t.kind === "income" ? "Income" : "Expense"}</div>
-      </div>
-      <button type="button" className="ibtn" onClick={() => txDialog(t.id)} aria-label={`Edit transaction ${t.note}`}><Icon name="edit" size={16} /></button>
-      <button type="button" className="ibtn" aria-label={`Delete transaction ${t.note}`}
-        onClick={() => dlg.confirm("Delete transaction?", <><b>{t.note || "Transaction"}</b> ({rp(t.amount)}, {fmt(t.date)}) will be deleted and the account balance recalculated. This cannot be undone.</>, "Delete", async () => {
-          await repos.transactions.remove(t.id); await refresh(); toast("Transaction deleted", "trash");
-        })}><Icon name="trash" size={16} /></button>
-    </div>
-  );
-}
 
 function WeekBars({ month }: { month: string }) {
   const { data } = useApp();
@@ -80,7 +51,7 @@ function WeekBars({ month }: { month: string }) {
 }
 
 export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: { initialTab?: FTab; initialCategory?: string }) {
-  const { data, repos, refresh, month: MONTH } = useApp();
+  const { data, repos, refresh, fmt, month: MONTH } = useApp();
   const fh = useFinancialHealth();
   const dlg = useDialog();
   const toast = useToast();
@@ -179,7 +150,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
             <section className="w" key={a.id} style={a.archived ? { opacity: 0.8 } : undefined} aria-label={a.name}>
               <div className="wh"><div><h2>{a.name}</h2><p>{a.type}{a.archived ? " · Archived" : ""}</p></div>{a.archived ? <Badge kind="mu" icon="arch">Archived</Badge> : <Badge kind={a.purpose === "emergency" ? "ac" : "mu"} icon={a.purpose === "emergency" ? "shield" : a.purpose === "spendable" ? "wallet" : "dot"}>{PURPOSE_LABELS[a.purpose]}</Badge>}</div>
               <Stat label="Current balance" value={rp(accountBalance(a, data.transactions))} />
-              <p className="sub" style={{ margin: "8px 0" }}>Opening balance {rp(a.openingBalance)} + related transactions · Purpose: {PURPOSE_LABELS[a.purpose]}</p>
+              <p className="sub" style={{ margin: "8px 0" }}>{data.history?.truncated ? `Balance before ${fmt(data.history.windowStart)}` : "Opening balance"} {rp(a.openingBalance)} + related transactions · Purpose: {PURPOSE_LABELS[a.purpose]}</p>
               <div style={{ display: "flex", gap: 8 }}>
                 <button type="button" className="btn sm" onClick={() => d.accountDialog(a.id)}><Icon name="edit" size={14} /> Edit</button>
                 <button type="button" className="btn sm" onClick={() => {
@@ -196,46 +167,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
     );
   }
 
-  if (tab === "transaksi") {
-    const l = data.transactions
-      .filter((t) => (f.p === "semua" || monthOf(t.date) === f.p) && (!f.a || t.accountId === f.a || t.toAccountId === f.a) && (!f.t || t.kind === f.t) && (!f.c || t.category === f.c)
-        && (!f.q || (t.note + t.category + t.subcategory).toLowerCase().includes(f.q.toLowerCase())))
-      .sort((a, b) => b.date.localeCompare(a.date));
-    const i = l.filter((t) => t.kind === "income").reduce((a, t) => a + t.amount, 0);
-    const e = l.filter((t) => t.kind === "expense").reduce((a, t) => a + t.amount, 0);
-    return (
-      <>
-        {head}
-        <div className="fbar">
-          <div className="fld" style={{ margin: 0, flex: "1 1 150px" }}>
-            <label htmlFor="fp" className="sr">Period</label>
-            <select id="fp" className="in" value={f.p} onChange={(ev) => setF({ ...f, p: ev.target.value })}>
-              <option value={MONTH}>{monthLabel(MONTH)}</option><option value={prevMonth(MONTH)}>{monthLabel(prevMonth(MONTH))}</option><option value="semua">All periods</option>
-            </select>
-          </div>
-          <select className="in" aria-label="Account" value={f.a} onChange={(ev) => setF({ ...f, a: ev.target.value })}>
-            <option value="">All accounts</option>{data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-          <select className="in" aria-label="Type" value={f.t} onChange={(ev) => setF({ ...f, t: ev.target.value })}>
-            <option value="">All types</option><option value="income">Income</option><option value="expense">Expense</option><option value="transfer">Transfer</option>
-          </select>
-          <select className="in" aria-label="Category" value={f.c} onChange={(ev) => setF({ ...f, c: ev.target.value })}>
-            <option value="">All categories</option>{data.categories.map((c) => <option key={c.name}>{c.name}</option>)}
-          </select>
-          <input className="in" type="search" value={f.q} placeholder="Search notes…" aria-label="Search transactions" onChange={(ev) => setF({ ...f, q: ev.target.value })} />
-        </div>
-        <div className="stats" style={{ marginBottom: 12 }}>
-          <Stat label="Filtered results" value={`${l.length} ${l.length === 1 ? "transaction" : "transactions"}`} /><Stat label="Income" value={rp(i)} /><Stat label="Expenses" value={rp(e)} />
-        </div>
-        <section className="w" aria-label="Transaction list">
-          <div className="list">
-            {l.map((t) => <TxRow key={t.id} t={t} />)}
-            {!l.length && <Empty>No transactions match the filters. <button type="button" className="btn sm" onClick={() => setF({ p: MONTH, a: "", t: "", c: "", q: "" })}>Reset filters</button></Empty>}
-          </div>
-        </section>
-      </>
-    );
-  }
+  if (tab === "transaksi") return <TransactionsTab f={f} setF={setF} head={head} />;
 
   if (tab === "anggaran") {
     const buds = data.budgets.filter((b) => b.month === MONTH);
@@ -309,8 +241,9 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
                     <button type="button" className="ibtn" aria-label={`Delete category ${c.name}`} onClick={() => {
                       const n = data.transactions.filter((x) => x.category === c.name).length;
                       const hasBud = data.budgets.some((b) => b.category === c.name);
+                      const older = data.history?.truncated ? " Older history is checked when you confirm." : "";
                       if (n || hasBud) { toast(`"${c.name}" cannot be deleted: used by ${n} ${n === 1 ? "transaction" : "transactions"}${hasBud ? " and one budget" : ""}.`, "alert"); return; }
-                      dlg.confirm("Delete category?", <>Category <b>{c.name}</b> is unused and will be deleted.</>, "Delete", async () => { await repos.categories.remove(c.name); await refresh(); });
+                      dlg.confirm("Delete category?", <>Category <b>{c.name}</b> has no transactions in the loaded period and will be deleted.{older}</>, "Delete", async () => { await repos.categories.remove(c.name); await refresh(); });
                     }}><Icon name="trash" size={16} /></button>
                   </div>
                 ))}

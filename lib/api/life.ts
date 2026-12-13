@@ -3,6 +3,7 @@
  * (tanggal masa depan, batas nominal, kepemilikan) ditegakkan ulang oleh adapter dan database.
  */
 import type { Asset, Goal, Habit, JournalEntry } from "../domain/types";
+import { isValidDate } from "../domain/time";
 import type { HealthOps } from "../domain/health";
 import type { ApiContext, Route } from "./router";
 import { fail, json } from "./http";
@@ -55,9 +56,11 @@ const healthLog = nested(object({ kind: oneOf("weight", "sleep", "exercise"), va
 const healthApply = object({ logs: arr(healthLog, 20) }, { water: num(0, 20) });
 
 export const lifeRoutes: Route[] = [
-  { method: "GET", re: /^life\/snapshot$/, handle: async (c: ApiContext) => {
+  { method: "GET", re: /^life\/snapshot$/, handle: async (c: ApiContext, a) => {
+    const since = a.query.get("checkinsSince");
+    if (since !== null && !(/^\d{4}-\d{2}-\d{2}$/.test(since) && isValidDate(since))) return fail(400, "invalid_input", "Fix the highlighted fields and try again.", { checkinsSince: "Use a valid date (YYYY-MM-DD)." });
     const [habits, checkins, goals, journal, assets, health] = await Promise.all([
-      c.life.habits.list(), c.life.checkins.list(), c.life.goals.list(), c.life.journal.list(), c.life.assets.list(), c.life.health.get(),
+      c.life.habits.list(), c.life.checkins.list(since ?? undefined), c.life.goals.list(), c.life.journal.list(), c.life.assets.list(), c.life.health.get(),
     ]);
     return ok({ habits, checkins, goals, journal, assets, health });
   } },

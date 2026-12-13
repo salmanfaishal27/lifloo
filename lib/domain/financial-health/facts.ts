@@ -1,6 +1,6 @@
 import { accountBalance, activeAccounts } from "../finance";
 import { addDays, diffDays, parseDate, toIso } from "../time";
-import type { Account, Bill, Budget, Category, Goal, Transaction } from "../types";
+import type { Account, Bill, Budget, Category, Goal, HistoryMeta, Transaction } from "../types";
 import type { AccountFacts, BillFacts, CategoryFacts, HealthFacts, HealthPeriod } from "./types";
 
 /** Data mentah yang dibaca aturan (bentuk sama dengan sebagian `Snapshot`). */
@@ -11,6 +11,8 @@ export interface HealthSource {
   budgets: readonly Budget[];
   bills: readonly Bill[];
   goals?: readonly Goal[];
+  /** Snapshot berjendela: tanggal transaksi tertua yang sebenarnya (riwayat penuh) dipakai untuk historyDays & cakupan bulan. */
+  history?: Pick<HistoryMeta, "firstTxDate">;
 }
 
 export function daysInMonthOf(date: string): number {
@@ -47,7 +49,9 @@ const sum = (xs: readonly Transaction[]) => xs.reduce((s, t) => s + t.amount, 0)
 export function buildHealthFacts(src: HealthSource, today: string): HealthFacts {
   const p = healthPeriod(today);
   const txs = src.transactions.filter((t) => t.date <= today);
-  const first = txs.reduce<string | null>((m, t) => (m === null || t.date < m ? t.date : m), null);
+  const firstInData = txs.reduce<string | null>((m, t) => (m === null || t.date < m ? t.date : m), null);
+  const known = src.history?.firstTxDate;
+  const first = known && known <= today && (firstInData === null || known < firstInData) ? known : firstInData;
   const historyDays = first ? diffDays(today, first) + 1 : 0;
 
   const inRange = (t: Transaction, a: string, b: string) => t.date >= a && t.date <= b;

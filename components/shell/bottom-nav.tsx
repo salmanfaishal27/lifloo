@@ -35,7 +35,7 @@ export function BottomNav() {
       {BOTTOM_NAV.map((slug) => {
         const n = NAV.find((x) => x.slug === slug)!;
         return (
-          <Link key={slug} href={`/${slug}`} aria-current={path === `/${slug}` ? "page" : undefined}>
+          <Link prefetch={false} key={slug} href={`/${slug}`} aria-current={path === `/${slug}` ? "page" : undefined}>
             <Icon name={n.icon} size={21} /><span>{n.label}</span>
           </Link>
         );

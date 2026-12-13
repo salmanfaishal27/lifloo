@@ -78,9 +78,9 @@ export function createSupabaseHabits(db: SupabaseClient, deps: HabitDeps = {}): 
   };
 
   const checkins: Repositories["checkins"] = {
-    async list() {
+    async list(since) {
       const rows = await fetchAll<Row>((a, b) =>
-        db.from("habit_checkins").select("*").order("checkin_date").order("created_at").order("id").range(a, b), "checkins.list");
+        (since ? db.from("habit_checkins").select("*").gte("checkin_date", since) : db.from("habit_checkins").select("*")).order("checkin_date").order("created_at").order("id").range(a, b), "checkins.list");
       return rows.map(checkinOf);
     },
     async add(c) {

@@ -9,7 +9,7 @@
 import type { SuggestionDismissal } from "../domain/financial-health/dismissals";
 import type {
   Account, AgendaItem, Asset, BackupRecord, Bill, Budget, Category, Goal, Habit, HabitCheckin,
-  HealthData, InboxItem, JobApplication, JournalEntry, Note, Snapshot, Task, Transaction, Workspace,
+  HealthData, HistoryMeta, InboxItem, JobApplication, JournalEntry, Note, Snapshot, Task, Transaction, TxKind, Workspace,
 } from "../domain/types";
 
 type WithoutId<T extends { id: string }> = Omit<T, "id">;
@@ -24,7 +24,30 @@ export interface CrudRepository<T extends { id: string }> {
 
 /* Keuangan → Google Sheets */
 export type AccountRepository = CrudRepository<Account>;
-export type TransactionRepository = CrudRepository<Transaction>;
+/** Jendela transaksi untuk snapshot: akun dengan saldo awal dikoreksi (lihat domain/history.ts). */
+export interface HistoryWindow { accounts: Account[]; transactions: Transaction[]; history: HistoryMeta }
+export interface TxPageQuery {
+  /** Tanggal YYYY-MM-DD, inklusif. */
+  from?: string;
+  to?: string;
+  /** Transaksi yang melibatkan akun ini (termasuk sebagai tujuan transfer). */
+  accountId?: string;
+  kind?: TxKind;
+  /** Nama kategori induk (termasuk subkategorinya). */
+  category?: string;
+  /** 1..TX_PAGE_MAX. */
+  limit: number;
+  /** Dari `nextCursor` halaman sebelumnya. */
+  cursor?: string;
+}
+export interface TxPage { items: Transaction[]; nextCursor: string | null }
+export const TX_PAGE_MAX = 500;
+export interface TransactionRepository extends CrudRepository<Transaction> {
+  /** Transaksi bertanggal >= `from` + akun dengan saldo awal dikoreksi + metadata riwayat. Saldo tidak berubah dibanding riwayat penuh. */
+  window(from: string): Promise<HistoryWindow>;
+  /** Riwayat berhalaman, terbaru dulu (tanggal turun). Satu transfer = satu item. */
+  page(q: TxPageQuery): Promise<TxPage>;
+}
 export type BillRepository = CrudRepository<Bill>;
 export interface CategoryRepository {
   list(): Promise<Category[]>;
@@ -49,7 +72,8 @@ export interface AgendaRepository {
 /* Habit, Goals → Google Sheets (usulan) */
 export type HabitRepository = CrudRepository<Habit>;
 export interface CheckinRepository {
-  list(): Promise<HabitCheckin[]>;
+  /** `since` (YYYY-MM-DD) = hanya check-in pada/ setelah tanggal itu; kosong = semua. */
+  list(since?: string): Promise<HabitCheckin[]>;
   add(c: HabitCheckin): Promise<HabitCheckin>;
   remove(habitId: string, date: string): Promise<void>;
   removeAllForHabit(habitId: string): Promise<void>;
@@ -113,16 +137,30 @@ export interface Repositories {
   workspace: WorkspaceRepository;
 }
 
-/** Memuat seluruh data untuk satu render UI. */
-export async function loadSnapshot(r: Repositories): Promise<Snapshot> {
-  const [accounts, transactions, categories, budgets, bills, tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace] =
+export interface SnapshotOptions {
+  /** Muat transaksi hanya sejak tanggal ini; akun dikembalikan dengan saldo awal terkoreksi dan `history` terisi. */
+  windowStart?: string;
+  /** Muat check-in hanya sejak tanggal ini. */
+  checkinsSince?: string;
+}
+
+/** Memuat seluruh data untuk satu render UI. Tanpa `opts` = riwayat penuh (mode memory, tes). */
+export async function loadSnapshot(r: Repositories, opts: SnapshotOptions = {}): Promise<Snapshot> {
+  // `window()` dipanggil PERTAMA (sinkron) agar adapter yang berbagi satu permintaan tahu jendelanya sebelum list() lain berjalan.
+  const win = opts.windowStart ? r.transactions.window(opts.windowStart) : null;
+  const [w, accountsAll, transactionsAll, categories, budgets, bills, tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace] =
     await Promise.all([
-      r.accounts.list(), r.transactions.list(), r.categories.list(), r.budgets.list(), r.bills.list(),
-      r.tasks.list(), r.inbox.list(), r.agenda.list(), r.habits.list(), r.checkins.list(), r.goals.list(),
+      win, win ? null : r.accounts.list(), win ? null : r.transactions.list(), r.categories.list(), r.budgets.list(), r.bills.list(),
+      r.tasks.list(), r.inbox.list(), r.agenda.list(), r.habits.list(), r.checkins.list(opts.checkinsSince), r.goals.list(),
       r.journal.list(), r.notes.list(), r.assets.list(), r.health.get(), r.growth.skills(),
       r.growth.applications(), r.workspace.get(),
     ]);
-  return { accounts, transactions, categories, budgets, bills, tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace };
+  const accounts = w ? w.accounts : accountsAll!;
+  const transactions = w ? w.transactions : transactionsAll!;
+  return {
+    accounts, transactions, categories, budgets, bills, tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace,
+    ...(w ? { history: w.history } : {}),
+  };
 }
 
 /**

@@ -26,6 +26,11 @@ export interface Account {
   purpose: AccountPurpose;
   /** Saldo awal. Saldo saat ini dihitung dari saldo awal + transaksi (lib/domain/finance.ts). */
   openingBalance: number;
+  /**
+   * Hanya pada snapshot berjendela: saldo awal SEBENARNYA (tersimpan di database). `openingBalance` di snapshot berjendela
+   * = saldo sebelum `history.windowStart`. Form edit akun HARUS memakai nilai ini, bukan `openingBalance`.
+   */
+  trueOpeningBalance?: number;
   archived?: boolean;
 }
 
@@ -258,8 +263,23 @@ export interface Workspace {
   devices: Device[];
 }
 
+/**
+ * Metadata jendela riwayat transaksi pada snapshot. `transactions` hanya memuat tanggal >= `windowStart`;
+ * `accounts[].openingBalance` sudah DIKOREKSI menjadi "saldo sebelum windowStart" supaya
+ * `accountBalance(acc, transactions)` tetap sama dengan saldo sebenarnya. Riwayat lama lewat GET /api/v1/transactions.
+ */
+export interface HistoryMeta {
+  windowStart: string;
+  /** Ada transaksi tersimpan sebelum windowStart (riwayat lebih lama daripada yang dimuat). */
+  truncated: boolean;
+  /** Tanggal transaksi tertua yang tersimpan (seluruh riwayat), null bila belum ada. */
+  firstTxDate: string | null;
+}
+
 /** Seluruh data yang dimuat UI. */
 export interface Snapshot {
+  /** Hanya ada bila snapshot dimuat dengan jendela (mode supabase). Tanpa ini `transactions` = seluruh riwayat. */
+  history?: HistoryMeta;
   accounts: Account[];
   transactions: Transaction[];
   categories: Category[];

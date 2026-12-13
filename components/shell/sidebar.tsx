@@ -14,7 +14,7 @@ export function Sidebar() {
       {NAV.map((n, i) => (
         <Fragment key={n.slug}>
           {(i === 6 || i === 11) && <div className="sep" role="presentation" />}
-          <Link href={`/${n.slug}`} className="nav" aria-current={path === `/${n.slug}` ? "page" : undefined}>
+          <Link prefetch={false} href={`/${n.slug}`} className="nav" aria-current={path === `/${n.slug}` ? "page" : undefined}>
             <Icon name={n.icon} size={19} />
             <span>{n.label}</span>
             {n.phase2 && <span className="tag">Phase 2</span>}

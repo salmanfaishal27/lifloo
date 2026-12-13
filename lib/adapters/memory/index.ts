@@ -6,8 +6,9 @@
 import type {
   BackupRecord, Budget, Category, HealthData, Snapshot, Workspace,
 } from "../../domain/types";
+import { historyMeta, matchesTxFilter, rebaseAccounts, sortNewestFirst, netEffect } from "../../domain/history";
 import type {
-  CrudRepository, Repositories,
+  CrudRepository, Repositories, TransactionRepository,
 } from "../../repositories";
 import { createSeed } from "./seed";
 import { createMemoryDismissals } from "./dismissals";
@@ -47,11 +48,29 @@ export function createMemoryRepositories(seed: Snapshot = createSeed()): Reposit
   let health: HealthData = structuredClone(seed.health);
   let workspace: Workspace = structuredClone(seed.workspace);
   let backupCounter = 1000;
+  const accounts = memoryCrud(seed.accounts, "a");
+  const txCrud = memoryCrud(seed.transactions, "t");
+  const transactions: TransactionRepository = {
+    ...txCrud,
+    async window(from) {
+      const [accs, all] = await Promise.all([accounts.list(), txCrud.list()]);
+      const inWin = all.filter((t) => t.date >= from);
+      const balances = new Map(accs.map((a) => [a.id, a.openingBalance + netEffect(a.id, all)]));
+      const first = all.reduce<string | null>((m, t) => (m === null || t.date < m ? t.date : m), null);
+      return { accounts: rebaseAccounts(accs, balances, inWin), transactions: inWin, history: historyMeta(from, first) };
+    },
+    async page(q) {
+      const rows = sortNewestFirst((await txCrud.list()).filter((t) => matchesTxFilter(t, q)));
+      const off = q.cursor ? Number(q.cursor) : 0;
+      const items = rows.slice(off, off + q.limit);
+      return { items, nextCursor: off + q.limit < rows.length ? String(off + q.limit) : null };
+    },
+  };
 
   return {
     dismissals: createMemoryDismissals(),
-    accounts: memoryCrud(seed.accounts, "a"),
-    transactions: memoryCrud(seed.transactions, "t"),
+    accounts,
+    transactions,
     bills: memoryCrud(seed.bills, "c"),
     tasks: memoryCrud(seed.tasks, "k"),
     inbox: memoryCrud(seed.inbox, "i"),
@@ -91,7 +110,7 @@ export function createMemoryRepositories(seed: Snapshot = createSeed()): Reposit
       },
     },
     checkins: {
-      list: async () => structuredClone(checkins),
+      list: async (since) => structuredClone(since ? checkins.filter((c) => c.date >= since) : checkins),
       async add(c) {
         if (!checkins.some((x) => x.habitId === c.habitId && x.date === c.date)) checkins = [...checkins, { ...c }];
         return { ...c };

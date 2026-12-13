@@ -44,7 +44,7 @@ export function FinancialHealthWidget() {
           <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 2 }}>{top.title}</div>
         </div>
       )}
-      <Link href="/finance?tab=health" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Open Financial health <Icon name="chr" size={14} /></Link>
+      <Link prefetch={false} href="/finance?tab=health" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Open Financial health <Icon name="chr" size={14} /></Link>
     </>
   );
 }

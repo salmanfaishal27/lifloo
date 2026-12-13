@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createContainer, type Container } from "@/lib/container";
 import type { DataMode } from "@/lib/data-mode";
 import {
-  buildCheckinSet, formatDate, getToday, monthOf, type CheckinSet, type Snapshot, type SuggestionDismissal, type WidgetPref,
+  CHECKIN_WINDOW_DAYS, addDays, buildCheckinSet, formatDate, getToday, monthOf, type CheckinSet, type Snapshot, type SuggestionDismissal, type WidgetPref,
 } from "@/lib/domain";
 import { mergeLayout } from "@/lib/domain/layout";
 import { loadSnapshot, type Repositories } from "@/lib/repositories";
@@ -50,8 +50,11 @@ export interface AppProviderProps {
 }
 
 export function AppProvider({ children, mode = "memory", implicit = false, initial, today }: AppProviderProps) {
+  // Snapshot berjendela (supabase): muat ulang memakai jendela yang sama agar payload & saldo konsisten.
+  const [snapOpts] = useState(() => (initial?.history && today
+    ? { windowStart: initial.history.windowStart, checkinsSince: addDays(today, -CHECKIN_WINDOW_DAYS) } : {}));
   const [container] = useState<Container>(() => createContainer({
-    mode, initial,
+    mode, initial, checkinsSince: "checkinsSince" in snapOpts ? snapOpts.checkinsSince : undefined,
     onUnauthenticated: () => { if (typeof window !== "undefined") window.location.assign("/login?reason=expired"); },
   }));
   const [data, setData] = useState<Snapshot>(container.initial);
@@ -77,8 +80,8 @@ export function AppProvider({ children, mode = "memory", implicit = false, initi
   }, [toast]);
 
   const refresh = useCallback(async () => {
-    setData(await loadSnapshot(reposRef.current));
-  }, []);
+    setData(await loadSnapshot(reposRef.current, snapOpts));
+  }, [snapOpts]);
 
   // Tata letak Overview disimpan di perangkat (seperti mockup) setelah hidrasi.
   useEffect(() => {

@@ -31,6 +31,8 @@ export interface ContainerOptions extends Pick<HttpOptions, "fetch" | "base" | "
   mode?: DataMode;
   /** Wajib untuk `supabase`: snapshot yang dimuat server (slice 1 + 2 dari database). */
   initial?: Snapshot;
+  /** Check-in dibaca hanya sejak tanggal ini (sama dengan snapshot awal server). */
+  checkinsSince?: string;
 }
 
 export function createContainer(opts: ContainerOptions = {}): Container {
@@ -45,8 +47,8 @@ export function createContainer(opts: ContainerOptions = {}): Container {
   const memory: Repositories = { ...createMemoryRepositories(createEmptySeed()), dismissals: createLocalStorageDismissals() };
 
   if (!opts.initial) throw new Error("DATA_MODE=supabase membutuhkan snapshot awal dari server.");
-  const http = createHttpFinance(opts);
-  const life = createHttpLife(opts);
+  const http = createHttpFinance({ ...opts, windowStart: opts.initial.history?.windowStart });
+  const life = createHttpLife({ ...opts, checkinsSince: opts.checkinsSince });
   const repositories: Repositories = {
     ...memory, ...createNotConnectedRepositories(), ...http.repos, ...life.repos,
     workspace: createHybridWorkspace(http.settings, guardLocalWorkspace(memory.workspace)),
