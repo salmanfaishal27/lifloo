@@ -132,6 +132,20 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     return null;
   }
 
+  /** Tiruan view v_account_balances: saldo awal + transaksi aktif (transfer in/out). */
+  function balanceView(): Row[] {
+    return tbl("accounts").map((a) => {
+      let bal = Number(a.opening_balance ?? 0);
+      for (const t of tbl("transactions")) {
+        if (t.account_id !== a.id || t.archived_at) continue;
+        const amt = Number(t.amount);
+        if (t.type === "income" || (t.type === "transfer" && t.transfer_direction === "in")) bal += amt;
+        else bal -= amt;
+      }
+      return { account_id: a.id, owner_id: a.owner_id, name: a.name, balance: bal };
+    });
+  }
+
   class Q implements PromiseLike<Result> {
     private op: "select" | "insert" | "update" | "delete" = "select";
     private filters: ((r: Row) => boolean)[] = [];
@@ -150,6 +164,18 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     eq(c: string, v: unknown) { this.filters.push((r) => r[c] === v); return this; }
     neq(c: string, v: unknown) { this.filters.push((r) => r[c] !== v); return this; }
     is(c: string, v: null) { this.filters.push((r) => (r[c] ?? null) === v); return this; }
+    gte(c: string, v: unknown) { this.filters.push((r) => (r[c] as string | number) >= (v as string | number)); return this; }
+    lte(c: string, v: unknown) { this.filters.push((r) => (r[c] as string | number) <= (v as string | number)); return this; }
+    /** Hanya bentuk "col.is.null,col.eq.val" (daftar OR sederhana). */
+    or(expr: string) {
+      const conds = expr.split(",").map((p) => {
+        const [c, op, ...v] = p.split(".");
+        const val = v.join(".");
+        return (r: Row) => (op === "is" && val === "null" ? (r[c] ?? null) === null : op === "eq" ? String(r[c]) === val : false);
+      });
+      this.filters.push((r) => conds.some((f) => f(r)));
+      return this;
+    }
     in(c: string, vs: unknown[]) { this.filters.push((r) => vs.includes(r[c])); return this; }
     order(col: string, o?: { ascending?: boolean }) { this.orders.push({ col, asc: o?.ascending !== false }); return this; }
     range(a: number, b: number) { this.rng = [a, b]; return this; }
@@ -175,7 +201,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       if (this.op !== "select") writes.push({ table: this.table, op: this.op, payload: this.payload });
       const visible = (r: Row) => r.owner_id === FAKE_USER && this.filters.every((f) => f(r));
       if (this.op === "select") {
-        let rows = tbl(this.table).filter(visible);
+        let rows = (this.table === "v_account_balances" ? balanceView() : tbl(this.table)).filter(visible);
         for (const o of [...this.orders].reverse()) {
           rows = [...rows].sort((a, b) => {
             const x = a[o.col], y = b[o.col];

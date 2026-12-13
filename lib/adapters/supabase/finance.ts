@@ -13,8 +13,9 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Account, AccountType, Bill, Budget, Category, Transaction } from "../../domain/types";
-import { todayInJakarta } from "../../domain/time";
-import type { FinanceRepositories } from "../../repositories";
+import { historyMeta, rebaseAccounts } from "../../domain/history";
+import { isValidDate as isDate, todayInJakarta } from "../../domain/time";
+import { TX_PAGE_MAX, type FinanceRepositories } from "../../repositories";
 import {
   ConflictError, InvalidInputError, NotFoundError, UnavailableError,
 } from "../../repositories/errors";
@@ -89,6 +90,24 @@ function billOf(r: Row, idx: CatIndex): Bill {
   const name = namesOfCategoryId(r.category_id, idx).category || (r.category_id ? namesOfCategoryId(r.category_id, idx).subcategory : "");
   if (name) b.category = name;
   return b;
+}
+
+/** Baris transaksi (urut sumber) -> domain; dua baris transfer menjadi satu `Transaction` di posisi baris pertama. */
+function assembleTx(rows: Row[], idx: CatIndex): Transaction[] {
+  const out: Transaction[] = [];
+  const groups = new Map<string, { out?: Row; inn?: Row; at: number }>();
+  for (const r of rows) {
+    if (r.type !== "transfer") { out.push(txOf(r, idx)); continue; }
+    const g = str(r.transfer_group_id);
+    const e = groups.get(g) ?? { at: out.length };
+    if (r.transfer_direction === "out") e.out = r; else e.inn = r;
+    if (!groups.has(g)) { groups.set(g, e); out.push(undefined as unknown as Transaction); }
+  }
+  // Transfer: isi slot posisi pertama; sisi tak lengkap (tak seharusnya terjadi) dibuang.
+  for (const e of groups.values()) {
+    out[e.at] = e.out && e.inn ? transferOf(e.out, e.inn) : (undefined as unknown as Transaction);
+  }
+  return out.filter(Boolean);
 }
 
 const MAX = 1_000_000_000_000;
@@ -210,20 +229,63 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
         fetchAll<Row>((a, b) => db.from("transactions").select("*").is("archived_at", null)
           .order("tx_date", { ascending: false }).order("created_at", { ascending: false }).order("id").range(a, b), "transactions.list"),
       ]);
-      const out: Transaction[] = [];
-      const groups = new Map<string, { out?: Row; inn?: Row; at: number }>();
-      for (const r of rows) {
-        if (r.type !== "transfer") { out.push(txOf(r, idx)); continue; }
+      return assembleTx(rows, idx);
+    },
+
+    async window(from) {
+      if (!isDate(from)) throw new InvalidInputError("Invalid history window.");
+      const [idx, rows, accs, balRows, firstRes] = await Promise.all([
+        loadCategories(),
+        fetchAll<Row>((a, b) => db.from("transactions").select("*").is("archived_at", null).gte("tx_date", from)
+          .order("tx_date", { ascending: false }).order("created_at", { ascending: false }).order("id").range(a, b), "transactions.window"),
+        accounts.list(),
+        // Saldo sebenarnya dari view (agregasi di database) -> saldo awal terkoreksi; tanpa mengunduh riwayat lama.
+        fetchAll<Row>((a, b) => db.from("v_account_balances").select("account_id,balance").order("account_id").range(a, b), "accounts.balances"),
+        db.from("transactions").select("tx_date").is("archived_at", null).order("tx_date", { ascending: true }).limit(1),
+      ]);
+      if (firstRes.error) throw toRepoError(firstRes.error, "transactions.first");
+      const txs = assembleTx(rows, idx);
+      const balances = new Map(balRows.map((r) => [str(r.account_id), toSafeInt(r.balance, "v_account_balances.balance")]));
+      const firstRow = (firstRes.data as Row[] | null)?.[0];
+      return { accounts: rebaseAccounts(accs, balances, txs), transactions: txs, history: historyMeta(from, firstRow ? str(firstRow.tx_date) : null) };
+    },
+
+    async page(q) {
+      if (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > TX_PAGE_MAX) throw new InvalidInputError(`Limit must be between 1 and ${TX_PAGE_MAX}.`);
+      if ((q.from && !isDate(q.from)) || (q.to && !isDate(q.to))) throw new InvalidInputError("Invalid date.");
+      if (q.cursor !== undefined && !/^\d{1,7}$/.test(q.cursor)) throw new InvalidInputError("Invalid cursor.");
+      const off = q.cursor ? Number(q.cursor) : 0;
+      const idx = await loadCategories();
+      let qb = db.from("transactions").select("*").is("archived_at", null);
+      if (q.from) qb = qb.gte("tx_date", q.from);
+      if (q.to) qb = qb.lte("tx_date", q.to);
+      if (q.kind) qb = qb.eq("type", q.kind);
+      if (q.accountId) qb = qb.eq("account_id", q.accountId); // kedua sisi transfer cocok; pasangannya diambil di bawah
+      else qb = qb.or("transfer_direction.is.null,transfer_direction.eq.out"); // satu baris per transfer
+      if (q.category) {
+        const ids = idx.active.filter((c) => (!c.parent_id && c.name === q.category) || (c.parent_id && idx.byId.get(str(c.parent_id))?.name === q.category)).map((c) => str(c.id));
+        if (!ids.length) return { items: [], nextCursor: null };
+        qb = qb.in("category_id", ids);
+      }
+      const res = await qb.order("tx_date", { ascending: false }).order("created_at", { ascending: false }).order("id").range(off, off + q.limit);
+      const rows = unwrap(res as { data: Row[] | null; error: PgError | null }, "transactions.page");
+      const hasMore = rows.length > q.limit;
+      const pageRows = rows.slice(0, q.limit);
+      // Lengkapi pasangan transfer yang hanya ditemukan satu sisinya (filter akun).
+      const lone = new Map<string, Set<string>>();
+      for (const r of pageRows) if (r.type === "transfer") {
         const g = str(r.transfer_group_id);
-        const e = groups.get(g) ?? { at: out.length };
-        if (r.transfer_direction === "out") e.out = r; else e.inn = r;
-        if (!groups.has(g)) { groups.set(g, e); out.push(undefined as unknown as Transaction); }
+        (lone.get(g) ?? lone.set(g, new Set()).get(g)!).add(str(r.transfer_direction));
       }
-      // Transfer: isi slot posisi pertama; sisi tak lengkap (tak seharusnya terjadi) dibuang.
-      for (const e of groups.values()) {
-        out[e.at] = e.out && e.inn ? transferOf(e.out, e.inn) : (undefined as unknown as Transaction);
+      const missing = [...lone].filter(([, d]) => d.size < 2).map(([g]) => g);
+      const partners: Row[] = [];
+      for (let i = 0; i < missing.length; i += 100) {
+        const pr = await db.from("transactions").select("*").is("archived_at", null).in("transfer_group_id", missing.slice(i, i + 100));
+        partners.push(...unwrap(pr as { data: Row[] | null; error: PgError | null }, "transactions.partners"));
       }
-      return out.filter(Boolean);
+      const seen = new Set(pageRows.map((r) => str(r.id)));
+      const items = assembleTx([...pageRows, ...partners.filter((r) => !seen.has(str(r.id)))], idx);
+      return { items, nextCursor: hasMore ? String(off + q.limit) : null };
     },
 
     async create(input) {

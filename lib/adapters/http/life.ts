@@ -15,12 +15,17 @@ interface LifeData { habits: Habit[]; checkins: HabitCheckin[]; goals: Goal[]; j
 /** Riwayat goal yang dikirim dibatasi sama dengan jendela baca server (hemat body; riwayat lama tidak berubah). */
 const LOG_SEND = 200;
 
-export function createHttpLife(opts: HttpOptions = {}): { repos: LifeRepos; invalidate(): void } {
+export interface HttpLifeOptions extends HttpOptions {
+  /** Check-in hanya sejak tanggal ini (streak memeriksa maks. 400 hari; lihat CHECKIN_WINDOW_DAYS). */
+  checkinsSince?: string;
+}
+
+export function createHttpLife(opts: HttpLifeOptions = {}): { repos: LifeRepos; invalidate(): void } {
   const { call, newId, enc } = createCaller(opts);
 
   let inflight: Promise<LifeData> | null = null;
   const snapshot = (): Promise<LifeData> => {
-    if (!inflight) inflight = call<LifeData>("GET", "/life/snapshot").finally(() => { inflight = null; });
+    if (!inflight) inflight = call<LifeData>("GET", opts.checkinsSince ? `/life/snapshot?checkinsSince=${opts.checkinsSince}` : "/life/snapshot").finally(() => { inflight = null; });
     return inflight;
   };
   const invalidate = () => { inflight = null; };
@@ -62,7 +67,7 @@ export function createHttpLife(opts: HttpOptions = {}): { repos: LifeRepos; inva
       get: async () => (await snapshot()).health,
       async update(fn) {
         // Keadaan terbaru dari server -> fn -> hanya selisih (baris baru) yang dikirim; kunci per baris = aman diulang.
-        const cur = await call<LifeData>("GET", "/life/snapshot").then((s) => s.health);
+        const cur = await call<LifeData>("GET", opts.checkinsSince ? `/life/snapshot?checkinsSince=${opts.checkinsSince}` : "/life/snapshot").then((s) => s.health);
         const ops = healthOps(cur, fn(structuredClone(cur)), newId);
         if (!ops.logs.length && ops.water === undefined) return cur;
         return call<HealthData>("POST", "/health/apply", ops, true);
