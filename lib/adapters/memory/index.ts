@@ -42,7 +42,7 @@ function memoryCrud<T extends { id: string }>(initial: T[], prefix: string): Cru
   };
 }
 
-export function createMemoryRepositories(seed: Snapshot = createSeed()): Repositories {
+export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { today?: () => string } = {}): Repositories {
   let categories: Category[] = structuredClone(seed.categories);
   let budgets: Budget[] = structuredClone(seed.budgets);
   let checkins = structuredClone(seed.checkins);
@@ -69,12 +69,12 @@ export function createMemoryRepositories(seed: Snapshot = createSeed()): Reposit
   };
 
   const billCrud = memoryCrud(seed.bills, "c");
-  const tasks = createMemoryTasks(seed.tasks);
+  const tasks = createMemoryTasks(seed.tasks, deps);
   return {
     dismissals: createMemoryDismissals(),
     accounts,
     transactions,
-    bills: { ...billCrud, ...createMemoryBillPayments(billCrud, txCrud) },
+    bills: { ...billCrud, ...createMemoryBillPayments(billCrud, txCrud, deps) },
     tasks,
     inbox: createMemoryInbox(seed.inbox, tasks),
     habits: memoryCrud(seed.habits, "h"),

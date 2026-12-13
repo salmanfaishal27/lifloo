@@ -2,6 +2,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { pkOf, type TableName } from "../tables";
 import type { MonthTotal } from "../ledger";
 import type { RestoreTarget } from "../restore/target";
 import type { BackupRunRecord, DataSource, Row, RunsWriter } from "../types";
@@ -41,6 +42,17 @@ export async function seedSample(db: PGlite, owner = OWNER): Promise<void> {
       select '00000000-0000-4000-8000-0000000000d3', '${owner}', '2026-10-01', 'income', '00000000-0000-4000-8000-0000000000a9', c.id, 1000
       from public.categories c where c.id = '00000000-0000-4000-8000-0000000000c2';
     update public.accounts set archived_at = '2026-11-30T00:00:00Z', name = 'BCA Main' where id = '00000000-0000-4000-8000-0000000000a9';
+    -- Activities (migrasi 13): rantai tugas berulang dengan id anak < id induk (menguji urutan restore), subtugas, inbox, profil.
+    insert into public.tasks (id, owner_id, title, status, due_date, recur_freq, recur_interval, recur_source_id) values
+      ('00000000-0000-4000-8000-000000000f01', '${owner}', 'Rutin mingguan', 'done', '2026-12-01', 'weekly', 1, null),
+      ('00000000-0000-4000-8000-000000000e01', '${owner}', 'Rutin mingguan', 'done', '2026-12-08', 'weekly', 1, '00000000-0000-4000-8000-000000000f01'),
+      ('00000000-0000-4000-8000-000000000d01', '${owner}', 'Rutin mingguan', 'not_started', '2026-12-15', 'weekly', 1, '00000000-0000-4000-8000-000000000e01');
+    insert into public.task_subtasks (id, owner_id, task_id, title, done, sort_order) values
+      ('00000000-0000-4000-8000-000000000a01', '${owner}', '00000000-0000-4000-8000-000000000d01', 'Langkah 1', false, 0);
+    insert into public.inbox_items (id, owner_id, title, done, processed_task_id) values
+      ('00000000-0000-4000-8000-000000000b01', '${owner}', 'Catatan terbuka', false, null),
+      ('00000000-0000-4000-8000-000000000b02', '${owner}', 'Catatan diproses', true, '00000000-0000-4000-8000-000000000d01');
+    insert into public.profiles (owner_id, display_name) values ('${owner}', 'Pemilik Uji') on conflict (owner_id) do nothing;
   `);
 }
 
@@ -56,7 +68,7 @@ export class PgSource implements DataSource, RunsWriter {
   fetchPage(table: string, afterId: string | null, limit: number): Promise<Row[]> {
     this.pageCalls.push({ table, afterId, limit });
     return withRole(this.db, async () => {
-      const r = await this.db.query<{ j: Row }>(`select to_jsonb(t) j from public.${table} t where ($1::uuid is null or id > $1::uuid) order by id limit $2`, [afterId, limit]);
+      const r = await this.db.query<{ j: Row }>(`select to_jsonb(t) j from public.${table} t where ($1::uuid is null or ${pkOf(table as TableName)} > $1::uuid) order by ${pkOf(table as TableName)} limit $2`, [afterId, limit]);
       return r.rows.map((x) => x.j);
     });
   }

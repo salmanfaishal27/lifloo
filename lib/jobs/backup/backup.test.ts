@@ -161,7 +161,7 @@ describe("CSV & ZIP", () => {
     const csv = tableToCsv([{ b: 1, a: "x" }, { b: 2, a: null }]);
     expect(csv).toBe("﻿a,b\r\nx,1\r\n,2\r\n");
   });
-  it("ZIP berisi 18 CSV yang dapat dibuka kembali (CRC valid)", async () => {
+  it("ZIP berisi satu CSV per tabel yang dapat dibuka kembali (CRC valid)", async () => {
     const { data } = await readAllTables(memSource(small()));
     const zip = makeCsvZip(data, new Date("2026-12-13T00:00:00Z"));
     const eocd = zip.length - 22;

@@ -60,6 +60,8 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     inbox_items: () => ({ done: false, processed_task_id: null }),
   };
   const todayStr = opts.today ?? "2026-12-13";
+  /** id penerus tagihan (di database: md5 turunan); di fake cukup id valid yang deterministik. */
+  const nextBillIdOf = (id: string) => `bbbbbbbb${id.slice(8)}`;
 
   /** Trigger tasks_sync_status: completed_at mengikuti status. */
   function trigger(table: string, row: Row) {
@@ -286,7 +288,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
         const snapshot = tbl(this.table).length;
         for (const p of list) {
           const row: Row = {
-            id: uuid(), owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: "", archived_at: null,
+            id: uuid(), owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: `${todayStr}T05:00:00.000Z`, archived_at: null,
             ...defaults[this.table]?.(), ...p,
           };
           trigger(this.table, row);
@@ -307,7 +309,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       const patch = this.payload as Row;
       const backup = rows.map((r) => ({ ...r }));
       for (const r of rows) {
-        Object.assign(r, patch);
+        Object.assign(r, patch, { updated_at: `${todayStr}T05:00:00.000Z` });
         trigger(this.table, r);
         const e = checkInsert(this.table, r, tbl(this.table).indexOf(r));
         if (e) { rows.forEach((x, i) => Object.assign(x, backup[i])); return { data: null, error: e }; }
@@ -371,7 +373,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       if (tasks.some((r) => r.id === a.p_op_id)) return E("23505", "key reused");
       const shift = Math.round((Date.parse(due) - Date.parse(String(t.due_date))) / 864e5);
       const start = t.start_date ? new Date(Date.parse(String(t.start_date)) + shift * 864e5).toISOString().slice(0, 10) : null;
-      const row: Row = { id: a.p_op_id, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: "", archived_at: null,
+      const row: Row = { id: a.p_op_id, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: `${todayStr}T05:00:00.000Z`, archived_at: null,
         ...defaults.tasks(), title: t.title, description: t.description, priority: t.priority, area: t.area, start_date: start, due_date: due, goal_id: t.goal_id,
         recur_freq: t.recur_freq, recur_interval: t.recur_interval, recur_days: t.recur_days, recur_until: t.recur_until, recur_source_id: t.id };
       tasks.push(row);
@@ -384,7 +386,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       if (i.processed_task_id) return R({ inbox_id: i.id, task_id: i.processed_task_id, created: false });
       if (i.archived_at) return E("55000", "archived");
       if (tbl("tasks").some((r) => r.id === a.p_op_id)) return E("23505", "key reused");
-      const row: Row = { id: a.p_op_id, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: "", archived_at: null,
+      const row: Row = { id: a.p_op_id, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: `${todayStr}T05:00:00.000Z`, archived_at: null,
         ...defaults.tasks(), title: i.title, priority: a.p_priority ?? "medium", due_date: a.p_due_date ?? null, area: a.p_area ?? "" };
       const e = checkInsert("tasks", row, -1);
       if (e) return Promise.resolve({ data: null, error: e });
@@ -396,7 +398,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       const bills = tbl("bills");
       const b = bills.find((r) => r.id === a.p_bill_id && mine(r));
       if (!b) return E("23503", "bill");
-      const nextId = `next-${b.id}`;
+      const nextId = nextBillIdOf(String(b.id));
       const ex = tx.find((r) => r.id === a.p_op_id);
       if (ex) {
         if (ex.bill_id !== a.p_bill_id || ex.account_id !== a.p_account_id) return E("23505", "key reused");
@@ -418,7 +420,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       if (due) {
         const ex2 = bills.find((r) => r.id === nextId);
         if (ex2) { if (ex2.archived_at && !ex2.paid) Object.assign(ex2, { archived_at: null, due_date: due, name: b.name, amount: b.amount }); }
-        else bills.push({ id: nextId, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: "", archived_at: null, ...defaults.bills(),
+        else bills.push({ id: nextId, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: `${todayStr}T05:00:00.000Z`, archived_at: null, ...defaults.bills(),
           name: b.name, amount: b.amount, due_date: due, frequency: b.frequency, is_subscription: b.is_subscription, paid: false, paid_on: null, category_id: b.category_id });
         next = nextId;
       }
@@ -431,7 +433,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       if (b.archived_at) return E("55000", "archived");
       if (!b.paid) return R({ bill_id: b.id, transaction_id: null, undone: false, next_bill_id: null, next_archived: false });
       let archivedNext = false;
-      const n = bills.find((r) => r.id === `next-${b.id}`);
+      const n = bills.find((r) => r.id === nextBillIdOf(String(b.id)));
       if (n && !n.archived_at) {
         const freq = ({ once: "One-time", monthly: "Monthly", quarterly: "Quarterly", yearly: "Yearly" } as Record<string, Bill["frequency"]>)[String(b.frequency)];
         if (n.paid || tx.some((r) => r.bill_id === n.id && !r.archived_at) || n.name !== b.name || n.amount !== b.amount || n.due_date !== billNextDue(freq, String(b.due_date))) return E("55006", "successor in use");

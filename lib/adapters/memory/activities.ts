@@ -6,6 +6,7 @@ import { billNextDue, getToday, taskNextDue } from "../../domain";
 import type { Bill, InboxItem, Subtask, Task, Transaction } from "../../domain/types";
 import { SUBTASK_MAX, type BillRepository, type CrudRepository, type InboxRepository, type TaskRepository } from "../../repositories";
 import { ConflictError, InvalidInputError, NotFoundError } from "../../repositories/errors";
+import { assertDateOrder, assertOptionalDate, assertRecurrence } from "../../repositories/task-rules";
 
 export interface MemoryActivityDeps { today?: () => string }
 
@@ -20,6 +21,15 @@ export function createMemoryTasks(initial: Task[], deps: MemoryActivityDeps = {}
   };
   const save = (t: Task) => { items = items.map((x) => (x.id === t.id ? t : x)); return structuredClone(t); };
 
+  /** Validasi sama dengan adapter database (task-rules.ts). `touched` = bagian yang diubah, `merged` = nilai akhir. */
+  function checkFields(touched: Partial<Task>, merged: Partial<Task>): void {
+    if (touched.title !== undefined && !touched.title.trim()) throw new InvalidInputError("Task title is required.");
+    if (touched.title !== undefined) touched.title = touched.title.trim();
+    const start = assertOptionalDate(merged.startDate, "Start date"), due = assertOptionalDate(merged.dueDate, "Deadline");
+    assertDateOrder(start, due);
+    if ("recur" in touched || touched.dueDate !== undefined || merged.recur) assertRecurrence(merged.recur, due);
+  }
+
   const repo: TaskRepository & { _all(): Task[]; _add(t: Task): void } = {
     _all: () => items,
     _add: (t) => { items = [...items, t]; },
@@ -29,6 +39,7 @@ export function createMemoryTasks(initial: Task[], deps: MemoryActivityDeps = {}
       const id = opId ?? `k${++n}`;
       const existing = items.find((x) => x.id === id);
       if (existing) return structuredClone(existing);
+      checkFields(rest, rest);
       const subtasks = (rest.subtasks ?? []).map((s) => ({ id: `s${++sn}`, title: s.title, done: false }));
       const t: Task = { ...rest, id, subtasks };
       items = [...items, t];
@@ -44,6 +55,7 @@ export function createMemoryTasks(initial: Task[], deps: MemoryActivityDeps = {}
         void _st; void _d;
         return save({ ...task, ...rest });
       }
+      checkFields(p, { ...cur, ...p });
       const next: Task = { ...cur, ...p };
       if (p.status !== undefined && p.status !== "Done") delete next.doneOn;
       return save(next);
@@ -117,7 +129,8 @@ export function createMemoryInbox(initial: InboxItem[], tasks: TaskRepository): 
       const id = opId ?? `i${++n}`;
       const ex = items.find((x) => x.id === id);
       if (ex) return structuredClone(ex);
-      const rec: InboxItem = { ...rest, id };
+      if (!rest.title?.trim()) throw new InvalidInputError("Inbox note is required.");
+      const rec: InboxItem = { ...rest, title: rest.title.trim(), id };
       items = [...items, rec];
       return structuredClone(rec);
     },
@@ -177,7 +190,7 @@ export function createMemoryBillPayments(
       const due = billNextDue(b.frequency, b.dueDate);
       if (due) {
         const existing = successors.get(id);
-        if (existing) { await bills.update(existing, { dueDate: due }); nextId = existing; }
+        if (existing && (await bills.list()).some((x) => x.id === existing)) { await bills.update(existing, { dueDate: due }); nextId = existing; }
         else {
           const nb = await bills.create({ name: b.name, amount: b.amount, dueDate: due, frequency: b.frequency, paid: false, subscription: b.subscription, category: b.category });
           successors.set(id, nb.id);

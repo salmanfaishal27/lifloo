@@ -17,13 +17,20 @@ export const TABLES = [
   "milestones",
   "goal_logs",
   "goal_task_links",
+  "tasks",
+  "task_subtasks",
+  "inbox_items",
   "journal_entries",
   "assets",
   "health_logs",
   "agenda_items",
   "app_settings",
+  "profiles",
 ] as const;
 export type TableName = (typeof TABLES)[number];
+
+/** Kolom kunci untuk paging keyset. Semua tabel memakai `id`, kecuali `profiles` (PK = owner_id, satu baris per pemilik). */
+export const pkOf = (t: TableName): string => (t === "profiles" ? "owner_id" : "id");
 
 /** Kolom turunan (generated) yang tidak boleh ditulis ulang saat restore; dibuang dari ekspor. */
 export const SKIP_COLUMNS: Partial<Record<TableName, string[]>> = {
@@ -46,6 +53,10 @@ export const FOREIGN_KEYS: [TableName, string, TableName][] = [
   ["milestones", "goal_id", "goals"],
   ["goal_logs", "goal_id", "goals"],
   ["goal_task_links", "goal_id", "goals"],
+  ["tasks", "goal_id", "goals"],
+  ["tasks", "recur_source_id", "tasks"],
+  ["task_subtasks", "task_id", "tasks"],
+  ["inbox_items", "processed_task_id", "tasks"],
 ];
 
 export const BACKUP_FORMAT = "lifloo-backup/1";

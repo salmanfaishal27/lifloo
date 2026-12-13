@@ -15,6 +15,7 @@ import { addDays, todayInJakarta } from "../../domain/time";
 import type { InboxItem, Priority, Recurrence, Subtask, Task, TaskStatus } from "../../domain/types";
 import { SUBTASK_MAX, TASK_ACTIVE_LIMIT, TASK_DONE_LIMIT, TASK_DONE_WINDOW_DAYS, type Repositories } from "../../repositories";
 import { ConflictError, InvalidInputError, NotConnectedError, NotFoundError } from "../../repositories/errors";
+import { assertRecurrence } from "../../repositories/task-rules";
 import { isUuid, newUuid } from "../../uuid";
 import {
   archiveRow, assertDate, assertText, asStr, fetchAll, insertIdempotent, isMissingTable, jakartaIso, jakartaParts, toRepoError, updateRow,
@@ -25,7 +26,6 @@ const STATUS_TO_DB: Record<TaskStatus, string> = { "Not started": "not_started",
 const STATUS_FROM_DB: Record<string, TaskStatus> = { not_started: "Not started", in_progress: "In progress", done: "Done" };
 const PRIORITY_TO_DB: Record<Priority, string> = { High: "high", Medium: "medium", Low: "low" };
 const PRIORITY_FROM_DB: Record<string, Priority> = { high: "High", medium: "Medium", low: "Low" };
-const FREQS = ["daily", "weekly", "monthly"] as const;
 const SUB_CHUNK = 80;
 const INBOX_LIMIT = 200;
 const INBOX_DONE_DAYS = 14;
@@ -63,23 +63,11 @@ function inboxOf(r: Row): InboxItem {
   return i;
 }
 
-/** Validasi pengulangan (cermin CHECK tasks_recur_*). Mengembalikan kolom DB. */
+/** Kolom DB untuk pengulangan (validasi: repositories/task-rules.ts, sama dengan adapter memory). */
 function recurColumns(recur: Recurrence | undefined, due: string | null): Row {
-  if (!recur) return { recur_freq: "none", recur_interval: 1, recur_days: null, recur_until: null };
-  if (!FREQS.includes(recur.freq)) throw new InvalidInputError("Repeat must be daily, weekly or monthly.");
-  if (!Number.isInteger(recur.interval) || recur.interval < 1 || recur.interval > 365) throw new InvalidInputError("Repeat interval must be a whole number from 1 to 365.");
-  if (!due) throw new InvalidInputError("A repeating task needs a deadline.");
-  let days: number[] | null = null;
-  if (recur.days !== undefined && recur.days.length) {
-    if (recur.freq !== "weekly" || recur.interval !== 1) throw new InvalidInputError("Specific weekdays are only available for tasks that repeat every week.");
-    if (recur.days.length > 7 || !recur.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6) || new Set(recur.days).size !== recur.days.length) {
-      throw new InvalidInputError("Select between one and seven distinct weekdays.");
-    }
-    days = [...recur.days].sort((a, b) => a - b);
-  }
-  const until = assertDate(recur.until ?? "", "Repeat end date", { allowEmpty: true });
-  if (until && until < due) throw new InvalidInputError("The repeat end date cannot be before the deadline.");
-  return { recur_freq: recur.freq, recur_interval: recur.interval, recur_days: days, recur_until: until };
+  const r = assertRecurrence(recur, due ?? "");
+  if (!r) return { recur_freq: "none", recur_interval: 1, recur_days: null, recur_until: null };
+  return { recur_freq: r.freq, recur_interval: r.interval, recur_days: r.days ?? null, recur_until: r.until ?? null };
 }
 
 function assertStatus(v: unknown): string {
