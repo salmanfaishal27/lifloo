@@ -2,16 +2,24 @@ import { appendFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "./config";
 import { GoogleDrive, parseServiceAccount } from "./drive";
+import { assertRecipient } from "./encrypt";
+import { runLocalBackup, type LocalBackupResult } from "./local";
 import { redact, runBackup, type BackupResult } from "./run";
 import { SupabaseRest } from "./supabase-source";
 
-/** Entri: `npm run backup -- [--dry-run] [--kind weekly|manual] [--out <dir>]`. Rahasia hanya dari variabel lingkungan. */
+/**
+ * Entri: `npm run backup -- [--dry-run] [--kind weekly|manual] [--out <dir>]`  (Drive, lama)
+ *    atau `npm run backup -- --dest local --out <dir> [--age-recipient age1…]`  (berkas .age terenkripsi di folder).
+ * Rahasia hanya dari variabel lingkungan; penerima age (publik) dari --age-recipient atau AGE_RECIPIENT.
+ */
 function parseArgs(argv: string[]) {
-  const a = { dryRun: false, kind: "weekly" as "weekly" | "manual", out: undefined as string | undefined };
+  const a = { dryRun: false, kind: "weekly" as "weekly" | "manual", out: undefined as string | undefined, dest: "drive" as "drive" | "local", recipient: undefined as string | undefined };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--dry-run") a.dryRun = true;
     else if (argv[i] === "--kind") { const k = argv[++i]; if (k !== "weekly" && k !== "manual") throw new Error("--kind harus weekly atau manual"); a.kind = k; }
     else if (argv[i] === "--out") a.out = argv[++i];
+    else if (argv[i] === "--dest") { const d = argv[++i]; if (d !== "drive" && d !== "local") throw new Error("--dest harus drive atau local"); a.dest = d; }
+    else if (argv[i] === "--age-recipient") a.recipient = argv[++i];
     else throw new Error(`Argumen tidak dikenal: ${argv[i]}`);
   }
   return a;
@@ -40,6 +48,16 @@ export function renderSummary(r: BackupResult): string {
   ].filter(Boolean).join("\n");
 }
 
+export function renderLocalSummary(r: LocalBackupResult): string {
+  const rows = Object.entries(r.manifest.tables).map(([t, v]) => `| ${t} | ${v.rows} |`).join("\n");
+  return [
+    "### Backup LIFLOO terenkripsi BERHASIL",
+    `- Berkas: \`${r.relPath}\` · ${r.encryptedBytes} byte (terenkripsi age)`,
+    `- Total baris: ${r.manifest.total_rows}`,
+    "", "| Tabel | Baris |", "|---|---|", rows,
+  ].join("\n");
+}
+
 async function main() {
   const env = process.env;
   const secretKey = env.SUPABASE_SECRET_KEY ?? "";
@@ -48,8 +66,16 @@ async function main() {
   try {
     const args = parseArgs(process.argv.slice(2));
     const cfg = loadConfig(env, latestMigration(), args.kind);
-    const source = new SupabaseRest(env.SUPABASE_URL ?? "", secretKey);
+    const source = new SupabaseRest(env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || "", secretKey);
     const log = (m: string) => console.log(m);
+    if (args.dest === "local") {
+      if (args.dryRun) throw new Error("--dry-run tidak berlaku untuk --dest local.");
+      if (!args.out) throw new Error("--dest local memerlukan --out <folder>.");
+      const recipient = assertRecipient(args.recipient ?? env.AGE_RECIPIENT);
+      const local = await runLocalBackup({ source, log, secrets }, cfg, { outDir: args.out, recipient });
+      summary(renderLocalSummary(local));
+      return;
+    }
     let result: BackupResult;
     if (args.dryRun) {
       result = await runBackup({ source, log, secrets }, cfg, { dryRun: true, outDir: args.out });

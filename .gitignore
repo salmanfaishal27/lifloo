@@ -11,3 +11,7 @@ out
 *.zip
 *.tsbuildinfo
 cloudflare-env.d.ts
+
+# Kunci privat age (backup). JANGAN pernah di-commit.
+*.agekey
+age-key*.txt
