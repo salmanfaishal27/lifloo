@@ -10,11 +10,13 @@ import { historyMeta, matchesTxFilter, rebaseAccounts, sortNewestFirst, netEffec
 import type {
   CrudRepository, Repositories, TransactionRepository,
 } from "../../repositories";
+import { RECATEGORIZE_MAX } from "../../repositories";
 import { createSeed } from "./seed";
 import { createMemoryDismissals } from "./dismissals";
 import { createMemoryBillPayments, createMemoryInbox, createMemoryTasks } from "./activities";
 
-import { NotFoundError } from "../../repositories/errors";
+import { InvalidInputError, NotFoundError } from "../../repositories/errors";
+import { isUncategorizedExpense, UNCATEGORIZED } from "../../domain/category-rules";
 export { NotFoundError };
 
 function memoryCrud<T extends { id: string }>(initial: T[], prefix: string): CrudRepository<T> {
@@ -59,6 +61,21 @@ export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { 
       const balances = new Map(accs.map((a) => [a.id, a.openingBalance + netEffect(a.id, all)]));
       const first = all.reduce<string | null>((m, t) => (m === null || t.date < m ? t.date : m), null);
       return { accounts: rebaseAccounts(accs, balances, inWin), transactions: inWin, history: historyMeta(from, first) };
+    },
+    async recategorize(o) {
+      if (!Array.isArray(o.ids) || o.ids.length > RECATEGORIZE_MAX) throw new InvalidInputError(`Send at most ${RECATEGORIZE_MAX} transactions at once.`);
+      if (o.category.trim().toLowerCase() === UNCATEGORIZED.toLowerCase()) throw new InvalidInputError("Choose a different category than Uncategorized.");
+      const cat = categories.find((c) => c.kind === "expense" && c.name === o.category);
+      if (!cat) throw new InvalidInputError(`Category "${o.category}" was not found for expense.`);
+      if (o.subcategory && !cat.subcategories.includes(o.subcategory)) throw new InvalidInputError(`Subcategory "${o.subcategory}" was not found under "${o.category}".`);
+      const want = new Set(o.ids);
+      let moved = 0;
+      for (const t of await txCrud.list()) {
+        if (!want.has(t.id) || !isUncategorizedExpense(t)) continue;
+        await txCrud.update(t.id, { category: o.category, subcategory: o.subcategory ?? "" });
+        moved++;
+      }
+      return { moved };
     },
     async page(q) {
       const rows = sortNewestFirst((await txCrud.list()).filter((t) => matchesTxFilter(t, q)));

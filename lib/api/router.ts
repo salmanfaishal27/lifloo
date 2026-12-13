@@ -9,11 +9,12 @@ import type { ActivitiesRepositories } from "../adapters/supabase/activities";
 import type { LifeRepositories } from "../adapters/supabase/life";
 import type { SettingsStore } from "../adapters/supabase/settings";
 import { ensureFinanceDefaults } from "../finance-setup";
-import { TX_PAGE_MAX, type FinanceRepositories, type TxPageQuery } from "../repositories";
+import { RECATEGORIZE_MAX, TX_PAGE_MAX, type FinanceRepositories, type TxPageQuery } from "../repositories";
 import { isValidDate, todayInJakarta } from "../domain/time";
 import { lifeRoutes } from "./life";
 import { activitiesRoutes } from "./activities";
 import { windowStartFor } from "../domain/history";
+import { validateCategoryRules } from "../domain/category-rules";
 import { validateFocusRefs, validateLinks, validateTop3 } from "../domain/workspace-settings";
 import { checkSameOrigin, fail, json, readJsonBody, repoErrorResponse } from "./http";
 import { arr, bool, date, int, month, object, oneOf, patch, str, uuid, type Fields, type Parsed } from "./validate";
@@ -47,6 +48,7 @@ const txShape = {
 const txCreateV = object({ ...txShape, kind: oneOf("income", "expense", "transfer") }, { toAccountId: uuid, opId: uuid });
 const txPatchV = patch({ ...txShape, kind: oneOf("income", "expense") });
 
+const recategorizeV = object({ category: name80, ids: arr(uuid, RECATEGORIZE_MAX) }, { subcategory: name80 });
 const catCreate = object({ name: name80, kind: oneOf("income", "expense"), subcategories: arr(name80, 50), essential: bool, fixed: bool, debt: bool });
 const catPatch = patch({ essential: bool, fixed: bool, debt: bool });
 const subCreate = object({ category: name80, name: name80 });
@@ -83,6 +85,7 @@ const settingsPatch = patch({
   top3: (v, p, f) => { const r = validateTop3(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
   links: (v, p, f) => { const r = validateLinks(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
   focusRefs: (v, p, f) => { const r = validateFocusRefs(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
+  categoryRules: (v, p, f) => { const r = validateCategoryRules(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
   financeHealth: (v, p, f) => {
     if (!v || typeof v !== "object" || Array.isArray(v)) { f[p] = "Send an object of thresholds."; return undefined; }
     const r = validateThresholds(v as Record<string, unknown>);
@@ -183,6 +186,12 @@ const routes: Route[] = [
     const bad = checkTx(t as Transaction);
     if (bad) return fail(400, "invalid_input", "Fix the highlighted fields and try again.", bad);
     return ok(await c.finance.transactions.create(t), 201);
+  } },
+  // Pindah massal dari Uncategorized (maks. 200 id; atomik di database; fungsi belum ada -> 501 not_connected).
+  { method: "POST", re: /^transactions\/recategorize$/, body: recategorizeV, handle: async (c, a) => {
+    const b = a.body as { category: string; subcategory?: string; ids: string[] };
+    if (!b.ids.length) return fail(400, "invalid_input", "Fix the highlighted fields and try again.", { ids: "Send at least one transaction." });
+    return ok(await c.finance.transactions.recategorize(b));
   } },
   { method: "PATCH", re: /^transactions\/([^/]+)$/, body: txPatchV, handle: async (c, a) => ok(await c.finance.transactions.update(a.params[0], a.body as Partial<Transaction>)) },
   { method: "DELETE", re: /^transactions\/([^/]+)$/, handle: async (c, a) => { await c.finance.transactions.remove(a.params[0]); return ok({ ok: true }); } },

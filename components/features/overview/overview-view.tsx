@@ -9,6 +9,7 @@ import { useToast } from "@/components/providers/toast";
 import { Alert } from "@/components/ui/blocks";
 import { monthLabel } from "@/lib/domain";
 import { FinancialHealthWidget } from "@/components/features/finance/health/health-widget";
+import { NetWorthCard } from "@/components/features/finance/net-worth-card";
 import {
   ActivityWidget, BriefingWidget, CalendarWidget, FinanceWidget, FocusModeWidget, FocusWidget, GoalsWidget, HabitsWidget,
   InboxWidget, LinksWidget, PriorityWidget, refTextOf, UpcomingWidget, type WidgetCtx,
@@ -21,6 +22,7 @@ const DEFS: Record<string, WidgetDef> = {
   activity: { title: "Today's Radar", sub: "Activity summary for the selected date", render: (c) => <ActivityWidget ctx={c} /> },
   priority: { title: "Priority Tasks", sub: "Due soon and overdue", render: (c) => <PriorityWidget ctx={c} /> },
   finance: { title: "Finance Summary", sub: "This month", render: () => <FinanceWidget /> },
+  networth: { title: "Net worth", sub: "All active accounts, about the last 5 months", render: () => <NetWorthCard compact /> },
   finhealth: { title: "Financial health", sub: "Status, indicators and top suggestion", render: () => <FinancialHealthWidget /> },
   habits: { title: "Habit Streaks", sub: "Today's check-ins & consistency", render: () => <HabitsWidget /> },
   goals: { title: "Active Goals", sub: "Goal & milestone progress", render: () => <GoalsWidget /> },

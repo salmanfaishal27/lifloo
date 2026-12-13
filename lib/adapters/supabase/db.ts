@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isValidDate } from "../../domain/time";
 import { isUuid } from "../../uuid";
 import {
-  ACTIVITIES_UNAVAILABLE_MESSAGE, ConflictError, DataIntegrityError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnavailableError,
+  ACTIVITIES_UNAVAILABLE_MESSAGE, RECATEGORIZE_UNAVAILABLE_MESSAGE, ConflictError, DataIntegrityError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnavailableError,
 } from "../../repositories/errors";
 
 export interface PgError { code?: string | null; message?: string | null }
@@ -15,12 +15,16 @@ export interface PgResult<T> { data: T | null; error: PgError | null }
 /** Tabel/relasi belum ada: PostgREST PGRST205 (schema cache) atau Postgres 42P01 (undefined_table). */
 export const isMissingTable = (err: PgError | null | undefined): boolean => err?.code === "PGRST205" || err?.code === "42P01";
 
+/** Fungsi RPC belum ada: PostgREST PGRST202 (schema cache) atau Postgres 42883 (undefined_function). */
+export const isMissingFunction = (err: PgError | null | undefined): boolean => err?.code === "PGRST202" || err?.code === "42883";
+
 /**
  * Terjemahkan error database. HANYA kode (bukan pesan) yang dicatat di log server;
  * pesan ke pemanggil adalah teks tetap.
  */
 export function toRepoError(err: PgError, ctx: string): RepoError {
   const code = err.code ?? "";
+  if (ctx === "rpc.recategorize_transactions" && isMissingFunction(err)) return new NotConnectedError(RECATEGORIZE_UNAVAILABLE_MESSAGE);
   if (code !== "23505" && code !== "23503" && code !== "23514" && code !== "P0002" && code !== "55006" && !(isMissingTable(err) && /^(tasks|task_subtasks|inbox|activities|rpc\.)/.test(ctx))) {
     console.error(`[db] ${ctx} failed (code ${code || "unknown"})`);
   }
@@ -31,6 +35,7 @@ export function toRepoError(err: PgError, ctx: string): RepoError {
     case "55000": return new ConflictError("That transfer was already cancelled. Record a new transfer instead.");
     case "23503": return new InvalidInputError("A referenced account, category or record was not found.");
     case "23514": case "22004": return new InvalidInputError("The data was rejected by the validation rules (for example amount, date or accounts).");
+    case "22023": return new InvalidInputError("The request was rejected: check the categories and that at most 200 transactions are sent at once.");
     case "22P02": case "22003": case "22007": case "22008": return new InvalidInputError("A value has an invalid format or is out of range.");
     case "P0002": return new NotFoundError("Record");
     default: return new UnavailableError();
