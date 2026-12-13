@@ -3,7 +3,7 @@
  * percobaan ulang HANYA untuk kegagalan jaringan pada penulisan ber-kunci idempotensi, dan 401 -> onUnauthenticated.
  */
 import {
-  ConflictError, InvalidInputError, NotFoundError, RepoError, UnauthenticatedError, UnavailableError,
+  ConflictError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnauthenticatedError, UnavailableError,
 } from "../../repositories/errors";
 import { newUuid } from "../../uuid";
 
@@ -55,6 +55,7 @@ export function createCaller(opts: HttpOptions = {}): Caller {
     if (res.status === 400) throw new InvalidInputError(msg + describeFields(payload?.error?.fields));
     if (res.status === 404) throw new NotFoundError(msg.replace(/ not found$/i, "") || "Record");
     if (res.status === 409) throw new ConflictError(msg);
+    if (res.status === 501) throw new NotConnectedError(msg);
     if (res.status === 422) throw new InvalidInputError(msg);
     if (res.status === 413 || res.status === 415) throw new InvalidInputError(msg);
     if (res.status >= 500 || res.status === 403) throw new UnavailableError(msg);

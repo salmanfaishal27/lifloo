@@ -7,7 +7,7 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useApp } from "@/components/providers/app-provider";
 import { useToast } from "@/components/providers/toast";
 import {
-  ACCOUNT_PURPOSES, accountBalance, defaultPurpose, isValidDate, monthLabel, monthOf, parseAmount, rp, spentInCategory,
+  ACCOUNT_PURPOSES, accountBalance, defaultPurpose, isValidDate, monthLabel, monthOf, parseAmount, reconcile, rp, spentInCategory,
   type Account, type AccountPurpose, type AccountType, type Transaction,
 } from "@/lib/domain";
 
@@ -216,6 +216,70 @@ export function useFinanceDialogs() {
     });
   }
 
-  return { txDialog, transferDialog, accountDialog, budgetDialog, categoryDialog, accName };
+  /**
+   * Rekonsiliasi: pemilik mengisi saldo bank, aplikasi menampilkan selisih; penyesuaian (SATU transaksi) hanya dibuat setelah
+   * langkah konfirmasi eksplisit. Kunci idempotensi `op` dibuat ulang tiap kali pemilik meninjau ulang; "coba lagi" memakai kunci yang sama.
+   */
+  function reconcileDialog(accountId: string) {
+    const acc = data.accounts.find((a) => a.id === accountId);
+    if (!acc || acc.archived) { toast("Archived accounts cannot be reconciled.", "alert"); return; }
+    const app = accountBalance(acc, data.transactions);
+    const calc = (raw: string) => { const b = parseAmount(raw); return Number.isFinite(b) && b >= 0 && Number.isInteger(b) ? reconcile(acc, data.transactions, b) : null; };
+    dlg.open({
+      title: `Reconcile ${acc.name}`, submit: "Create adjustment",
+      initial: { bank: "", step: "input", op: "" },
+      nofoot: (f) => f.str("step") !== "confirm",
+      render: (f) => {
+        const r = calc(f.str("bank"));
+        if (f.str("step") === "confirm" && r?.adjustment) {
+          const adj = r.adjustment;
+          return (
+            <>
+              <Alert kind="wn" icon="alert" role="status" style={{ marginBottom: 12 }}>
+                This will record <b>one {adj.kind} transaction of {rp(adj.amount)}</b> on <b>{acc.name}</b>, dated <b>{today}</b>, in the category <b>{adj.category}</b>.
+                It counts as {adj.kind === "income" ? "income" : "an expense"} in your reports. Nothing is saved until you confirm.
+              </Alert>
+              <p className="sub" style={{ marginBottom: 8 }}>App balance {rp(r.appBalance)} → bank balance {rp(r.bankBalance)} (difference {r.difference > 0 ? "+" : "−"}{rp(Math.abs(r.difference))}).</p>
+              {r.warn && <Alert kind="er" icon="alert" role="alert" style={{ marginBottom: 12 }}>This is a large difference. An adjustment hides the cause. Check for a missing or duplicate transaction before adjusting.</Alert>}
+              <button type="button" className="btn sm" onClick={() => f.patch({ step: "input" })}>Back</button>
+            </>
+          );
+        }
+        return (
+          <>
+            <p className="sub" style={{ marginBottom: 10 }}>Enter the balance your bank shows now. The app balance is calculated from transactions: <b>{rp(app)}</b>.</p>
+            <TextField name="bank" label="Bank balance (Rp)" req num placeholder="1500000" />
+            {r ? (
+              r.difference === 0
+                ? <Alert kind="ok" icon="check" role="status">The balances match. No adjustment is needed.</Alert>
+                : <Alert kind="inf" icon="info" role="status">Difference: bank is <b>{rp(Math.abs(r.difference))} {r.difference > 0 ? "higher" : "lower"}</b> than the app. You can record it as {r.difference > 0 ? "income" : "an expense"} (category {r.adjustment!.category}) on the next step.</Alert>
+            ) : f.str("bank") ? <p className="sub">Enter a whole number of rupiah, 0 or more.</p> : null}
+            <div className="df" style={{ marginTop: 12 }}>
+              <button type="button" className="btn" onClick={f.close}>Close</button>
+              <button type="submit" className="btn pri" disabled={!r || r.difference === 0}>Review adjustment</button>
+            </div>
+          </>
+        );
+      },
+      onSubmit: async (d, f) => {
+        const r = calc(String(d.bank));
+        if (!r) return { bank: "Enter the bank balance as a whole number of rupiah, 0 or more." };
+        if (!r.adjustment) { toast("Balances match. No adjustment needed."); return; }
+        if (d.step !== "confirm") { f.patch({ step: "confirm", op: crypto.randomUUID() }); return "keep"; }
+        const adj = r.adjustment;
+        if (!data.categories.some((c) => c.name === adj.category && c.kind === adj.kind)) {
+          await repos.categories.create({ name: adj.category, kind: adj.kind, subcategories: [], essential: false, fixed: false, debt: false });
+        }
+        await repos.transactions.create({
+          date: today, kind: adj.kind, amount: adj.amount, accountId: acc.id, category: adj.category, subcategory: "",
+          note: `Reconciliation: bank ${rp(r.bankBalance)} vs app ${rp(r.appBalance)}`, opId: String(d.op),
+        });
+        await refresh();
+        toast(`Adjustment of ${rp(adj.amount)} recorded. ${acc.name} now matches the bank.`);
+      },
+    });
+  }
+
+  return { txDialog, transferDialog, accountDialog, budgetDialog, categoryDialog, reconcileDialog, accName };
 }
 

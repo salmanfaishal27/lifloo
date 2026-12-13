@@ -20,8 +20,10 @@ import { userMessage } from "@/lib/repositories/errors";
 import { PURPOSE_LABELS, useFinanceDialogs } from "./dialogs";
 import { SetupPanel } from "./setup-panel";
 import { TransactionsTab } from "./transactions-tab";
+import { NetWorthCard } from "./net-worth-card";
+import { CleanupTab } from "./cleanup-tab";
 
-export type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori" | "health";
+export type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori" | "cleanup" | "health";
 const range = (m: string) => [`${m}-01`, `${m}-31`] as const;
 
 function WeekBars({ month }: { month: string }) {
@@ -69,7 +71,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
       </PageHead>
       <Tabs<FTab> value={tab} onChange={setTab} tabs={[
         { key: "ringkasan", label: "Summary" }, { key: "akun", label: "Accounts" }, { key: "transaksi", label: "Transactions" },
-        { key: "anggaran", label: "Budgets" }, { key: "kategori", label: "Categories" },
+        { key: "anggaran", label: "Budgets" }, { key: "kategori", label: "Categories" }, { key: "cleanup", label: "Clean-up" },
         { key: "health", label: "Financial Health", adornment: (
           <>
             <span className={`bdg b-${fh.report.overall.key === "healthy" ? "ok" : fh.report.overall.key === "attention" ? "wn" : fh.report.overall.key === "risk" ? "er" : "in"}`} style={{ padding: "0 6px" }}>
@@ -123,6 +125,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
           <Stat label="Net cash flow" value={`${inc - ex >= 0 ? "+ " : ""}${rp(inc - ex)}`} />
         </div>
         <div className="cols">
+          <Widget title="Net worth" sub="All active accounts, about the last 5 months"><NetWorthCard /></Widget>
           <Widget title="Weekly cash flow" sub={`Period 1–31 ${monthLabel(MONTH)}. Transfers between accounts are not counted.`}><WeekBars month={MONTH} /></Widget>
           <Widget title="Savings & debt" sub="Savings targets and installments (Should)">
             {g1 && p ? (
@@ -153,6 +156,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
               <p className="sub" style={{ margin: "8px 0" }}>{data.history?.truncated ? `Balance before ${fmt(data.history.windowStart)}` : "Opening balance"} {rp(a.openingBalance)} + related transactions · Purpose: {PURPOSE_LABELS[a.purpose]}</p>
               <div style={{ display: "flex", gap: 8 }}>
                 <button type="button" className="btn sm" onClick={() => d.accountDialog(a.id)}><Icon name="edit" size={14} /> Edit</button>
+                {!a.archived && <button type="button" className="btn sm" onClick={() => d.reconcileDialog(a.id)}><Icon name="check" size={14} /> Reconcile</button>}
                 <button type="button" className="btn sm" onClick={() => {
                   if (a.archived) { repos.accounts.update(a.id, { archived: false }).then(refresh).then(() => toast("Account reactivated"), (e) => toast(userMessage(e), "alert")); return; }
                   dlg.confirm("Archive account?", <><b>{a.name}</b> (balance {rp(accountBalance(a, data.transactions))}) will be hidden from the active list and the total balance. Transaction history is kept.</>, "Archive", async () => {
@@ -166,6 +170,8 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
       </>
     );
   }
+
+  if (tab === "cleanup") return <>{head}<CleanupTab /></>;
 
   if (tab === "transaksi") return <TransactionsTab f={f} setF={setF} head={head} />;
 

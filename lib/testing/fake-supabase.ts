@@ -355,6 +355,23 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     const mine = (r: Row) => r.owner_id === FAKE_USER;
     const missing = (opts.missingTables ?? []);
     if (["complete_task", "process_inbox_item"].includes(name) && (missing.includes("tasks") || missing.includes("inbox_items"))) return E("PGRST202", "Could not find the function in the schema cache");
+    if (name === "recategorize_transactions") {
+      // Tiruan fungsi migrasi 14 (perilaku SQL nyata diuji di supabase/tests lewat PGlite).
+      if (missing.includes("__recategorize_rpc")) return E("PGRST202", "Could not find the function in the schema cache");
+      const ids = a.p_ids as string[] | null;
+      if (!a.p_from_category || !a.p_to_category || !ids) return E("22004", "null");
+      if (ids.length > 200) return E("22023", "too many");
+      if (a.p_from_category === a.p_to_category) return E("22023", "same");
+      const cats = tbl("categories").filter(mine);
+      const from = cats.find((c) => c.id === a.p_from_category);
+      if (!from || from.kind !== "expense" || from.parent_id || lc(from.name).trim() !== "uncategorized") return E("22023", "from");
+      const to = cats.find((c) => c.id === a.p_to_category);
+      if (!to) return E("23503", "to");
+      if (to.kind !== "expense" || to.archived_at) return E("23514", "to kind");
+      let n = 0;
+      for (const r of tx) if (ids.includes(String(r.id)) && mine(r) && r.category_id === from.id && r.type === "expense" && !r.archived_at) { r.category_id = to.id; n++; }
+      return R(n);
+    }
     if (["pay_bill", "unpay_bill"].includes(name) && missing.includes("__bill_rpc")) return E("PGRST202", "Could not find the function in the schema cache");
 
     /* Tiruan RPC migrasi 13. Perilaku SQL SEBENARNYA diuji di supabase/tests (PGlite); ini hanya agar adapter/API/UI-logic dapat diuji. */

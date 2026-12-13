@@ -15,7 +15,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Account, AccountType, Bill, Budget, Category, Transaction } from "../../domain/types";
 import { historyMeta, rebaseAccounts } from "../../domain/history";
 import { isValidDate as isDate, todayInJakarta } from "../../domain/time";
-import { TX_PAGE_MAX, type FinanceRepositories } from "../../repositories";
+import { RECATEGORIZE_MAX, TX_PAGE_MAX, type FinanceRepositories } from "../../repositories";
+import { UNCATEGORIZED } from "../../domain/category-rules";
 import {
   ConflictError, InvalidInputError, NotConnectedError, NotFoundError, UnavailableError,
 } from "../../repositories/errors";
@@ -297,6 +298,20 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
       const seen = new Set(pageRows.map((r) => str(r.id)));
       const items = assembleTx([...pageRows, ...partners.filter((r) => !seen.has(str(r.id)))], idx);
       return { items, nextCursor: hasMore ? String(off + q.limit) : null };
+    },
+
+    async recategorize(o) {
+      if (!Array.isArray(o.ids) || o.ids.length === 0 || o.ids.length > RECATEGORIZE_MAX || !o.ids.every(isUuid)) {
+        throw new InvalidInputError(`Send between 1 and ${RECATEGORIZE_MAX} valid transaction ids.`);
+      }
+      if (o.category.trim().toLowerCase() === UNCATEGORIZED.toLowerCase()) throw new InvalidInputError("Choose a different category than Uncategorized.");
+      const idx = await loadCategories();
+      const to = resolveCategoryId(idx, "expense", o.category, o.subcategory ?? "");
+      const from = idx.active.find((c) => !c.parent_id && c.kind === "expense" && str(c.name).trim().toLowerCase() === UNCATEGORIZED.toLowerCase());
+      if (!from) throw new InvalidInputError("There is no Uncategorized expense category to move transactions from.");
+      const res = await db.rpc("recategorize_transactions", { p_from_category: str(from.id), p_to_category: to, p_ids: [...new Set(o.ids)] });
+      if (res.error) throw toRepoError(res.error, "rpc.recategorize_transactions");
+      return { moved: toSafeInt(res.data, "recategorize_transactions") };
     },
 
     async create(input) {

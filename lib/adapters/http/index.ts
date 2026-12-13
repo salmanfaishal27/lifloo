@@ -66,6 +66,7 @@ export function createHttpFinance(opts: HttpFinanceOptions = {}): { repos: Finan
         p.set("limit", String(q.limit));
         return call<TxPage>("GET", `/transactions?${p.toString()}`);
       },
+      recategorize: (o) => call<{ moved: number }>("POST", "/transactions/recategorize", stripUndefined(o)),
       // Kunci dibuat SEKALI per pemanggilan; retry jaringan memakai kunci yang sama.
       create: (i) => call("POST", "/transactions", { ...i, opId: i.opId ?? newId() }, true),
       update: (id, p) => call("PATCH", `/transactions/${enc(id)}`, stripUndefined(p)),

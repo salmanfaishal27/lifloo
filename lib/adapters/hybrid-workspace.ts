@@ -18,17 +18,18 @@ export function createHybridWorkspace(persisted: PersistedSettingsSource, local:
     return {
       ...base, ...(saved.prefs ? { prefs: saved.prefs } : {}), ...(saved.financeHealth ? { financeHealth: saved.financeHealth } : {}), ...(saved.profile ? { profile: saved.profile } : {}),
       ...(saved.top3 ? { top3: saved.top3 } : {}), ...(saved.links ? { links: saved.links } : {}), ...(saved.focusRefs ? { focusRefs: saved.focusRefs } : {}),
+      ...(saved.categoryRules ? { categoryRules: saved.categoryRules } : {}),
     };
   };
   return {
     get: merge,
     async update(patch) {
-      const { prefs, financeHealth, profile, top3, links, focusRefs, ...rest } = patch;
+      const { prefs, financeHealth, profile, top3, links, focusRefs, categoryRules, ...rest } = patch;
       // Database lebih dulu: bila gagal (error dilempar) tidak ada perubahan lokal yang tampak "tersimpan".
-      if (prefs !== undefined || financeHealth !== undefined || profile !== undefined || top3 !== undefined || links !== undefined || focusRefs !== undefined) {
+      if (prefs !== undefined || financeHealth !== undefined || profile !== undefined || top3 !== undefined || links !== undefined || focusRefs !== undefined || categoryRules !== undefined) {
         await persisted.update({
           ...(prefs !== undefined ? { prefs } : {}), ...(financeHealth !== undefined ? { financeHealth } : {}), ...(profile !== undefined ? { profile } : {}),
-          ...(top3 !== undefined ? { top3 } : {}), ...(links !== undefined ? { links } : {}), ...(focusRefs !== undefined ? { focusRefs } : {}),
+          ...(top3 !== undefined ? { top3 } : {}), ...(links !== undefined ? { links } : {}), ...(focusRefs !== undefined ? { focusRefs } : {}), ...(categoryRules !== undefined ? { categoryRules } : {}),
         });
       }
       if (Object.keys(rest).length) await local.update(rest);

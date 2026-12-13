@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveThresholds, type FinancialHealthThresholds } from "../../domain/financial-health/thresholds";
 import type { Preferences, Profile, Top3 } from "../../domain/types";
+import { readCategoryRules, validateCategoryRules, type CategoryRule } from "../../domain/category-rules";
 import { readFocusRefs, readLinks, readTop3, validateFocusRefs, validateLinks, validateTop3 } from "../../domain/workspace-settings";
 import { InvalidInputError } from "../../repositories/errors";
 import { toRepoError, unwrap, type PgError } from "./db";
@@ -19,6 +20,8 @@ export interface PersistedSettings {
   top3: Top3;
   links: [name: string, url: string][];
   focusRefs: string[];
+  /** Aturan "catatan mengandung X -> kategori" untuk membersihkan Uncategorized (app_settings.categoryRules). */
+  categoryRules: CategoryRule[];
 }
 export interface SettingsStore {
   /** Nilai tersimpan; kunci yang belum ada tidak disertakan (pemanggil memakai default). */
@@ -26,7 +29,7 @@ export interface SettingsStore {
   update(patch: Partial<PersistedSettings>): Promise<Partial<PersistedSettings>>;
 }
 
-export const SETTINGS_KEYS = ["prefs", "financeHealth", "top3", "links", "focusRefs"] as const;
+export const SETTINGS_KEYS = ["prefs", "financeHealth", "top3", "links", "focusRefs", "categoryRules"] as const;
 
 type Row = { key: string; value: unknown };
 
@@ -41,6 +44,7 @@ function parse(rows: Row[]): Partial<PersistedSettings> {
     if (r.key === "top3") { const v = readTop3(r.value); if (v) out.top3 = v; }
     if (r.key === "links") { const v = readLinks(r.value); if (v) out.links = v; }
     if (r.key === "focusRefs") { const v = readFocusRefs(r.value); if (v) out.focusRefs = v; }
+    if (r.key === "categoryRules") { const v = readCategoryRules(r.value); if (v) out.categoryRules = v; }
   }
   return out;
 }
@@ -101,6 +105,7 @@ export function createSupabaseSettings(client: SupabaseClient): SettingsStore {
       if (patch.top3 !== undefined) { const v = validateTop3(patch.top3); if (!v.ok) throw new InvalidInputError(v.error); await write("top3", v.value); }
       if (patch.links !== undefined) { const v = validateLinks(patch.links); if (!v.ok) throw new InvalidInputError(v.error); await write("links", v.value); }
       if (patch.focusRefs !== undefined) { const v = validateFocusRefs(patch.focusRefs); if (!v.ok) throw new InvalidInputError(v.error); await write("focusRefs", v.value); }
+      if (patch.categoryRules !== undefined) { const v = validateCategoryRules(patch.categoryRules); if (!v.ok) throw new InvalidInputError(v.error); await write("categoryRules", v.value); }
       if (patch.profile !== undefined) await writeProfile(patch.profile);
       return read();
     },

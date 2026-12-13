@@ -172,7 +172,7 @@ const assets: Asset[] = [
 
 /** Tata letak Overview bawaan (tanpa widget teks tetap: quote/vision/values sudah dihapus). */
 export function defaultWidgets(): { id: string; on: boolean }[] {
-  return ["activity", "priority", "finance", "finhealth", "habits", "goals", "upcoming", "cal", "focus", "focusmode", "briefing", "inbox", "links"]
+  return ["activity", "priority", "finance", "finhealth", "habits", "goals", "upcoming", "cal", "focus", "focusmode", "briefing", "inbox", "links", "networth"]
     .map((id) => ({ id, on: true }));
 }
 
@@ -200,6 +200,7 @@ export function createEmptySeed(): Snapshot {
       widgets: defaultWidgets(),
       top3: { day: [], week: [] },
       focusRefs: [],
+      categoryRules: [],
       links: [],
       backups: [],
       devices: [],
@@ -245,6 +246,7 @@ export function createSeed(): Snapshot {
         week: [["w1", "Test prototype with 5 users"], ["w2", "Add to emergency fund"], ["w3", "Weekly review & plan for next week"]],
       },
       focusRefs: ["d1"],
+      categoryRules: [],
       links: [["ChatGPT", "https://chatgpt.com"], ["Google Calendar", "https://calendar.google.com"], ["Supabase", "https://supabase.com"], ["Google Gemini", "https://gemini.google.com"], ["n8n", "https://n8n.io"], ["YouTube", "https://youtube.com"]],
       backups: [
         { id: "b1", at: "2026-12-12 02:00", size: "412 KB", auto: true, records: { accounts: 5, transactions: 21, tasks: 9, habits: 6, goals: 5, journal: 6 } },

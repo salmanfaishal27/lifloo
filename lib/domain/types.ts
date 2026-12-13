@@ -4,6 +4,7 @@
  */
 
 import type { FinancialHealthThresholds } from "./financial-health/thresholds";
+import type { CategoryRule } from "./category-rules";
 
 /* ---------- Keuangan (Google Sheets) ---------- */
 export type AccountType = "Bank" | "Cash" | "E-wallet" | "Savings" | "Investment";
@@ -286,6 +287,8 @@ export interface Workspace {
   widgets: WidgetPref[];
   top3: Top3;
   focusRefs: string[];
+  /** Aturan pembersihan Uncategorized (database: app_settings.categoryRules). */
+  categoryRules: CategoryRule[];
   links: [name: string, url: string][];
   backups: BackupRecord[];
   devices: Device[];

@@ -518,7 +518,7 @@ console.log("== izin EXECUTE fungsi/RPC (DB-009) ==");
   const byName = Object.fromEntries(fns.map((f) => [f.n, f]));
   eq("tidak ada fungsi public yang dapat di-EXECUTE oleh PUBLIC", fns.filter((f) => f.pub).map((f) => f.n), []);
   eq("fungsi yang boleh anon = keepalive + capture_transaction (token-gated, migrasi 11)", fns.filter((f) => f.anon).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
-  eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","bill_next_due","complete_task","jakarta_today","keepalive","pay_bill","process_inbox_item","record_transfer","task_next_due","unpay_bill"]);
+  eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","bill_next_due","complete_task","jakarta_today","keepalive","pay_bill","process_inbox_item","recategorize_transactions","record_transfer","task_next_due","unpay_bill"]);
   eq("hook hanya untuk supabase_auth_admin", [byName.hook_before_user_created.anon, byName.hook_before_user_created.auth, byName.hook_before_user_created.authadm], [false, false, true]);
   eq("SECURITY DEFINER hanya keepalive + capture_transaction", fns.filter((f) => f.def).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
   eq("authenticated TIDAK bisa capture_transaction", byName.capture_transaction.auth, false);
@@ -911,6 +911,87 @@ console.log("== migrasi 13: Activities, subtugas, inbox, complete_task, pay_bill
   eq("tabel lama tak tersentuh: agenda_items tanpa kolom baru", (await q("select string_agg(column_name, ',' order by ordinal_position) c from information_schema.columns where table_name='agenda_items' and table_schema='public'"))[0].c, "id,owner_id,item_date,item_time,title,done,created_at,updated_at,archived_at");
   const pubTables = await q(`select c.relname, c.relrowsecurity from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r'`);
   eq("setelah migrasi 13: semua tabel public tetap ber-RLS", pubTables.filter((t) => !t.relrowsecurity).map((t) => t.relname), []);
+}
+
+console.log("== migrasi 14: recategorize_transactions (PHASE 6 Batch 1) ==");
+{
+  const mig14 = readFileSync(join(sdir, "migrations/20261216000000_recategorize_transactions.sql"), "utf8");
+  const R = {}; // id milik OWNER
+  const call = (from, to, ids) => q("select public.recategorize_transactions($1,$2,$3::uuid[]) n", [from, to, ids]).then((r) => r[0].n);
+  await as("authenticated", OWNER, async () => {
+    R.acc = (await q("insert into public.accounts(name,type) values ('Rekat A','bank') returning id"))[0].id;
+    R.unc = (await q("select id from public.categories where kind='expense' and lower(name)='uncategorized' and parent_id is null"))[0]?.id
+      ?? (await q("insert into public.categories(name,kind) values ('Uncategorized','expense') returning id"))[0].id;
+    R.food = (await q("insert into public.categories(name,kind) values ('Rekat Food','expense') returning id"))[0].id;
+    R.inc = (await q("insert into public.categories(name,kind) values ('Rekat Income','income') returning id"))[0].id;
+    R.arch = (await q("insert into public.categories(name,kind,archived_at) values ('Rekat Arsip','expense', now()) returning id"))[0].id;
+    R.sub = (await q("insert into public.categories(name,kind,parent_id) values ('Rekat Sub','expense',$1) returning id", [R.food]))[0].id;
+    const ins = async (cat, type = "expense", note = "x") => (await q("insert into public.transactions(tx_date,type,account_id,category_id,amount,note) values ('2026-12-10',$1,$2,$3,1000,$4) returning id", [type, R.acc, cat, note]))[0].id;
+    R.u = []; for (let i = 0; i < 5; i++) R.u.push(await ins(R.unc, "expense", "u" + i));
+    R.f = await ins(R.food, "expense", "sudah-food");
+    R.i = await ins(R.inc, "income", "gaji");
+    R.ua = await ins(R.unc, "expense", "arsip");
+    await q("update public.transactions set archived_at = now() where id=$1", [R.ua]);
+  });
+  const cat = async (id) => (await q("select category_id c from public.transactions where id=$1", [id]))[0].c;
+
+  await as("authenticated", OWNER, async () => {
+    eq("memindahkan 2 baris Uncategorized -> Food, mengembalikan 2", await call(R.unc, R.food, [R.u[0], R.u[1]]), 2);
+    eq("kedua baris kini di Food", [await cat(R.u[0]), await cat(R.u[1])], [R.food, R.food]);
+    eq("baris lain di Uncategorized tak tersentuh", await cat(R.u[2]), R.unc);
+    eq("panggilan ulang dengan id sama aman: 0 baris", await call(R.unc, R.food, [R.u[0], R.u[1]]), 0);
+    eq("id sudah di Food / pemasukan / terarsip dilewati, tak diubah", await call(R.unc, R.food, [R.f, R.i, R.ua]), 0);
+    eq("kategori transaksi pemasukan & terarsip tak berubah", [await cat(R.i), await cat(R.ua), await cat(R.f)], [R.inc, R.unc, R.food]);
+    eq("id acak (tak ada) dilewati", await call(R.unc, R.food, ["99999999-9999-4999-8999-999999999999"]), 0);
+    eq("daftar kosong -> 0", await call(R.unc, R.food, []), 0);
+    eq("id ganda dalam satu panggilan dihitung sekali", await call(R.unc, R.food, [R.u[2], R.u[2]]), 1);
+    eq("tujuan subkategori diperbolehkan", await call(R.unc, R.sub, [R.u[3]]), 1);
+    // batas 200
+    const many = Array.from({ length: 200 }, (_, i) => `dddddddd-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    eq("tepat 200 id diterima (tidak ada yang cocok -> 0)", await call(R.unc, R.food, many), 0);
+    await expectErr("201 id ditolak (22023)", "22023", () => call(R.unc, R.food, [...many, "dddddddd-0000-4000-8000-ffffffffffff"]));
+    await expectErr("asal bukan Uncategorized ditolak (22023): tidak bisa memindahkan dari Food", "22023", () => call(R.food, R.unc, [R.u[0]]));
+    eq("penolakan tidak mengubah apa pun", await cat(R.u[0]), R.food);
+    await expectErr("asal = tujuan ditolak", "22023", () => call(R.unc, R.unc, [R.u[4]]));
+    await expectErr("tujuan kategori pemasukan ditolak (23514)", "23514", () => call(R.unc, R.inc, [R.u[4]]));
+    await expectErr("tujuan kategori terarsip ditolak (23514)", "23514", () => call(R.unc, R.arch, [R.u[4]]));
+    await expectErr("tujuan tak ada ditolak (23503)", "23503", () => call(R.unc, "99999999-9999-4999-8999-999999999999", [R.u[4]]));
+    await expectErr("argumen null ditolak (22004)", "22004", () => q("select public.recategorize_transactions($1,$2,null)", [R.unc, R.food]));
+    eq("setelah semua penolakan, u[4] masih Uncategorized", await cat(R.u[4]), R.unc);
+  });
+
+  // Isolasi RLS: OTHER punya Uncategorized + transaksi sendiri.
+  const O = {};
+  await as("authenticated", OTHER, async () => {
+    O.acc = (await q("insert into public.accounts(name,type) values ('Rekat O','bank') returning id"))[0].id;
+    O.unc = (await q("insert into public.categories(name,kind) values ('Uncategorized','expense') returning id"))[0].id;
+    O.food = (await q("insert into public.categories(name,kind) values ('Rekat O Food','expense') returning id"))[0].id;
+    O.t = (await q("insert into public.transactions(tx_date,type,account_id,category_id,amount) values ('2026-12-10','expense',$1,$2,500) returning id", [O.acc, O.unc]))[0].id;
+    eq("OTHER tak bisa memindahkan transaksi OWNER (id OWNER dilewati)", await call(O.unc, O.food, [R.u[4]]), 0);
+    await expectErr("OTHER tak bisa memakai kategori asal OWNER (22023)", "22023", () => call(R.unc, O.food, [O.t]));
+    await expectErr("OTHER tak bisa memakai kategori tujuan OWNER (23503)", "23503", () => call(O.unc, R.food, [O.t]));
+    eq("transaksi OTHER tetap Uncategorized setelah percobaan lintas-owner", (await q("select category_id c from public.transactions where id=$1", [O.t]))[0].c, O.unc);
+    eq("OTHER memindahkan transaksinya sendiri: 1", await call(O.unc, O.food, [O.t]), 1);
+  });
+  eq("transaksi OWNER u[4] tak terpengaruh tindakan OTHER", await cat(R.u[4]), R.unc);
+  await expectErr("anon tak bisa memanggil (42501)", "42501", () => as("anon", null, () => call(R.unc, R.food, [R.u[4]])));
+  eq("hak EXECUTE: authenticated ya, anon tidak, public tidak", (await q(`select has_function_privilege('authenticated','public.recategorize_transactions(uuid,uuid,uuid[])','execute') a,
+    has_function_privilege('anon','public.recategorize_transactions(uuid,uuid,uuid[])','execute') n`))[0], { a: true, n: false });
+  eq("fungsi security invoker (bukan definer)", (await q("select prosecdef d from pg_proc where proname='recategorize_transactions'"))[0].d, false);
+
+  // Idempoten & tak mengubah apa pun selain fungsi itu.
+  const shape14 = async () => (await q(`select (select count(*) from pg_constraint where connamespace='public'::regnamespace)::int c, (select count(*) from pg_policies where schemaname='public')::int p,
+    (select count(*) from pg_trigger where not tgisinternal)::int t, (select count(*) from pg_indexes where schemaname='public')::int i, (select count(*) from pg_class where relnamespace='public'::regnamespace and relkind in ('r','v'))::int r`))[0];
+  const hash14 = async () => (await q("select md5(string_agg(x::text, ',' order by x::text)) h from public.transactions x"))[0].h;
+  const sb = await shape14(), hb = await hash14();
+  await db.exec(mig14); await db.exec(mig14);
+  eq("migrasi 14 dijalankan ulang: bentuk skema & data transaksi tak berubah", [await shape14(), await hash14()], [sb, hb]);
+
+  // Rollback: satu drop function; tak ada efek lain.
+  await db.exec("drop function if exists public.recategorize_transactions(uuid, uuid, uuid[])");
+  eq("rollback: fungsi hilang, skema & data lain sama", [(await q("select count(*)::int n from pg_proc where proname='recategorize_transactions'"))[0].n, await shape14(), await hash14()], [0, sb, hb]);
+  await db.exec(mig14);
+  eq("diterapkan lagi setelah rollback: fungsi ada", (await q("select count(*)::int n from pg_proc where proname='recategorize_transactions'"))[0].n, 1);
 }
 
 console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat supabase/README.md 'Staging test checklist') ==");
