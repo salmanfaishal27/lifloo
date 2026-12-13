@@ -106,7 +106,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
         <div className="cols">
           <Widget title="Backup" sub="Status">
             <Alert kind="wn" icon="alert" role="status">
-              <div><b>There is no automatic backup yet.</b> Your data lives only in the database. Until automatic backups exist, use Export data to save your own copy now and then; it is a manual backup, not a scheduled one.</div>
+              <div><b>This app does not back itself up.</b> Your data lives in the database. A weekly encrypted backup can be set up outside the app (a private GitHub repository; see docs/BACKUP.md). It is configured and checked there, not here, so this page cannot tell you whether it is running. Use Export data to keep your own copy now and then.</div>
             </Alert>
             <p className="sub" style={{ marginTop: 10 }}>{mode === "supabase" ? "Finance, habits, goals, journal, health, assets, commitments and settings are stored in the database." : "You are viewing sample data in development mode; nothing here is stored."}</p>
           </Widget>

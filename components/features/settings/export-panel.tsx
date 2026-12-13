@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Widget } from "@/components/ui/blocks";
 import { Icon } from "@/components/ui/icon";
 import { createCaller } from "@/lib/adapters/http/call";
 import { isValidDate } from "@/lib/domain/time";
 import type { ExportFormat, ExportScope } from "@/lib/export/build";
+import { lastExportStatus, readLastExport, recordExport } from "@/lib/export/last-export";
 import { userMessage } from "@/lib/repositories/errors";
 
 type ScopeKey = "all" | "finance" | "range";
@@ -32,7 +33,9 @@ export function ExportPanel({ connected }: { connected: boolean }) {
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [lastAt, setLastAt] = useState<Date | null>(null);
   const ctl = useRef<AbortController | null>(null);
+  useEffect(() => { setLastAt(readLastExport(window.localStorage)); }, []);
 
   const dateErr = scope !== "range" ? "" :
     (from && !isValidDate(from)) || (to && !isValidDate(to)) ? "Enter valid dates." :
@@ -56,6 +59,7 @@ export function ExportPanel({ connected }: { connected: boolean }) {
         setProgress("Building the file…");
         const file = buildExportFile(data, sc, format, new Date());
         download(file.filename, file.mime, file.bytes);
+        const when = new Date(); recordExport(window.localStorage, when); setLastAt(when);
         setDone(`Downloaded ${file.filename} (${data.transactions.length.toLocaleString("en-US")} transactions, ${(file.bytes.length / 1024).toFixed(0)} KB). Check that it opens and the counts look right.`);
       } catch (e) {
         if (e instanceof ExportCancelled) setError("Export cancelled. Nothing was downloaded.");
@@ -71,6 +75,12 @@ export function ExportPanel({ connected }: { connected: boolean }) {
       <Alert kind="inf" icon="alert" role="note">
         <div><b>These files contain your private financial data.</b> They are created in this browser and saved on this device only. Nothing is uploaded and no one else receives them. Store them somewhere safe and delete copies you no longer need.</div>
       </Alert>
+      {(() => {
+        const st = lastExportStatus(lastAt, new Date());
+        const text = st.state === "never" ? "Last export: never on this device. Export now to keep your own copy." :
+          `Last export: ${st.at!.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} (${st.days === 0 ? "today" : `${st.days} day${st.days === 1 ? "" : "s"} ago`})${st.state === "stale" ? ". It is more than 7 days old; export again." : "."}`;
+        return <Alert kind={st.state === "fresh" ? "ok" : "wn"} icon={st.state === "fresh" ? "check" : "alert"} role="status" style={{ marginTop: 10 }}><div>{text} <span className="hint">Remembered on this device only. The automatic weekly backup is configured outside the app.</span></div></Alert>;
+      })()}
       {!connected ? (
         <p className="sub" style={{ marginTop: 10 }}>Export is available when connected to the database. This session shows sample data only, so there is nothing real to export.</p>
       ) : (
