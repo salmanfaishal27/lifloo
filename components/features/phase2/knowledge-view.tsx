@@ -59,7 +59,7 @@ export function KnowledgeView() {
           </Widget>
         ))}
       </div>
-      {!l.length && <Empty>No matching notes.</Empty>}
+      {!l.length && <Empty>{data.notes.length ? "No matching notes." : "No notes yet."}</Empty>}
     </>
   );
 }

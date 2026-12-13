@@ -5,8 +5,8 @@
  *  - `memory`  : semua adapter memory + data contoh (development & tes).
  *  - `supabase`: slice 1 (Finance + Settings prefs/financeHealth) dan slice 2 (Habits, Goals, Journal, Health,
  *                Assets; Commitments = bills di slice 1) lewat adapter HTTP -> /api/v1 -> Supabase (RLS, sesi pengguna).
- *                Modul lain (Activities/tugas, Knowledge, Growth) TETAP memory + data contoh (tidak tersimpan);
- *                tugas/Knowledge/Growth milik Notion (adapter menyusul), tidak pernah di Supabase.
+ *                Modul yang belum tersambung (Activities/Inbox/Agenda, Knowledge, Growth, Top 3, Links, Focus) KOSONG:
+ *                baca = kosong, tulis = NotConnectedError (lihat adapters/not-connected.ts). Tidak ada data contoh.
  *
  * UI tidak berubah karena hanya mengenal `Repositories`.
  */
@@ -14,7 +14,8 @@ import { createLocalStorageDismissals } from "./adapters/browser/local-dismissal
 import { createHttpFinance, createHttpLife, type HttpOptions } from "./adapters/http";
 import { createHybridWorkspace } from "./adapters/hybrid-workspace";
 import { createMemoryRepositories } from "./adapters/memory";
-import { createSeed } from "./adapters/memory/seed";
+import { createEmptySeed, createSeed } from "./adapters/memory/seed";
+import { createNotConnectedRepositories, guardLocalWorkspace } from "./adapters/not-connected";
 import type { DataMode } from "./data-mode";
 import type { Snapshot } from "./domain/types";
 import type { Repositories } from "./repositories";
@@ -34,15 +35,21 @@ export interface ContainerOptions extends Pick<HttpOptions, "fetch" | "base" | "
 
 export function createContainer(opts: ContainerOptions = {}): Container {
   const mode = opts.mode ?? "memory";
-  const seed = createSeed();
   // Snooze/dismiss saran Financial Health: per perangkat (localStorage) dulu, lewat DismissalRepository
   // sehingga nanti dapat dipindah ke database tanpa mengubah UI.
-  const memory: Repositories = { ...createMemoryRepositories(seed), dismissals: createLocalStorageDismissals() };
-  if (mode === "memory") return { mode, repositories: memory, initial: structuredClone(seed) };
+  if (mode === "memory") {
+    const seed = createSeed();
+    return { mode, repositories: { ...createMemoryRepositories(seed), dismissals: createLocalStorageDismissals() }, initial: structuredClone(seed) };
+  }
+  // Mode supabase: dasar KOSONG (bukan seed contoh); modul tak-terhubung menolak tulis.
+  const memory: Repositories = { ...createMemoryRepositories(createEmptySeed()), dismissals: createLocalStorageDismissals() };
 
   if (!opts.initial) throw new Error("DATA_MODE=supabase membutuhkan snapshot awal dari server.");
   const http = createHttpFinance(opts);
   const life = createHttpLife(opts);
-  const repositories: Repositories = { ...memory, ...http.repos, ...life.repos, workspace: createHybridWorkspace(http.settings, memory.workspace) };
+  const repositories: Repositories = {
+    ...memory, ...createNotConnectedRepositories(), ...http.repos, ...life.repos,
+    workspace: createHybridWorkspace(http.settings, guardLocalWorkspace(memory.workspace)),
+  };
   return { mode, repositories, initial: opts.initial };
 }

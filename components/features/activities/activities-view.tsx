@@ -79,7 +79,7 @@ export function ActivitiesView() {
               </div>
             );
           })}
-          {!l.length && <Empty>No tasks match this filter.</Empty>}
+          {!l.length && <Empty>{data.tasks.length ? "No tasks match this filter." : "No tasks yet."}</Empty>}
         </div>
       </section>
     </>
