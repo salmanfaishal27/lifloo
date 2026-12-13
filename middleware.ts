@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { decideAccess } from "@/lib/auth/guard";
 import { DEMO_SESSION_COOKIE } from "@/lib/auth/demo-session";
 import { readAuthEnv, resolveAuthMode } from "@/lib/auth/mode";
+import { securityHeaders } from "@/lib/security/headers";
 import { carryOver, hasSupabaseCookie, updateSession } from "@/lib/supabase/middleware";
 
 /**
@@ -9,7 +10,23 @@ import { carryOver, hasSupabaseCookie, updateSession } from "@/lib/supabase/midd
  * (getClaims). Mode `demo`: hanya development. Konfigurasi salah → 503 (fail closed).
  * Hanya API Web; tidak ada API khusus Node.
  */
+// Dihitung sekali per isolate (statis). Di OpenNext, respons yang dibuat middleware (redirect/401/503) tidak
+// melewati `headers()` next.config, jadi header keamanan dipasang eksplisit di sini.
+const SECURITY_HEADERS = securityHeaders({
+  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  dev: process.env.NODE_ENV !== "production",
+});
+
+function secure<T extends NextResponse>(res: T): T {
+  for (const h of SECURITY_HEADERS) res.headers.set(h.key, h.value);
+  return res;
+}
+
 export async function middleware(req: NextRequest) {
+  return secure(await guard(req));
+}
+
+async function guard(req: NextRequest): Promise<NextResponse> {
   const env = readAuthEnv();
   const m = resolveAuthMode(env);
   const { pathname, search } = req.nextUrl;
