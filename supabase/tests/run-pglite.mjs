@@ -590,6 +590,12 @@ console.log("== migrasi 11: catat cepat dari HP (capture_transaction) ==");
     eq("tanggal kosong = hari ini (Jakarta)", pre.date, todayJkt);
   });
   await as("anon", null, async () => {
+    const tol1 = await cap(TOK, "aaaaaaaa-0000-4000-8000-000000000040", "  Expense ", 1000);
+    const tol2 = await cap(TOK, "aaaaaaaa-0000-4000-8000-000000000041", "PEMASUKAN", 1000);
+    eq("jenis toleran: spasi/huruf besar dan sinonim Indonesia", [tol1.kind, tol2.kind], ["expense", "income"]);
+    await expectErr("pesan galat berbahasa Inggris (token)", "Invalid token.", () => cap("x".repeat(40), "aaaaaaaa-0000-4000-8000-000000000042", "expense", 1000));
+    await expectErr("pesan galat berbahasa Inggris (jenis)", "Type must be", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000043", "salah", 1000));
+    await expectErr("pesan galat berbahasa Inggris (akun kosong)", "Account not found or ambiguous: (empty)", () => cap(TOK, "aaaaaaaa-0000-4000-8000-000000000044", "expense", 1000, null));
     await expectErr("token salah ditolak", "28000", () => cap("x".repeat(40), "aaaaaaaa-0000-4000-8000-000000000010", "expense", 1000));
     await expectErr("token terlalu pendek ditolak", "28000", () => cap("pendek", "aaaaaaaa-0000-4000-8000-000000000011", "expense", 1000));
     await expectErr("token kosong ditolak", "28000", () => cap(null, "aaaaaaaa-0000-4000-8000-000000000012", "expense", 1000));
@@ -614,7 +620,7 @@ console.log("== migrasi 11: catat cepat dari HP (capture_transaction) ==");
   });
   eq("kunci yang sama tidak menggandakan baris", (await q("select count(*)::int n from public.transactions where id=$1", [OP1]))[0].n, 1);
   const n1 = (await q("select count(*)::int n from public.transactions"))[0].n;
-  eq("hanya 5 transaksi sah yang masuk (penolakan tidak menulis apa pun)", n1 - before, 5);
+  eq("hanya 7 transaksi sah yang masuk (penolakan tidak menulis apa pun)", n1 - before, 7);
   eq("hash tersimpan, token asli tidak", (await q("select count(*)::int n from public.capture_tokens where token_hash = $1", [TOK])).map((r) => r.n), [0]);
 
   await db.exec(`update public.capture_tokens set revoked_at = now() where label = 'iphone'`);

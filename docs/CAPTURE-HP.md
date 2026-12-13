@@ -20,6 +20,7 @@ bernama `capture_transaction` memakai kunci publishable (publik) ditambah **toke
   menghapus, membuat transfer, atau menyentuh tabel lain.
 - Batas: nominal ≤ Rp 100.000.000; tanggal 45 hari terakhir sampai besok; 60 catatan per 10 menit per token.
 - Setiap catatan dari HP berakhiran **"· HP"** sehingga mudah dikenali dan dirapikan di tab Transactions.
+- Pesan galat berbahasa Inggris. `p_kind` toleran: spasi dan huruf besar/kecil diabaikan, `pengeluaran`/`pemasukan` juga diterima.
 - Token salah ditolak dengan jeda 1 detik. Kategori tak dikenal jatuh ke **Uncategorized** (pengeluaran) atau
   **Other** (pemasukan); akun harus ada (nama persis atau awalan yang unik).
 - Bila token bocor atau HP hilang: cabut dengan satu perintah SQL (di bawah). Paling buruk yang bisa dilakukan
@@ -53,7 +54,7 @@ bernama `capture_transaction` memakai kunci publishable (publik) ditambah **toke
         Number), `p_account` (`Akun`), `p_category` (`Kategori`), `p_note` (`Catatan`).
         Opsional: `p_date` (format `YYYY-MM-DD`) bila ingin selain hari ini.
    7. **Get Dictionary from Input** → **Show Notification**. Sukses: tampilkan "Tercatat Rp `amount` di `account`,
-      saldo Rp `balance_after`". Gagal: respons berisi `message` (mis. "Token tidak valid.") — tampilkan itu.
+      saldo Rp `balance_after`". Gagal: respons berisi `message` (mis. "Invalid token.") — tampilkan itu.
    8. Beri nama (mis. "Catat uang") → **Add to Home Screen**; atau pasang di **Action Button / Back Tap** (Settings →
       Accessibility → Touch → Back Tap) untuk satu ketukan.
 
@@ -83,4 +84,4 @@ Buat token baru dengan `node scripts/new-capture-token.mjs iphone2` dan perbarui
 
 - Hanya pemasukan dan pengeluaran. **Transfer antar akun** tetap dari aplikasi (memakai fungsi atomik terpisah).
 - Daftar akun dan kategori di Shortcut ditulis manual; kalau Anda menambah akun/kategori baru, tambahkan juga di Shortcut.
-- Teruji di PGlite (34 tes untuk fitur ini); **belum diuji terhadap Supabase nyata** sampai migrasi diterapkan dan uji cepat di atas dijalankan.
+- Teruji di PGlite (38 tes untuk fitur ini); **belum diuji terhadap Supabase nyata** sampai migrasi diterapkan dan uji cepat di atas dijalankan.

@@ -57,33 +57,37 @@ declare
   v_balance bigint;
   v_created boolean := true;
   v_op uuid;
+  v_kind text;
 begin
   -- 1. otentikasi token (pesan seragam; jeda kecil agar menebak tidak praktis)
   if p_token is null or length(p_token) < 32 or length(p_token) > 200 then
     perform pg_sleep(1);
-    raise exception 'Token tidak valid.' using errcode = '28000';
+    raise exception 'Invalid token.' using errcode = '28000';
   end if;
   v_hash := encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
   select * into v_tok from public.capture_tokens where token_hash = v_hash and revoked_at is null;
   if not found then
     perform pg_sleep(1);
-    raise exception 'Token tidak valid.' using errcode = '28000';
+    raise exception 'Invalid token.' using errcode = '28000';
   end if;
 
   -- 2. batas laju: 60 catatan / 10 menit / token
   delete from public.capture_events where created_at < now() - interval '1 day';
   select count(*) into v_n from public.capture_events where token_id = v_tok.id and created_at > now() - interval '10 minutes';
-  if v_n >= 60 then raise exception 'Terlalu banyak catatan dalam 10 menit. Coba lagi nanti.' using errcode = '54000'; end if;
+  if v_n >= 60 then raise exception 'Too many entries in 10 minutes. Try again later.' using errcode = '54000'; end if;
 
   -- 3. validasi masukan
   v_op := coalesce(p_op_id, gen_random_uuid());
-  if p_kind not in ('expense', 'income') then raise exception 'Jenis harus expense atau income.' using errcode = '22023'; end if;
+  v_kind := case lower(btrim(coalesce(p_kind, '')))
+              when 'expense' then 'expense' when 'pengeluaran' then 'expense'
+              when 'income' then 'income' when 'pemasukan' then 'income' end;
+  if v_kind is null then raise exception 'Type must be ''expense'' or ''income''.' using errcode = '22023'; end if;
   if p_amount is null or p_amount <= 0 or p_amount > 100000000 then
-    raise exception 'Nominal harus 1 sampai 100.000.000.' using errcode = '22023';
+    raise exception 'Amount must be between 1 and 100,000,000.' using errcode = '22023';
   end if;
   v_date := coalesce(p_date, v_today);
   if v_date > v_today + 1 or v_date < v_today - 45 then
-    raise exception 'Tanggal harus dalam 45 hari terakhir sampai besok.' using errcode = '22023';
+    raise exception 'Date must be within the last 45 days up to tomorrow.' using errcode = '22023';
   end if;
   v_note := left(btrim(coalesce(p_note, '')), 470) || ' · HP';
 
@@ -98,40 +102,40 @@ begin
       select * into v_acc from public.accounts
        where owner_id = v_tok.owner_id and archived_at is null and lower(name) like lower(btrim(p_account)) || '%';
     else
-      raise exception 'Akun tidak ditemukan atau ambigu: %', coalesce(p_account, '(kosong)') using errcode = '23503';
+      raise exception 'Account not found or ambiguous: %', coalesce(p_account, '(empty)') using errcode = '23503';
     end if;
   end if;
 
   -- 5. kategori: nama persis sesuai jenis; kalau tidak ada -> Uncategorized (pengeluaran) / Other (pemasukan)
   select * into v_cat from public.categories
-   where owner_id = v_tok.owner_id and archived_at is null and parent_id is null and kind = p_kind
+   where owner_id = v_tok.owner_id and archived_at is null and parent_id is null and kind = v_kind
      and lower(name) = lower(btrim(coalesce(p_category, '')));
   if not found then
     select * into v_cat from public.categories
-     where owner_id = v_tok.owner_id and archived_at is null and parent_id is null and kind = p_kind
-       and lower(name) = case when p_kind = 'expense' then 'uncategorized' else 'other' end;
-    if not found then raise exception 'Kategori tidak ditemukan dan tidak ada kategori cadangan.' using errcode = '23503'; end if;
+     where owner_id = v_tok.owner_id and archived_at is null and parent_id is null and kind = v_kind
+       and lower(name) = case when v_kind = 'expense' then 'uncategorized' else 'other' end;
+    if not found then raise exception 'Category not found and no fallback category exists.' using errcode = '23503'; end if;
   end if;
 
   -- 6. idempoten: p_op_id (bila dikirim) = id transaksi
   perform pg_advisory_xact_lock(hashtextextended(v_op::text, 0));
   select * into v_existing from public.transactions where id = v_op;
   if found then
-    if v_existing.owner_id = v_tok.owner_id and v_existing.type = p_kind and v_existing.amount = p_amount
+    if v_existing.owner_id = v_tok.owner_id and v_existing.type = v_kind and v_existing.amount = p_amount
        and v_existing.account_id = v_acc.id and v_existing.transfer_group_id is null then
       v_created := false;
     else
-      raise exception 'Kunci idempotensi sudah dipakai untuk transaksi berbeda.' using errcode = '23505';
+      raise exception 'This idempotency key was already used for a different transaction.' using errcode = '23505';
     end if;
   else
     insert into public.transactions (id, owner_id, tx_date, type, account_id, category_id, amount, note)
-    values (v_op, v_tok.owner_id, v_date, p_kind, v_acc.id, v_cat.id, p_amount, v_note);
+    values (v_op, v_tok.owner_id, v_date, v_kind, v_acc.id, v_cat.id, p_amount, v_note);
     insert into public.capture_events (token_id) values (v_tok.id);
   end if;
   update public.capture_tokens set last_used_at = now() where id = v_tok.id;
 
   select b.balance into v_balance from public.v_account_balances b where b.account_id = v_acc.id;
-  return jsonb_build_object('ok', true, 'created', v_created, 'id', v_op, 'kind', p_kind, 'amount', p_amount,
+  return jsonb_build_object('ok', true, 'created', v_created, 'id', v_op, 'kind', v_kind, 'amount', p_amount,
     'date', v_date, 'account', v_acc.name, 'category', v_cat.name, 'balance_after', v_balance);
 end $$;
 
