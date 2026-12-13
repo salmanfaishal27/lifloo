@@ -8,7 +8,7 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useFinanceDialogs } from "@/components/features/finance/dialogs";
 import { useTaskDialogs } from "@/components/features/activities/dialogs";
 import { useJournalDialogs } from "@/components/features/journal/dialogs";
-import { billStatus, DAY_NAMES, dayOfWeek, diffDays, dueLabel, isOverdue, rp } from "@/lib/domain";
+import { deriveReminders, DAY_NAMES, dayOfWeek, dueLabel, rp } from "@/lib/domain";
 import { signOutAndRedirect } from "@/lib/auth/client";
 import { NAV } from "./nav";
 
@@ -31,13 +31,11 @@ export function Header() {
   const slug = path.split("/")[1] ?? "overview";
   const cur = NAV.find((n) => n.slug === slug) ?? NAV[0];
 
-  const notifs = useMemo(() => {
-    const a: { icon: IconName; t: string; s: string; go: string }[] = [];
-    data.tasks.filter((t) => isOverdue(t, today)).forEach((t) => a.push({ icon: "alert", t: "Overdue task: " + t.title, s: dueLabel(t.dueDate, false, today), go: "activities" }));
-    data.bills.filter((b) => billStatus(b, today) === "Overdue").forEach((b) => a.push({ icon: "receipt", t: "Overdue bill: " + b.name, s: `${rp(b.amount)} · due ${fmt(b.dueDate)}`, go: "commitments" }));
-    data.bills.filter((b) => !b.paid && b.dueDate >= today && diffDays(b.dueDate, today) <= 7).forEach((b) => a.push({ icon: "receipt", t: "Bill due soon: " + b.name, s: `${rp(b.amount)} · ${fmt(b.dueDate)}`, go: "commitments" }));
-    return a;
-  }, [data.tasks, data.bills, today, fmt]);
+  // Pengingat NYATA: tugas telat/jatuh tempo hari ini + tagihan belum dibayar (telat, hari ini, <= 7 hari). Tanpa contoh.
+  const notifs = useMemo(() => deriveReminders(data.tasks, data.bills, today).map((r) => (r.kind === "task"
+    ? { key: r.key, icon: "alert" as IconName, t: (r.state === "overdue" ? "Overdue task: " : "Task due today: ") + r.title, s: dueLabel(r.dueDate, false, today), go: "activities" }
+    : { key: r.key, icon: "receipt" as IconName, t: (r.state === "overdue" ? "Overdue bill: " : r.state === "today" ? "Bill due today: " : "Bill due soon: ") + r.title, s: `${rp(r.amount ?? 0)} · ${r.state === "overdue" ? "due " : ""}${fmt(r.dueDate)}`, go: "commitments" })),
+  [data.tasks, data.bills, today, fmt]);
 
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();

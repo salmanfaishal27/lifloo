@@ -7,7 +7,7 @@ import { Icon } from "@/components/ui/icon";
 import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
-import { dueLabel, isOverdue } from "@/lib/domain";
+import { dueLabel, isOverdue, recurLabel, subtaskProgress } from "@/lib/domain";
 import { useTaskDialogs } from "./dialogs";
 import { useTaskActions } from "./use-task-actions";
 
@@ -18,7 +18,8 @@ export function ActivitiesView() {
   const dlg = useDialog();
   const toast = useToast();
   const { taskDialog } = useTaskDialogs();
-  const { toggleDone } = useTaskActions();
+  const { toggleDone, toggleSubtask } = useTaskActions();
+  const unavailable = data.modules?.activities === false;
   const [tf, setTf] = useState<Filter>("semua");
   const [area, setArea] = useState("");
   const fmtKey = data.workspace.prefs.dateFormat;
@@ -32,9 +33,14 @@ export function ActivitiesView() {
 
   return (
     <>
-      <PageHead sub="Tasks with priority, deadline, and status. Sorted by deadline.">
+      <PageHead sub="Tasks with priority, deadline, and status. Sorted by deadline. Completed tasks from the last 60 days are shown.">
         <button type="button" className="btn pri keep" onClick={() => taskDialog()}><Icon name="plus" size={15} /><span className="lb">New task</span></button>
       </PageHead>
+      {unavailable && (
+        <Alert kind="wn" icon="alert" role="alert">
+          <b>Activities database is not set up yet.</b> Tasks and inbox notes cannot be saved until the database update is applied. Nothing you add will be kept.
+        </Alert>
+      )}
       <Tabs<"tugas" | "kalender" | "rutin"> label="Activities sections" value="tugas" tabs={[
         { key: "tugas", label: "Tasks" }, { key: "kalender", label: "Calendar", chip: "Should", disabled: true }, { key: "rutin", label: "Routines & recurring", chip: "Should", disabled: true },
       ]} />
@@ -64,14 +70,25 @@ export function ActivitiesView() {
                     {isOverdue(t, today)
                       ? <Badge kind="er" icon="alert">{dueLabel(t.dueDate, false, today, fmtKey)}</Badge>
                       : <span><Icon name="cal" size={12} /> {dueLabel(t.dueDate, done, today, fmtKey)}</span>}
-                    <span>· {t.area}</span>
+                    {t.area && <span>· {t.area}</span>}
+                    {t.recur && <span className="chip" title="Repeats"><Icon name="clock" size={11} /> {recurLabel(t.recur)}</span>}
+                    {!!t.subtasks?.length && <span>· {subtaskProgress(t).done}/{subtaskProgress(t).total} subtasks</span>}
                     {t.goalId && <span className="chip"><Icon name="target" size={11} /> {data.goals.find((g) => g.id === t.goalId)?.name}</span>}
                   </div>
+                  {!!t.subtasks?.length && (
+                    <ul className="sub" style={{ listStyle: "none", margin: "6px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 2 }} aria-label={`Subtasks of ${t.title}`}>
+                      {t.subtasks.map((s) => (
+                        <li key={s.id} style={{ display: "flex", alignItems: "center", gap: 6, textDecoration: s.done ? "line-through" : undefined }}>
+                          <Check on={s.done} label={`${s.done ? "Uncheck" : "Check"} subtask: ${s.title}`} onToggle={() => toggleSubtask(s.id, !s.done)} /> {s.title}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><PriorityBadge value={t.priority} /><TaskStatusBadge value={t.status} /></div>
                 <button type="button" className="ibtn" onClick={() => taskDialog(t.id)} aria-label={`Edit task ${t.title}`}><Icon name="edit" size={16} /></button>
                 <button type="button" className="ibtn" aria-label={`Delete task ${t.title}`}
-                  onClick={() => dlg.confirm("Delete task?", <><b>{t.title}</b> will be permanently deleted.</>, "Delete", async () => {
+                  onClick={() => dlg.confirm("Delete task?", <><b>{t.title}</b> will be removed from your lists (it is archived, not erased).</>, "Delete", async () => {
                     await repos.tasks.remove(t.id);
                     await repos.workspace.update({ focusRefs: data.workspace.focusRefs.filter((r) => r !== t.id) });
                     await refresh(); toast("Task deleted", "trash");
@@ -79,7 +96,7 @@ export function ActivitiesView() {
               </div>
             );
           })}
-          {!l.length && <Empty>{data.tasks.length ? "No tasks match this filter." : "No tasks yet."}</Empty>}
+          {!l.length && <Empty>{data.tasks.length ? "No tasks match this filter." : unavailable ? "Tasks are unavailable until the database update is applied." : "No tasks yet. Add your first task."}</Empty>}
         </div>
       </section>
     </>

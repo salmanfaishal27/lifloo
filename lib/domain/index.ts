@@ -11,3 +11,4 @@ export * from "./diff";
 export * from "./health";
 export * from "./journal";
 export * from "./workspace-settings";
+export * from "./task-form";

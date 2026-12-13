@@ -5,11 +5,12 @@ import { Alert } from "@/components/ui/blocks";
 import { useApp } from "@/components/providers/app-provider";
 
 /**
- * Modul yang BELUM tersambung database saat DATA_MODE=supabase (kosong, tulis ditolak): Activities (database menyusul),
- * Knowledge dan Growth (Notion menyusul). Finance, Settings, Habits, Goals, Journal, Health, Commitments, Assets,
- * Insights tersimpan / dihitung dari database.
+ * Modul yang BELUM tersambung database saat DATA_MODE=supabase (kosong, tulis ditolak): Knowledge dan Growth
+ * (Notion menyusul) dan Agenda. Finance, Settings, Habits, Goals, Journal, Health, Commitments, Assets, Activities
+ * (tugas/inbox), Top 3/Links/Focus, Insights tersimpan / dihitung dari database. Activities menampilkan banner
+ * "belum disiapkan" bila tabelnya belum ada (migrasi belum diterapkan).
  */
-const SAMPLE = ["/activities", "/knowledge", "/growth"];
+const SAMPLE = ["/knowledge", "/growth"];
 const matches = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(`${p}/`));
 
 /**
@@ -17,7 +18,7 @@ const matches = (path: string, list: string[]) => list.some((p) => path === p ||
  * dan DATA_MODE yang belum diisi di staging/production berarti seluruh aplikasi adalah data contoh.
  */
 export function DataModeNotice() {
-  const { mode, implicit } = useApp();
+  const { mode, implicit, data } = useApp();
   const path = usePathname() ?? "";
   if (implicit) {
     return (
@@ -29,14 +30,21 @@ export function DataModeNotice() {
   if (mode === "supabase" && matches(path, SAMPLE)) {
     return (
       <Alert kind="inf" icon="info" style={{ margin: "0 0 12px" }}>
-        <b>Not connected yet.</b> This module is not saved to the database yet, so it stays empty and nothing you add here is kept. {path.startsWith("/activities") ? "Saving Activities to the database is planned next." : "A Notion connection is planned."}
+        <b>Not connected yet.</b> This module is not saved to the database yet, so it stays empty and nothing you add here is kept. A Notion connection is planned.
+      </Alert>
+    );
+  }
+  if (mode === "supabase" && data.modules?.activities === false && matches(path, ["/overview", "/activities", "/commitments"])) {
+    return (
+      <Alert kind="wn" icon="alert" role="alert" style={{ margin: "0 0 12px" }}>
+        <b>Activities database is not set up yet.</b> Tasks, inbox notes and bill payments cannot be saved until the database update is applied; they appear empty for now. Everything else shows your saved data.
       </Alert>
     );
   }
   if (mode === "supabase" && matches(path, ["/overview"])) {
     return (
       <Alert kind="inf" icon="info" style={{ margin: "0 0 12px" }}>
-        <b>Some widgets are not connected yet.</b> Tasks, inbox, agenda, Top 3 and links are empty and cannot be saved for now. Finance, habits, goals, journal, health and bills show your saved data.
+        <b>Agenda is not connected yet.</b> Calendar events are empty and cannot be saved for now. Tasks, inbox, Top 3, links, finance, habits, goals, journal, health and bills show your saved data.
       </Alert>
     );
   }

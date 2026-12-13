@@ -12,8 +12,10 @@ import { useTaskActions } from "@/components/features/activities/use-task-action
 import {
   addDays, budgetPercent, budgetStatus, dayOfWeek, DAY_NAMES, dueLabel, goalProgress, hasCheckin, isOverdue, isScheduled,
   accountBalance, activeAccounts, MONTHS_LONG, monthRange, rp, spentInCategory, streak, sumByKind, timeInJakarta, totalBalance,
+  isSafeUrl, LINK_NAME_MAX, LINKS_MAX, TOP3_MAX, TOP3_TEXT_MAX,
   type Snapshot,
 } from "@/lib/domain";
+import { newUuid } from "@/lib/uuid";
 
 export interface WidgetCtx {
   date: string;
@@ -25,10 +27,16 @@ export interface WidgetCtx {
   refText: (id: string) => string | null;
 }
 
-/** Catatan jujur di empty state modul yang belum tersambung database (hanya di mode supabase). */
+/**
+ * Catatan jujur di empty state (hanya mode supabase): Tugas/Inbox bila tabel Activities belum ada (migrasi belum diterapkan),
+ * Agenda selalu (belum tersambung). Top 3, Links, Focus tersimpan di database -> tanpa catatan.
+ */
 export function NotSaved({ what = "Tasks" }: { what?: string }) {
-  const { mode } = useApp();
-  return mode === "supabase" ? <>{what} {what === "Links" || what === "Tasks" ? "are" : "is"} not saved to the database yet.</> : null;
+  const { mode, data } = useApp();
+  if (mode !== "supabase") return null;
+  if (what === "Agenda") return <>Agenda is not saved to the database yet.</>;
+  if ((what === "Tasks" || what === "Inbox") && data.modules?.activities === false) return <>The Activities database is not set up yet.</>;
+  return null;
 }
 
 export const refTextOf = (data: Snapshot, ref: string): string | null => {
@@ -270,16 +278,38 @@ export function UpcomingWidget() {
 }
 
 /* ---------- High-Level Focus ---------- */
-function Top3Input({ id, value, label }: { id: string; value: string; label: string }) {
-  const { data, repos } = useApp();
+type T3Key = "day" | "week";
+function Top3Input({ id, value, label, k }: { id: string; value: string; label: string; k: T3Key }) {
+  const { data, repos, refresh } = useApp();
   const [v, setV] = useState(value);
   return (
-    <input className="in" value={v} aria-label={label} onChange={(e) => setV(e.target.value)}
-      onBlur={() => {
+    <input className="in" value={v} aria-label={label} maxLength={TOP3_TEXT_MAX} onChange={(e) => setV(e.target.value)}
+      onBlur={async () => {
+        if (v === value) return;
         const t = data.workspace.top3;
-        const map = (arr: [string, string][]): [string, string][] => arr.map((x) => (x[0] === id ? [x[0], v] : x));
-        repos.workspace.update({ top3: { day: map(t.day), week: map(t.week) } });
+        await repos.workspace.update({ top3: { ...t, [k]: t[k].map((x): [string, string] => (x[0] === id ? [x[0], v.trim()] : x)) } });
+        await refresh();
       }} />
+  );
+}
+function Top3Add({ k, title }: { k: T3Key; title: string }) {
+  const { data, repos, refresh } = useApp();
+  const [text, setText] = useState("");
+  const t = data.workspace.top3;
+  if (t[k].length >= TOP3_MAX) return null;
+  return (
+    <form style={{ display: "flex", gap: 8 }} onSubmit={async (e) => {
+      e.preventDefault();
+      const v = text.trim();
+      if (!v) return;
+      await repos.workspace.update({ top3: { ...t, [k]: [...t[k], [newUuid(), v]] } });
+      await refresh();
+      setText("");
+    }}>
+      <label className="sr" htmlFor={`t3-${k}`}>{`Add ${title} priority`}</label>
+      <input id={`t3-${k}`} className="in" placeholder="Add a priority…" value={text} maxLength={TOP3_TEXT_MAX} onChange={(e) => setText(e.target.value)} />
+      <button className="btn" type="submit" aria-label={`Add ${title} priority`}><Icon name="plus" size={16} /></button>
+    </form>
   );
 }
 /** Rentang pekan berjalan (Senin–Minggu) dari `today`, mis. "7 Dec 2026 – 13 Dec 2026" sesuai format pengguna. */
@@ -288,19 +318,25 @@ export function weekLabel(today: string, fmt: (d: string) => string): string {
   return `${fmt(mon)} – ${fmt(addDays(mon, 6))}`;
 }
 export function FocusWidget({ ctx }: { ctx: WidgetCtx }) {
-  const { data, today, fmt } = useApp();
+  const { data, today, fmt, repos, refresh } = useApp();
   const col = (title: string, sub: string, icon: IconName, key: "day" | "week") => (
     <div className="top3">
       <h3><span style={{ color: "var(--ac2)" }}><Icon name={icon} size={16} /></span>{title}<span className="sub" style={{ marginLeft: "auto", fontWeight: 400 }}>{sub}</span></h3>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {!data.workspace.top3[key].length && <div className="empty">No priorities yet. <NotSaved what="Top 3" /></div>}
+        {!data.workspace.top3[key].length && <div className="empty">No priorities yet. Add up to {TOP3_MAX} below.</div>}
         {data.workspace.top3[key].map((x, i) => (
           <div className="drag" style={{ display: "flex", gap: 8, alignItems: "center" }} draggable key={x[0]} onDragStart={dragStart(x[0])}>
             <span className="num">{i + 1}</span>
-            <Top3Input id={x[0]} value={x[1]} label={`${title} priority ${i + 1}`} />
+            <Top3Input id={x[0]} value={x[1]} k={key} label={`${title} priority ${i + 1}`} />
             <button type="button" className="ibtn" onClick={() => ctx.addFocus(x[0])} aria-label={`Add priority ${i + 1} to Focus Mode`} title="Send to Focus Mode"><Icon name="zap" size={16} /></button>
+            <button type="button" className="ibtn" aria-label={`Remove priority ${i + 1}`} onClick={async () => {
+              const t = data.workspace.top3;
+              await repos.workspace.update({ top3: { ...t, [key]: t[key].filter((y) => y[0] !== x[0]) }, focusRefs: data.workspace.focusRefs.filter((r) => r !== x[0]) });
+              await refresh();
+            }}><Icon name="x" size={15} /></button>
           </div>
         ))}
+        <Top3Add k={key} title={title.toLowerCase()} />
       </div>
     </div>
   );
@@ -365,11 +401,10 @@ export function InboxWidget() {
   const toast = useToast();
   const [text, setText] = useState("");
   const act = async (fn: () => Promise<unknown>) => { await fn(); await refresh(); };
+  /** Satu RPC atomik (tugas + inbox selesai); kunci dibuat per klik dan dipakai ulang bila jaringan mengulang. */
   async function toTask(id: string) {
-    const x = data.inbox.find((i) => i.id === id)!;
     const due = addDays(today, 3);
-    await repos.tasks.create({ title: x.title, description: "", status: "Not started", priority: "Medium", area: "Work", startDate: "", dueDate: due });
-    await repos.inbox.remove(id);
+    await repos.inbox.process(id, { priority: "Medium", dueDate: due, area: "Work", opId: newUuid() });
     await refresh();
     toast(`Converted to a task due ${fmt(due)}`);
   }
@@ -378,9 +413,11 @@ export function InboxWidget() {
       <div className="list">
         {data.inbox.map((x) => (
           <div className={`li ${x.done ? "done" : ""}`} key={x.id}>
-            <Check on={x.done} label={`Mark as processed: ${x.title}`} onToggle={() => act(() => repos.inbox.update(x.id, { done: !x.done }))} />
+            {x.processedTaskId
+              ? <span className="hit" title="Converted to a task"><Icon name="check" size={16} /></span>
+              : <Check on={x.done} label={`Mark as processed: ${x.title}`} onToggle={() => act(() => repos.inbox.update(x.id, { done: !x.done }))} />}
             <span className="grow t">{x.title}</span>
-            <button type="button" className="ibtn" onClick={() => toTask(x.id)} aria-label={`Convert to task: ${x.title}`} title="Convert to task"><Icon name="tasks" size={15} /></button>
+            {!x.processedTaskId && <button type="button" className="ibtn" onClick={() => toTask(x.id)} aria-label={`Convert to task: ${x.title}`} title="Convert to task"><Icon name="tasks" size={15} /></button>}
             <button type="button" className="ibtn" onClick={() => act(() => repos.inbox.remove(x.id))} aria-label={`Delete: ${x.title}`}><Icon name="x" size={15} /></button>
           </div>
         ))}
@@ -390,12 +427,12 @@ export function InboxWidget() {
         e.preventDefault();
         const v = text.trim();
         if (!v) return;
-        await repos.inbox.create({ title: v, done: false });
+        await repos.inbox.create({ title: v, done: false, opId: newUuid() });
         await refresh();
         setText("");
       }}>
         <label className="sr" htmlFor="inb">Add inbox item</label>
-        <input id="inb" className="in" placeholder="Add item…" value={text} onChange={(e) => setText(e.target.value)} />
+        <input id="inb" className="in" placeholder="Add item…" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} />
         <button className="btn" type="submit" aria-label="Add inbox item"><Icon name="plus" size={16} /></button>
       </form>
     </>
@@ -405,6 +442,7 @@ export function InboxWidget() {
 /* ---------- Favorite Links ---------- */
 export function LinksWidget() {
   const { data, repos, refresh } = useApp();
+  const toast = useToast();
   const [text, setText] = useState("");
   const links = data.workspace.links;
   return (
@@ -423,8 +461,10 @@ export function LinksWidget() {
         e.preventDefault();
         const v = text.trim();
         if (!v) return;
-        const url = /^https?:/.test(v) ? v : `https://${v}`;
-        await repos.workspace.update({ links: [...links, [v.replace(/^https?:\/\//, "").split("/")[0], url]] });
+        const url = /^https?:\/\//i.test(v) ? v : `https://${v}`;
+        if (!isSafeUrl(url)) { toast("Enter a valid web address, for example example.com.", "alert"); return; }
+        if (links.length >= LINKS_MAX) { toast(`You can keep at most ${LINKS_MAX} links.`, "alert"); return; }
+        await repos.workspace.update({ links: [...links, [new URL(url).host.slice(0, LINK_NAME_MAX), url]] });
         await refresh();
         setText("");
       }}>
