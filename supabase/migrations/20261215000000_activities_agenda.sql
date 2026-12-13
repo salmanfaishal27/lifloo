@@ -1,5 +1,5 @@
--- LIFLOO migrasi 13 — Activities (tugas, subtugas, inbox) + RPC tugas berulang + pembayaran tagihan + pengingat tagihan.
--- DRAF PHASE 3A: belum diterapkan ke production. Penjelasan lengkap: docs/PHASE3-SCHEMA.md.
+-- LIFLOO migrasi 13 — Activities (tugas, subtugas, inbox) + RPC tugas berulang + pembayaran/pembatalan tagihan + pengingat tagihan.
+-- PHASE 3A/3B (disetujui pemilik; unpay_bill ditambah di 3B): belum diterapkan ke production. Penjelasan lengkap: docs/PHASE3-SCHEMA.md.
 -- Idempoten dan aditif: hanya tabel/fungsi/view BARU. TIDAK mengubah tabel, policy, trigger, atau kolom yang sudah ada.
 -- Tidak ada DROP TABLE / TRUNCATE / DELETE. Hapus = archived_at (hak DELETE tidak diberikan).
 
@@ -285,7 +285,10 @@ begin
     v_next_due := public.bill_next_due(v_b.frequency, v_b.due_date);
     insert into public.bills (id, name, amount, due_date, frequency, is_subscription, paid, paid_on, category_id)
     values (v_next_id, v_b.name, v_b.amount, v_next_due, v_b.frequency, v_b.is_subscription, false, null, v_b.category_id)
-    on conflict (id) do nothing;
+    -- Pembayaran ulang setelah unpay_bill: penerus yang diarsipkan unpay dipulihkan (id turunan sama => tetap satu penerus).
+    on conflict (id) do update set archived_at = null, name = excluded.name, amount = excluded.amount, due_date = excluded.due_date,
+      frequency = excluded.frequency, is_subscription = excluded.is_subscription, category_id = excluded.category_id
+      where public.bills.archived_at is not null and not public.bills.paid;
   else
     v_next_id := null;
   end if;
@@ -293,6 +296,64 @@ begin
 end $$;
 revoke execute on function public.pay_bill(uuid, uuid, uuid, date) from public, anon;
 grant execute on function public.pay_bill(uuid, uuid, uuid, date) to authenticated;
+
+-- ============================================================ 8b. unpay_bill(op_id, bill_id)
+-- Membatalkan pembayaran: (a) mengarsipkan transaksi pembayaran terhubung (transactions.bill_id; saldo kembali),
+-- (b) bills.paid=false, paid_on=null, (c) menangani tagihan periode berikutnya yang dibuat otomatis oleh pay_bill:
+--   * belum dibayar, tak punya transaksi aktif, dan masih sama dengan yang akan dibuat pay_bill (nama, nominal, frekuensi,
+--     langganan, kategori, tenggat) -> DIARSIPKAN (pay_bill berikutnya memulihkannya; tetap satu penerus);
+--   * sudah dibayar / punya transaksi / sudah diubah pemilik -> DITOLAK dengan SQLSTATE 55006 dan TIDAK ada efek apa pun
+--     (batalkan dulu pembayaran periode itu atau rapikan manual).
+--   * sudah diarsipkan (mis. dihapus pemilik) -> dibiarkan.
+-- Atomik (satu fungsi = satu transaksi) dan aman diulang: tagihan yang sudah belum-dibayar -> {undone:false}, tanpa efek.
+-- Catatan: p_op_id wajib (simetri dengan RPC lain, dicatat klien); idempotensi berbasis keadaan tagihan, bukan penyimpanan kunci.
+-- Hasil: {bill_id, transaction_id|null, undone:bool, next_bill_id|null, next_archived:bool}
+create or replace function public.unpay_bill(p_op_id uuid, p_bill_id uuid)
+returns jsonb language plpgsql security invoker set search_path = '' as $$
+declare
+  v_b public.bills;
+  v_n public.bills;
+  v_next_id uuid;
+  v_tx_id uuid;
+  v_next_archived boolean := false;
+begin
+  if p_op_id is null or p_bill_id is null then
+    raise exception 'Kunci idempotensi dan tagihan wajib.' using errcode = '22004';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_bill_id::text, 0));
+
+  select * into v_b from public.bills where id = p_bill_id;
+  if not found then raise exception 'Tagihan tidak ditemukan.' using errcode = '23503'; end if;
+  if v_b.archived_at is not null then raise exception 'Tagihan sudah diarsipkan.' using errcode = '55000'; end if;
+  if not v_b.paid then
+    return jsonb_build_object('bill_id', v_b.id, 'transaction_id', null, 'undone', false, 'next_bill_id', null, 'next_archived', false);
+  end if;
+
+  if v_b.frequency <> 'once' then
+    v_next_id := md5('lifloo:bill-next:' || v_b.id::text)::uuid;
+    select * into v_n from public.bills where id = v_next_id;
+    if found and v_n.archived_at is null then
+      if v_n.paid
+         or exists (select 1 from public.transactions t where t.bill_id = v_n.id and t.archived_at is null)
+         or v_n.name is distinct from v_b.name or v_n.amount <> v_b.amount or v_n.frequency <> v_b.frequency
+         or v_n.is_subscription <> v_b.is_subscription or v_n.category_id is distinct from v_b.category_id
+         or v_n.due_date is distinct from public.bill_next_due(v_b.frequency, v_b.due_date) then
+        raise exception 'Tagihan periode berikutnya sudah dibayar atau diubah; batalkan/rapikan dulu.' using errcode = '55006';
+      end if;
+      update public.bills set archived_at = now() where id = v_n.id;
+      v_next_archived := true;
+    end if;
+  end if;
+
+  select t.id into v_tx_id from public.transactions t
+   where t.bill_id = v_b.id and t.archived_at is null order by t.created_at desc, t.id limit 1;
+  update public.transactions set archived_at = now() where bill_id = v_b.id and archived_at is null;
+  update public.bills set paid = false, paid_on = null where id = v_b.id;
+  return jsonb_build_object('bill_id', v_b.id, 'transaction_id', v_tx_id, 'undone', true,
+    'next_bill_id', case when v_next_archived then v_next_id end, 'next_archived', v_next_archived);
+end $$;
+revoke execute on function public.unpay_bill(uuid, uuid) from public, anon;
+grant execute on function public.unpay_bill(uuid, uuid) to authenticated;
 
 -- ============================================================ 9. pengingat tagihan (data saja; notifikasi nyata ditunda)
 -- state: overdue (lewat tenggat) | today | soon (1-7 hari) | upcoming. days_until negatif = telat.

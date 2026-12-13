@@ -518,7 +518,7 @@ console.log("== izin EXECUTE fungsi/RPC (DB-009) ==");
   const byName = Object.fromEntries(fns.map((f) => [f.n, f]));
   eq("tidak ada fungsi public yang dapat di-EXECUTE oleh PUBLIC", fns.filter((f) => f.pub).map((f) => f.n), []);
   eq("fungsi yang boleh anon = keepalive + capture_transaction (token-gated, migrasi 11)", fns.filter((f) => f.anon).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
-  eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","bill_next_due","complete_task","jakarta_today","keepalive","pay_bill","process_inbox_item","record_transfer","task_next_due"]);
+  eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","bill_next_due","complete_task","jakarta_today","keepalive","pay_bill","process_inbox_item","record_transfer","task_next_due","unpay_bill"]);
   eq("hook hanya untuk supabase_auth_admin", [byName.hook_before_user_created.anon, byName.hook_before_user_created.auth, byName.hook_before_user_created.authadm], [false, false, true]);
   eq("SECURITY DEFINER hanya keepalive + capture_transaction", fns.filter((f) => f.def).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
   eq("authenticated TIDAK bisa capture_transaction", byName.capture_transaction.auth, false);
@@ -722,7 +722,7 @@ console.log("== migrasi 13: Activities, subtugas, inbox, complete_task, pay_bill
     await expectErr("B tak bisa complete_task untuk task A", "23503", () => q("select public.complete_task(gen_random_uuid(), $1)", [ids.t]));
   });
   await as("anon", null, async () => {
-    for (const f of ["select public.complete_task(gen_random_uuid(), gen_random_uuid())", "select public.pay_bill(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), null)",
+    for (const f of ["select public.complete_task(gen_random_uuid(), gen_random_uuid())", "select public.pay_bill(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), null)", "select public.unpay_bill(gen_random_uuid(), gen_random_uuid())",
       "select public.process_inbox_item(gen_random_uuid(), gen_random_uuid())", "select public.task_next_due('daily',1,null,'2026-01-01','2026-01-01')", "select public.bill_next_due('monthly','2026-01-01')"])
       await expectErr(`anon ditolak: ${f.slice(7, 40)}…`, "42501", () => q(f));
     await expectErr("anon tak bisa membaca v_bill_reminders", "42501", () => q("select * from public.v_bill_reminders"));
@@ -838,6 +838,64 @@ console.log("== migrasi 13: Activities, subtugas, inbox, complete_task, pay_bill
     eq("B tak melihat pengingat tagihan A", (await q("select count(*)::int n from public.v_bill_reminders where owner_id=$1", [OWNER]))[0].n, 0);
     await expectErr("B tak bisa membayar tagihan A", "23503", () => q("select public.pay_bill($1,$2,$3,'2026-12-05')", [U(40), bx.nocat, B.acc]));
   });
+
+  console.log("== unpay_bill ==");
+  const ub = {};
+  await as("authenticated", OWNER, async () => {
+    const pay = (op, bill) => q("select public.pay_bill($1,$2,$3,'2026-12-04') r", [op, bill, bx.acc]).then((r) => r[0].r);
+    const unpay = (op, bill) => q("select public.unpay_bill($1,$2) r", [op, bill]).then((r) => r[0].r);
+    const mk = async (name, freq) => (await q("insert into public.bills(name,amount,due_date,frequency,category_id) values ($1,200000,'2026-12-03',$2,$3) returning id", [name, freq, bx.cat]))[0].id;
+    // 1) penerus sudah dibayar (rantai dari blok pay_bill) -> ditolak 55006, TANPA efek apa pun (atomik)
+    const before = await q("select (select paid from public.bills where id=$1) p, (select count(*)::int from public.transactions where bill_id=$1 and archived_at is null) t, (select count(*)::int from public.bills where name='Internet 13' and archived_at is null) b", [bx.bill]);
+    await expectErr("unpay: penerus sudah dibayar -> 55006", "55006", () => unpay(U(60), bx.bill));
+    eq("unpay ditolak: tagihan, transaksi, penerus tak berubah (atomik)", await q("select (select paid from public.bills where id=$1) p, (select count(*)::int from public.transactions where bill_id=$1 and archived_at is null) t, (select count(*)::int from public.bills where name='Internet 13' and archived_at is null) b", [bx.bill]), before);
+    // 2) jalur normal
+    ub.a = await mk("Unpay 13", "monthly");
+    const rp = await pay(U(61), ub.a);
+    const ru = await unpay(U(62), ub.a);
+    eq("unpay: undone, transaksi pembayaran dilaporkan, penerus diarsipkan", [ru.undone, ru.transaction_id, ru.next_archived, ru.next_bill_id], [true, U(61), true, rp.next_bill_id]);
+    eq("unpay: tagihan belum dibayar lagi", (await q("select paid, paid_on from public.bills where id=$1", [ub.a]))[0], { paid: false, paid_on: null });
+    eq("unpay: transaksi pembayaran diarsipkan (tidak dihapus)", (await q("select archived_at is not null a from public.transactions where id=$1", [U(61)]))[0].a, true);
+    eq("unpay: penerus diarsipkan (tidak dihapus)", (await q("select archived_at is not null a from public.bills where id=$1", [rp.next_bill_id]))[0].a, true);
+    const ru2 = await unpay(U(62), ub.a);
+    eq("unpay ulang: idempoten, tanpa efek", [ru2.undone, ru2.transaction_id, ru2.next_archived], [false, null, false]);
+    eq("unpay ulang: jumlah baris tetap", (await q("select (select count(*)::int from public.transactions where bill_id=$1) t, (select count(*)::int from public.bills where name='Unpay 13') b", [ub.a]))[0], { t: 1, b: 2 });
+    await expectErr("pay dengan kunci lama setelah unpay -> 55000 (pakai kunci baru)", "55000", () => pay(U(61), ub.a));
+    // 3) bayar ulang memulihkan penerus yang sama (tetap satu penerus aktif)
+    const rp2 = await pay(U(63), ub.a);
+    eq("bayar ulang: transaksi baru + penerus yang sama dipulihkan", [rp2.created, rp2.next_bill_id], [true, rp.next_bill_id]);
+    eq("bayar ulang: tepat satu penerus aktif, tak ada duplikat", (await q("select count(*)::int n from public.bills where name='Unpay 13' and archived_at is null"))[0].n, 2);
+    eq("bayar ulang: satu transaksi aktif", (await q("select count(*)::int n from public.transactions where bill_id=$1 and archived_at is null", [ub.a]))[0].n, 1);
+    // 4) penerus diubah pemilik -> ditolak
+    await q("update public.bills set amount = 250000 where id=$1", [rp.next_bill_id]);
+    await expectErr("unpay: penerus sudah diubah -> 55006", "55006", () => unpay(U(64), ub.a));
+    eq("unpay ditolak karena penerus diubah: tagihan tetap dibayar & transaksi aktif", (await q("select (select paid from public.bills where id=$1) p, (select count(*)::int from public.transactions where bill_id=$1 and archived_at is null) t", [ub.a]))[0], { p: true, t: 1 });
+    await q("update public.bills set amount = 200000 where id=$1", [rp.next_bill_id]);
+    const ru3 = await unpay(U(65), ub.a);
+    eq("penerus dikembalikan seperti semula -> unpay lagi berhasil", [ru3.undone, ru3.next_archived], [true, true]);
+    // 5) penerus sudah diarsipkan pemilik -> dibiarkan
+    ub.c = await mk("Unpay arsip 13", "monthly");
+    const rc = await pay(U(66), ub.c);
+    await q("update public.bills set archived_at = now() where id=$1", [rc.next_bill_id]);
+    const ruc = await unpay(U(67), ub.c);
+    eq("penerus yang sudah diarsipkan pemilik: unpay berhasil, next_archived=false", [ruc.undone, ruc.next_archived, ruc.next_bill_id], [true, false, null]);
+    // 6) sekali bayar, tanpa penerus; belum dibayar; terarsip
+    ub.o = await mk("Unpay sekali 13", "once");
+    await pay(U(68), ub.o);
+    const ruo = await unpay(U(69), ub.o);
+    eq("tagihan sekali: unpay tanpa penerus", [ruo.undone, ruo.next_bill_id, ruo.next_archived], [true, null, false]);
+    eq("tagihan belum dibayar: unpay = tanpa efek", (await unpay(U(70), ub.o)).undone, false);
+    await q("update public.bills set archived_at = now() where id=$1", [ub.o]);
+    await expectErr("tagihan terarsip -> 55000", "55000", () => unpay(U(71), ub.o));
+    await expectErr("tagihan tak ada -> 23503", "23503", () => unpay(U(72), U(96)));
+    await expectErr("kunci/tagihan kosong -> 22004", "22004", () => q("select public.unpay_bill(null, $1)", [ub.a]));
+    // 7) saldo: pembayaran yang dibatalkan tak lagi mengurangi saldo akun
+    eq("transaksi pembayaran yang dibatalkan berstatus arsip (v_account_balances mengabaikannya)", (await q("select count(*)::int n from public.transactions where id=$1 and archived_at is not null", [U(61)]))[0].n, 1);
+  });
+  await as("authenticated", OTHER, async () => {
+    await expectErr("B tak bisa membatalkan pembayaran tagihan A", "23503", () => q("select public.unpay_bill($1,$2)", [U(80), ub.a]));
+  });
+  await expectErr("anon tak bisa memanggil unpay_bill", "42501", () => as("anon", null, () => q("select public.unpay_bill($1,$2)", [U(81), ub.a])));
 
   console.log("== migrasi 13: aman dijalankan ulang, tidak mengubah data ==");
   const snap13 = async () => {
