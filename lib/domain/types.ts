@@ -240,7 +240,13 @@ export interface Device {
   lastActive: string;
   current: boolean;
 }
+/** Identitas pemilik, dari tabel `profiles` (fallback "Owner" bila belum ada baris). */
+export interface Profile {
+  displayName: string;
+}
 export interface Workspace {
+  /** Nama tampilan pemilik (database); dipakai header. */
+  profile: Profile;
   prefs: Preferences;
   /** Ambang Financial Health (nilai default bila tidak diubah). */
   financeHealth: FinancialHealthThresholds;

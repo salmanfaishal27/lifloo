@@ -27,6 +27,7 @@ export function Header() {
   const searchRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLElement>(null);
 
+  const displayName = data.workspace.profile?.displayName?.trim() || "Owner";
   const slug = path.split("/")[1] ?? "overview";
   const cur = NAV.find((n) => n.slug === slug) ?? NAV[0];
 
@@ -99,7 +100,7 @@ export function Header() {
       <div>
         {slug === "overview" ? (
           <>
-            <h1 className="hi">Hello, <span>Owner</span></h1>
+            <h1 className="hi">Hello, <span>{displayName}</span></h1>
             <div className="dt">{DAY_NAMES[dayOfWeek(today)]}, {fmt(today)}</div>
           </>
         ) : (
@@ -131,10 +132,10 @@ export function Header() {
           <Icon name="plus" size={16} /><span className="lb">Quick add</span>
         </button>
         <button type="button" className="ib" aria-label="AI Assistant" onClick={aiDialog}><Icon name="spark" size={18} /></button>
-        <button type="button" className="ib" aria-label={`Notifications, ${notifs.length} new`} aria-haspopup="true" aria-expanded={pop === "bell"} onClick={() => togglePop("bell")}>
+        <button type="button" className="ib" aria-label={notifs.length ? `Notifications, ${notifs.length} new` : "Notifications"} aria-haspopup="true" aria-expanded={pop === "bell"} onClick={() => togglePop("bell")}>
           <Icon name="bell" size={18} />{notifs.length > 0 && <span className="dot">{notifs.length}</span>}
         </button>
-        <button type="button" className="avatar" aria-label="Account menu" aria-haspopup="true" aria-expanded={pop === "user"} onClick={() => togglePop("user")}>O</button>
+        <button type="button" className="avatar" aria-label="Account menu" aria-haspopup="true" aria-expanded={pop === "user"} onClick={() => togglePop("user")}>{displayName.charAt(0).toUpperCase()}</button>
         {pop === "qc" && (
           <div className="pop" role="menu">
             <h3>QUICK ADD</h3>
@@ -156,8 +157,8 @@ export function Header() {
         )}
         {pop === "user" && (
           <div className="pop" role="menu">
-            <h3>OWNER ACCOUNT</h3>
-            <button type="button" role="menuitem" className="it" onClick={() => go("settings")}><Icon name="sliders" size={16} /><span>Settings<small>Preferences, backup, export</small></span></button>
+            <h3>{displayName.toUpperCase()}</h3>
+            <button type="button" role="menuitem" className="it" onClick={() => go("settings")}><Icon name="sliders" size={16} /><span>Settings<small>Preferences, thresholds, layout</small></span></button>
             <button type="button" role="menuitem" className="it" onClick={logout}><Icon name="out" size={16} /><span>Sign out<small>Ends the session on this device</small></span></button>
           </div>
         )}

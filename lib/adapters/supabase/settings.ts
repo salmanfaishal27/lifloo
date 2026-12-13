@@ -5,12 +5,14 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveThresholds, type FinancialHealthThresholds } from "../../domain/financial-health/thresholds";
-import type { Preferences } from "../../domain/types";
+import type { Preferences, Profile } from "../../domain/types";
 import { toRepoError, unwrap, type PgError } from "./db";
 
 export interface PersistedSettings {
   prefs: Preferences;
   financeHealth: FinancialHealthThresholds;
+  /** Dari tabel `profiles` (bukan app_settings). Tidak ada bila barisnya belum ada. */
+  profile: Profile;
 }
 export interface SettingsStore {
   /** Nilai tersimpan; kunci yang belum ada tidak disertakan (pemanggil memakai default). */
@@ -34,10 +36,39 @@ function parse(rows: Row[]): Partial<PersistedSettings> {
   return out;
 }
 
+/** Baris `profiles` -> Profile; nama kosong/tak valid -> tidak ada (pemanggil memakai fallback "Owner"). */
+export function parseProfile(rows: { display_name?: unknown }[] | null | undefined): Profile | undefined {
+  const name = rows?.[0]?.display_name;
+  if (typeof name !== "string" || !name.trim()) return undefined;
+  return { displayName: name.trim().slice(0, 80) };
+}
+
 export function createSupabaseSettings(client: SupabaseClient): SettingsStore {
   async function read(): Promise<Partial<PersistedSettings>> {
     const res = await client.from("app_settings").select("key,value").in("key", [...SETTINGS_KEYS]);
-    return parse(unwrap(res as { data: Row[] | null; error: PgError | null }, "settings.get"));
+    const out = parse(unwrap(res as { data: Row[] | null; error: PgError | null }, "settings.get"));
+    // Profil: kegagalan (mis. migrasi belum diterapkan) TIDAK boleh merusak aplikasi -> fallback "Owner" di hybrid.
+    try {
+      const pr = await client.from("profiles").select("display_name").limit(1);
+      if (!pr.error) {
+        const profile = parseProfile(pr.data as { display_name?: unknown }[] | null);
+        if (profile) out.profile = profile;
+      }
+    } catch { /* tabel belum ada / jaringan: pakai fallback */ }
+    return out;
+  }
+  async function writeProfile(profile: Profile): Promise<void> {
+    const display_name = profile.displayName.trim();
+    const cur = await client.from("profiles").select("owner_id").limit(1);
+    if (cur.error) throw toRepoError(cur.error, "profile.get");
+    const id = (cur.data as { owner_id: string }[] | null)?.[0]?.owner_id;
+    if (id) {
+      const upd = await client.from("profiles").update({ display_name }).eq("owner_id", id);
+      if (upd.error) throw toRepoError(upd.error, "profile.update");
+      return;
+    }
+    const ins = await client.from("profiles").insert({ display_name });   // owner_id = auth.uid() (default kolom)
+    if (ins.error) throw toRepoError(ins.error, "profile.insert");
   }
   async function write(key: string, value: unknown): Promise<void> {
     const upd = await client.from("app_settings").update({ value }).eq("key", key).select("key");
@@ -58,6 +89,7 @@ export function createSupabaseSettings(client: SupabaseClient): SettingsStore {
     async update(patch) {
       if (patch.prefs !== undefined) await write("prefs", patch.prefs);
       if (patch.financeHealth !== undefined) await write("financeHealth", patch.financeHealth);
+      if (patch.profile !== undefined) await writeProfile(patch.profile);
       return read();
     },
   };

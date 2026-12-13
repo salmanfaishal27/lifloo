@@ -170,6 +170,43 @@ const assets: Asset[] = [
   { id: "s4", name: "Mirrorless camera", boughtOn: "2025-01-18", price: 14_800_000, warrantyUntil: "2027-01-18", nextServiceDate: "2027-02-01", nextServiceTitle: "Clean sensor", estimatedValue: 12_500_000 },
 ];
 
+/** Tata letak Overview bawaan (tanpa widget teks tetap: quote/vision/values sudah dihapus). */
+export function defaultWidgets(): { id: string; on: boolean }[] {
+  return ["activity", "priority", "finance", "finhealth", "habits", "goals", "upcoming", "cal", "focus", "focusmode", "briefing", "inbox", "links"]
+    .map((id) => ({ id, on: true }));
+}
+
+/** Preferensi bawaan (dipakai seed contoh dan seed kosong). */
+export function defaultPrefs(): Snapshot["workspace"]["prefs"] {
+  return { timezone: "Asia/Jakarta", dateFormat: "short", currency: "IDR", density: "nyaman", autosave: true, backupSchedule: "mati", aiEnabled: false, aiScope: { tx: false, task: false, jr: false, hab: false } };
+}
+
+/**
+ * Snapshot KOSONG untuk mode `supabase`: modul yang belum tersambung ke database (Activities/Inbox/Agenda,
+ * Knowledge, Growth, Top 3, Links, Focus) dimulai dari koleksi kosong, TIDAK PERNAH dari data contoh.
+ * Juga dasar bagi bagian Workspace lokal (widgets) — prefs/ambang/profil ditimpa dari database.
+ */
+export function createEmptySeed(): Snapshot {
+  return {
+    accounts: [], transactions: [], categories: [], budgets: [], bills: [],
+    tasks: [], inbox: [], agenda: [],
+    habits: [], checkins: [], goals: [], journal: [], notes: [], assets: [],
+    health: { weight: [], sleep: [], water: 0, exercise: [] },
+    skills: [], applications: [],
+    workspace: {
+      profile: { displayName: "Owner" },
+      prefs: defaultPrefs(),
+      financeHealth: { ...DEFAULT_THRESHOLDS },
+      widgets: defaultWidgets(),
+      top3: { day: [], week: [] },
+      focusRefs: [],
+      links: [],
+      backups: [],
+      devices: [],
+    },
+  };
+}
+
 /** Snapshot awal. Selalu mengembalikan salinan baru (aman dimutasi oleh adapter). */
 export function createSeed(): Snapshot {
   return structuredClone({
@@ -200,8 +237,9 @@ export function createSeed(): Snapshot {
     ],
     workspace: {
       financeHealth: { ...DEFAULT_THRESHOLDS },
-      prefs: { timezone: "Asia/Jakarta", dateFormat: "short", currency: "IDR", density: "nyaman", autosave: true, backupSchedule: "harian", aiEnabled: false, aiScope: { tx: false, task: false, jr: false, hab: false } },
-      widgets: ["activity", "priority", "finance", "finhealth", "habits", "goals", "upcoming", "cal", "focus", "focusmode", "briefing", "inbox", "quote", "vision", "links", "values"].map((id) => ({ id, on: true })),
+      prefs: { ...defaultPrefs(), backupSchedule: "harian" },
+      profile: { displayName: "Owner" },
+      widgets: defaultWidgets(),
       top3: {
         day: [["d1", "Send Q1 client proposal"], ["d2", "Finish tax return"], ["d3", "Run 5 km"]],
         week: [["w1", "Test prototype with 5 users"], ["w2", "Add to emergency fund"], ["w3", "Weekly review & plan for next week"]],

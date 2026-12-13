@@ -4,7 +4,7 @@
  * Setiap respons `Cache-Control: no-store`. Tidak ada pesan SQL yang keluar.
  */
 import { validateThresholds, type FinancialHealthThresholds } from "../domain/financial-health/thresholds";
-import type { Account, Bill, Preferences, Transaction } from "../domain/types";
+import type { Account, Bill, Preferences, Profile, Transaction } from "../domain/types";
 import type { LifeRepositories } from "../adapters/supabase/life";
 import type { SettingsStore } from "../adapters/supabase/settings";
 import { ensureFinanceDefaults } from "../finance-setup";
@@ -67,6 +67,11 @@ const settingsPatch = patch({
     const r = prefsV(v);
     if (!r.ok) { for (const [k, m] of Object.entries(r.fields)) f[`${p}.${k}`] = m; return undefined; }
     return r.value as Preferences;
+  },
+  profile: (v, p, f) => {
+    const r = object({ displayName: str({ min: 1, max: 80 }) })(v);
+    if (!r.ok) { for (const [k, m] of Object.entries(r.fields)) f[`${p}.${k}`] = m; return undefined; }
+    return r.value as Profile;
   },
   financeHealth: (v, p, f) => {
     if (!v || typeof v !== "object" || Array.isArray(v)) { f[p] = "Send an object of thresholds."; return undefined; }

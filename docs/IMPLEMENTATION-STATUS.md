@@ -1,6 +1,7 @@
 # LIFLOO — Status Implementasi (UI) terhadap FRS
 
-> Cabang `develop`. Tahap ini = **UI + data contoh + lapisan data tiruan**. Belum ada Notion, Google Sheets, atau data Supabase; autentikasi Google (Supabase) sudah dikodekan tetapi belum teruji di staging.
+> **Kondisi terbaru (PHASE 2):** production berjalan dengan `DATA_MODE=supabase`. **Nyata (database, RLS owner-only):** Finance, Habits, Goals, Journal, Health, Assets, Commitments/bills, Settings (preferensi, ambang Financial Health), nama pemilik (`profiles`, perlu migrasi `20261214000000_profiles.sql`; tanpa itu header memakai "Owner"). **Belum tersambung (KOSONG, tulis ditolak dengan `NotConnectedError`; tidak ada data contoh di mode supabase):** Activities/Tugas, Inbox, Agenda, Knowledge, Growth, Top 3, Focus, Links. **Data contoh hanya di mode `memory` (development/tes).** Backup nyata belum ada; Export penuh belum ada (UI jujur). Rincian: `docs/PHASE2-REPORT.md`.
+> Riwayat: tahap awal = **UI + data contoh + lapisan data tiruan**; autentikasi Google (Supabase) sudah dikodekan.
 > **Slice 1 persistensi (Finance + Settings) — dikodekan dan diuji dengan klien Supabase palsu; BELUM diuji terhadap Supabase nyata.** Aktif hanya bila `DATA_MODE=supabase` (variabel baru, diisi pemilik; lihat `docs/DEPLOYMENT.md` §3.1). Tanpa itu aplikasi berjalan seperti sebelumnya (data contoh + banner peringatan di staging/production). Uji manual: `docs/SMOKE-TEST-FINANCE.md`. 
 > **Slice 2 persistensi (Habits, Goals, Journal, Health, Commitments/bills, Assets; Insights dihitung dari data aktif) — dikodekan dan diuji dengan klien Supabase palsu + PGlite; BELUM diuji terhadap Supabase nyata.** Ikut `DATA_MODE=supabase` (tanpa variabel/migrasi baru). Uji manual: `docs/SMOKE-TEST-LIFE.md`. Yang tetap data contoh (banner biru): **Activities/Tugas, Knowledge, Growth** (milik Notion; adapter menyusul). Overview menampilkan banner "sebagian contoh" (widget tugas/inbox/agenda/link).
 > Sumber FR: `docs/LIFLOO_Product_Foundation_v1.0.docx` (§4.2). Hanya FR prioritas **Must** yang dirinci di sini.
@@ -12,6 +13,7 @@
 |---|---|---|---|
 | FR-AUTH-001 | Halaman login privat | 🟡 | `/login` dengan **Continue with Google** (kode siap; **perlu uji di staging**). Mode demo hanya `APP_ENV=development`. Lihat `docs/AUTH-SETUP.md`. |
 | FR-AUTH-002 | Validasi kredensial sebelum akses | 🟡 | Google OAuth (PKCE) + allowlist satu email lewat hook DB. Terverifikasi di runtime Workers lokal sampai pengalihan ke Google; penukaran kode/allowlist **perlu uji di staging**. Form demo hanya di development. |
+| FR-AUTH-006 | Nama pemilik dari database | ✅ | `profiles.display_name` (RLS owner-only) -> header; dapat diubah di Settings › General (1–80 karakter); fallback "Owner". |
 | FR-AUTH-003 | Logout & akhiri sesi | 🟡 | `POST /auth/signout` mengakhiri sesi Supabase dan menghapus cookie; perlu uji di staging. |
 | FR-AUTH-005 | Akses data hanya untuk pemilik | 🟡 | `middleware.ts` menyegarkan & memvalidasi sesi (`getClaims`) untuk semua rute; fail closed bila konfigurasi salah. Data masih memory (adapter Supabase belum ada); pemeriksaan ulang di server action: `lib/auth/session.ts`. |
 | FR-DASH-001 | Ringkasan aktivitas tanggal terpilih | ✅ | Widget Monthly Grid + Radar Hari Ini. |
@@ -52,9 +54,9 @@
 | FR-ANA-001 | Ringkasan transaksi, tugas, habit, tujuan per periode | ✅ | Menu Insights. Financial Health menambah ringkasan keuangan berbasis aturan (status, indikator, saran) untuk bulan berjalan dan 30 hari terakhir. |
 | FR-ANA-002 | Jelaskan rentang tanggal & sumber data | ✅ | Banner informasi pada Insights. Setiap panel Financial Health (status, tiap kartu indikator, kartu Overview) menampilkan periode dan sumber datanya; "How it's calculated" memuat rumus, periode, dan data yang dipakai. |
 | FR-AI-003 | AI tidak mengubah data tanpa konfirmasi | ✅ | Asisten AI nonaktif; syarat ini tercantum di UI. Tidak ada kode AI. |
-| FR-EXP-001 | Ekspor data inti CSV/JSON | 🟡 | Pratinjau + "Salin isi file" untuk transaksi, tugas, habit, tujuan, jurnal. **Belum mengunduh berkas.** |
-| FR-BKP-001 | Mekanisme backup | 🟡 | Daftar & tombol "Buat backup" bersifat simulasi (hanya menambah catatan). Backup nyata MINGGUAN ke Drive + keep-alive harian (DATA-ARCHITECTURE §8) menunggu backend. Migrasi SQL Supabase sudah ada di `supabase/` (diuji PGlite; belum di proyek nyata). |
-| FR-BKP-002 | Prosedur restore & validasi | 🟡 | Alur validasi + konfirmasi ada, termasuk validasi struktur berkas `.json`; **tidak menimpa data** sungguhan. |
+| FR-EXP-001 | Ekspor data inti CSV/JSON | ⏳ | PHASE 2: pratinjau/"Salin isi file" dihapus agar tidak menyiratkan ekspor berfungsi. Settings › Data hanya menyatakan "Full Excel/CSV export is coming". |
+| FR-BKP-001 | Mekanisme backup | ⏳ | **Tidak ada backup otomatis** (Supabase Free tanpa backup; job `lib/jobs/backup` + `backup.yml` nonaktif via `BACKUP_ENABLED=false`). Settings › Data menyatakan ini terus terang; daftar backup, tombol "Back up now", dan jadwal palsu dihapus. |
+| FR-BKP-002 | Prosedur restore & validasi | ⏳ | Simulasi "Restore from file" dihapus (tidak menimpa data sungguhan, menyesatkan). Menunggu backup nyata. |
 
 ## Yang menunggu backend / keputusan pemilik
 

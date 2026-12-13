@@ -5,6 +5,7 @@ import { createFakeSupabase } from "./testing/fake-supabase";
 import { createSupabaseLife, createSupabaseSlice } from "./adapters/supabase";
 import { createSeed } from "./adapters/memory/seed";
 import { loadSnapshot } from "./repositories";
+import { NotConnectedError } from "./repositories/errors";
 
 describe("createContainer", () => {
   it("defaults to memory with the sample snapshot", async () => {
@@ -16,7 +17,7 @@ describe("createContainer", () => {
   it("supabase mode requires a server-loaded snapshot (no silent sample fallback)", () => {
     expect(() => createContainer({ mode: "supabase" })).toThrow(/snapshot/i);
   });
-  it("supabase mode: Finance, Settings and slice 2 go over HTTP; tasks/Knowledge/Growth stay in memory and never touch the network", async () => {
+  it("supabase mode: Finance, Settings and slice 2 go over HTTP; unconnected modules are empty, refuse writes and never touch the network", async () => {
     const fake = createFakeSupabase();
     const { settings, ...finance } = createSupabaseSlice(fake.client);
     const urls: string[] = [];
@@ -42,12 +43,12 @@ describe("createContainer", () => {
     expect((await c.repositories.habits.list()).map((x) => x.id)).toEqual([hb.id]);
     expect(urls).toContain("POST /api/v1/habits");
 
-    // Notion-owned modules (tasks, Knowledge, Growth): sample data in memory, no requests.
+    // Unconnected modules (tasks, inbox, agenda, Knowledge, Growth): empty reads, writes refuse, no requests at all.
     const before = urls.length;
-    const task = await c.repositories.tasks.create({ title: "x", description: "", status: "Not started", priority: "Low", area: "Work", startDate: "", dueDate: "" });
-    await c.repositories.notes.list();
-    await c.repositories.growth.skills();
-    expect((await c.repositories.tasks.list()).some((t) => t.id === task.id)).toBe(true);
+    expect(await c.repositories.tasks.list()).toEqual([]);
+    expect(await c.repositories.notes.list()).toEqual([]);
+    expect(await c.repositories.growth.skills()).toEqual([]);
+    await expect(c.repositories.tasks.create({ title: "x", description: "", status: "Not started", priority: "Low", area: "Work", startDate: "", dueDate: "" })).rejects.toBeInstanceOf(NotConnectedError);
     expect(urls.length).toBe(before);
     // The sample finance data of the seed must NOT leak into supabase mode.
     expect(snap.transactions).toEqual([]);

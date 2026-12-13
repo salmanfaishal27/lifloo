@@ -6,7 +6,10 @@ import type { DataMode } from "@/lib/data-mode";
 import {
   buildCheckinSet, formatDate, getToday, monthOf, type CheckinSet, type Snapshot, type SuggestionDismissal, type WidgetPref,
 } from "@/lib/domain";
+import { mergeLayout } from "@/lib/domain/layout";
 import { loadSnapshot, type Repositories } from "@/lib/repositories";
+import { unhandledRepoMessage } from "@/lib/repositories/errors";
+import { useToast } from "./toast";
 
 interface AppContext {
   data: Snapshot;
@@ -16,7 +19,7 @@ interface AppContext {
   today: string;
   /** Bulan berjalan `YYYY-MM` (dari `today`). */
   month: string;
-  /** Sumber data aktif. `supabase` = hanya Finance + Settings yang tersimpan; modul lain data contoh. */
+  /** Sumber data aktif. `supabase` = modul terhubung tersimpan di database; modul lain kosong dan menolak tulis. */
   mode: DataMode;
   /** DATA_MODE kosong di staging/production (masa transisi): data contoh, TIDAK tersimpan. */
   implicit: boolean;
@@ -54,6 +57,24 @@ export function AppProvider({ children, mode = "memory", implicit = false, initi
   const [data, setData] = useState<Snapshot>(container.initial);
   const reposRef = useRef(container.repositories);
   const [dismissals, setDismissals] = useState<SuggestionDismissal[]>([]);
+  const toast = useToast();
+
+  // Penanganan terpusat: tulisan ke modul yang belum tersimpan di database (NotConnectedError) atau kegagalan
+  // repository lain yang tidak ditangani handler UI tampil sebagai toast galat, bukan hilang diam-diam.
+  useEffect(() => {
+    let last = { msg: "", at: 0 };
+    const onRejection = (e: PromiseRejectionEvent) => {
+      const msg = unhandledRepoMessage(e.reason);
+      if (!msg) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (msg === last.msg && now - last.at < 1500) return;
+      last = { msg, at: now };
+      toast(msg, "alert");
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => window.removeEventListener("unhandledrejection", onRejection);
+  }, [toast]);
 
   const refresh = useCallback(async () => {
     setData(await loadSnapshot(reposRef.current));
@@ -62,12 +83,9 @@ export function AppProvider({ children, mode = "memory", implicit = false, initi
   // Tata letak Overview disimpan di perangkat (seperti mockup) setelah hidrasi.
   useEffect(() => {
     try {
-      const raw = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "null") as WidgetPref[] | null;
-      if (!Array.isArray(raw)) return;
-      const ids = data.workspace.widgets.map((w) => w.id);
-      const ok = raw.filter((w) => ids.includes(w.id));
-      ids.forEach((id) => { if (!ok.some((w) => w.id === id)) ok.push({ id, on: true }); });
-      reposRef.current.workspace.update({ widgets: ok.map((w) => ({ id: w.id, on: !!w.on })) }).then(refresh);
+      const merged = mergeLayout(JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "null"), data.workspace.widgets.map((w) => w.id));
+      if (!merged) return;
+      reposRef.current.workspace.update({ widgets: merged }).then(refresh, () => {});
     } catch { /* abaikan data layout rusak */ }
     // sekali saat mount
     // eslint-disable-next-line react-hooks/exhaustive-deps

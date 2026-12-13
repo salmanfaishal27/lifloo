@@ -20,7 +20,7 @@ export function fail(status: number, code: string, message: string, fields?: Fie
 /** RepoError -> status HTTP. Pesan RepoError aman ditampilkan; error lain tidak pernah dibocorkan. */
 export function repoErrorResponse(e: unknown): Response {
   if (e instanceof RepoError) {
-    const status = { not_found: 404, conflict: 409, invalid: 422, integrity: 500, unavailable: 503, unauthenticated: 401 }[e.code];
+    const status = { not_found: 404, conflict: 409, invalid: 422, integrity: 500, unavailable: 503, unauthenticated: 401, not_connected: 501 }[e.code];
     return fail(status, e.code, e.message);
   }
   console.error(`[api] unexpected ${e instanceof Error ? e.name : "error"}`);

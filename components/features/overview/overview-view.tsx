@@ -11,7 +11,7 @@ import { monthLabel } from "@/lib/domain";
 import { FinancialHealthWidget } from "@/components/features/finance/health/health-widget";
 import {
   ActivityWidget, BriefingWidget, CalendarWidget, FinanceWidget, FocusModeWidget, FocusWidget, GoalsWidget, HabitsWidget,
-  InboxWidget, LinksWidget, PriorityWidget, QuoteWidget, refTextOf, UpcomingWidget, ValuesWidget, VisionWidget, type WidgetCtx,
+  InboxWidget, LinksWidget, PriorityWidget, refTextOf, UpcomingWidget, type WidgetCtx,
 } from "./widgets";
 
 interface WidgetDef { title: string; sub: string; span2?: boolean; optional?: boolean; render: (ctx: WidgetCtx) => ReactNode }
@@ -20,7 +20,7 @@ const DEFS: Record<string, WidgetDef> = {
   cal: { title: "Monthly Grid", sub: "Pick a date for its summary", render: (c) => <CalendarWidget ctx={c} /> },
   activity: { title: "Today's Radar", sub: "Activity summary for the selected date", render: (c) => <ActivityWidget ctx={c} /> },
   priority: { title: "Priority Tasks", sub: "Due soon and overdue", render: (c) => <PriorityWidget ctx={c} /> },
-  finance: { title: "Finance Summary", sub: "December 2026", render: () => <FinanceWidget /> },
+  finance: { title: "Finance Summary", sub: "This month", render: () => <FinanceWidget /> },
   finhealth: { title: "Financial health", sub: "Status, indicators and top suggestion", render: () => <FinancialHealthWidget /> },
   habits: { title: "Habit Streaks", sub: "Today's check-ins & consistency", render: () => <HabitsWidget /> },
   goals: { title: "Active Goals", sub: "Goal & milestone progress", render: () => <GoalsWidget /> },
@@ -29,17 +29,14 @@ const DEFS: Record<string, WidgetDef> = {
   focusmode: { title: "Focus Mode", sub: "Today's execution priorities", render: (c) => <FocusModeWidget ctx={c} /> },
   briefing: { title: "Daily Briefing", sub: "Execution targets & key metrics", render: () => <BriefingWidget /> },
   inbox: { title: "Inbox", sub: "Quick notes to process", render: () => <InboxWidget /> },
-  quote: { title: "Daily Inspiration", sub: "Today's motivational quote", optional: true, render: () => <QuoteWidget /> },
-  vision: { title: "Vision Board", sub: "Long-term visual inspiration", optional: true, render: () => <VisionWidget /> },
   links: { title: "Favorite Links", sub: "Quick access", optional: true, render: () => <LinksWidget /> },
-  values: { title: "Core Values", sub: "Values that guide behavior", optional: true, render: () => <ValuesWidget /> },
 };
 
 /** Contents of the Arrange Layout dialog; memakai useApp agar daftar ikut berubah setelah tiap aksi. */
 function LayoutEditor({ onClose }: { onClose: () => void }) {
   const { data, repos, refresh } = useApp();
   const toast = useToast();
-  const ws = data.workspace.widgets;
+  const ws = data.workspace.widgets.filter((w) => w.id in DEFS);
   async function save(next: typeof ws) {
     saveLayout(next);
     await repos.workspace.update({ widgets: next });
@@ -77,7 +74,7 @@ export function useLayoutDialog() {
 }
 
 export function OverviewView() {
-  const { data, today, month, fmt, repos, refresh } = useApp();
+  const { data, today, month, fmt, repos, refresh, mode } = useApp();
   const toast = useToast();
   const [date, setDate] = useState(today);
   const [focusMode, setFocusMode] = useState(false);
@@ -98,14 +95,15 @@ export function OverviewView() {
     };
   }, [date, focusRefs, data, repos, refresh, toast]);
 
-  const vis = data.workspace.widgets.filter((w) => w.on);
+  // Id widget yang sudah tidak ada (mis. quote/vision/values dari tata letak lama) diabaikan, tidak membuat crash.
+  const vis = data.workspace.widgets.filter((w) => w.on && w.id in DEFS);
   const list = focusMode ? vis.filter((w) => ["focus", "focusmode", "priority", "habits"].includes(w.id)) : vis;
   const openLayout = useLayoutDialog();
 
   return (
     <>
       <div className="bar2">
-        <div className="live"><i />LIFLOO PERSONAL COMMAND CENTER <span>· <Icon name="check" size={12} /> Autosaved</span></div>
+        <div className="live"><i />LIFLOO PERSONAL COMMAND CENTER <span>· <Icon name="check" size={12} /> Layout saved on this device</span></div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn" onClick={openLayout}><Icon name="layout" size={15} /> Layout</button>
           <button type="button" className={`btn ${focusMode ? "on" : ""}`} aria-pressed={focusMode} onClick={() => setFocusMode((x) => !x)}>
@@ -126,7 +124,7 @@ export function OverviewView() {
       )}
       <footer className="sub" style={{ marginTop: 26, borderTop: "1px solid #2b2435", paddingTop: 12, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
         <span>LIFLOO · PERSONAL COMMAND CENTER</span>
-        <span>Sample data · {fmt(today)}</span>
+        <span>{mode === "supabase" ? "Your data" : "Sample data"} · {fmt(today)}</span>
       </footer>
     </>
   );

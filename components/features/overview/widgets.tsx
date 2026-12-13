@@ -25,6 +25,12 @@ export interface WidgetCtx {
   refText: (id: string) => string | null;
 }
 
+/** Catatan jujur di empty state modul yang belum tersambung database (hanya di mode supabase). */
+export function NotSaved({ what = "Tasks" }: { what?: string }) {
+  const { mode } = useApp();
+  return mode === "supabase" ? <>{what} {what === "Links" || what === "Tasks" ? "are" : "is"} not saved to the database yet.</> : null;
+}
+
 export const refTextOf = (data: Snapshot, ref: string): string | null => {
   const t3 = [...data.workspace.top3.day, ...data.workspace.top3.week].find((x) => x[0] === ref);
   if (t3) return t3[1];
@@ -133,7 +139,7 @@ export function PriorityWidget({ ctx }: { ctx: WidgetCtx }) {
             <button type="button" className="ibtn" onClick={() => ctx.addFocus(t.id)} aria-label={`Add to Focus Mode: ${t.title}`} title="Add to Focus Mode"><Icon name="zap" size={16} /></button>
           </div>
         ))}
-        {!l.length && <Empty>All tasks are done.</Empty>}
+        {!l.length && <Empty>{data.tasks.length ? "All tasks are done." : <>No tasks yet. <NotSaved /></>}</Empty>}
       </div>
       <Link href="/activities" className="btn sm" style={{ marginTop: 8, alignSelf: "flex-start" }}>View all tasks <Icon name="chr" size={14} /></Link>
     </>
@@ -258,7 +264,7 @@ export function UpcomingWidget() {
           {x.late && <Badge kind="er" icon="alert">Overdue</Badge>}
         </div>
       ))}
-      {!it.length && <Empty>No upcoming events or bills.</Empty>}
+      {!it.length && <Empty>No upcoming bills in the next 2 weeks. <NotSaved what="Agenda" /></Empty>}
     </div>
   );
 }
@@ -276,12 +282,18 @@ function Top3Input({ id, value, label }: { id: string; value: string; label: str
       }} />
   );
 }
+/** Rentang pekan berjalan (Senin–Minggu) dari `today`, mis. "7 Dec 2026 – 13 Dec 2026" sesuai format pengguna. */
+export function weekLabel(today: string, fmt: (d: string) => string): string {
+  const mon = addDays(today, -((dayOfWeek(today) + 6) % 7));
+  return `${fmt(mon)} – ${fmt(addDays(mon, 6))}`;
+}
 export function FocusWidget({ ctx }: { ctx: WidgetCtx }) {
   const { data, today, fmt } = useApp();
   const col = (title: string, sub: string, icon: IconName, key: "day" | "week") => (
     <div className="top3">
       <h3><span style={{ color: "var(--ac2)" }}><Icon name={icon} size={16} /></span>{title}<span className="sub" style={{ marginLeft: "auto", fontWeight: 400 }}>{sub}</span></h3>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {!data.workspace.top3[key].length && <div className="empty">No priorities yet. <NotSaved what="Top 3" /></div>}
         {data.workspace.top3[key].map((x, i) => (
           <div className="drag" style={{ display: "flex", gap: 8, alignItems: "center" }} draggable key={x[0]} onDragStart={dragStart(x[0])}>
             <span className="num">{i + 1}</span>
@@ -296,7 +308,7 @@ export function FocusWidget({ ctx }: { ctx: WidgetCtx }) {
     <>
       <div className="cols" style={{ marginTop: 2 }}>
         {col("TODAY'S TOP 3", fmt(today), "target", "day")}
-        {col("THIS WEEK'S TOP 3", "8–14 Dec", "cal", "week")}
+        {col("THIS WEEK'S TOP 3", weekLabel(today, fmt), "cal", "week")}
       </div>
       <p className="sub" style={{ marginTop: 10 }}>Edit the text directly. Drag a priority into Focus Mode, or press the lightning icon (no-drag alternative).</p>
     </>
@@ -372,7 +384,7 @@ export function InboxWidget() {
             <button type="button" className="ibtn" onClick={() => act(() => repos.inbox.remove(x.id))} aria-label={`Delete: ${x.title}`}><Icon name="x" size={15} /></button>
           </div>
         ))}
-        {!data.inbox.length && <Empty>Inbox is empty.</Empty>}
+        {!data.inbox.length && <Empty>Inbox is empty. <NotSaved what="Inbox" /></Empty>}
       </div>
       <form style={{ display: "flex", gap: 8, marginTop: 10 }} onSubmit={async (e) => {
         e.preventDefault();
@@ -390,37 +402,14 @@ export function InboxWidget() {
   );
 }
 
-/* ---------- Daily Inspiration / Vision / Links / Values ---------- */
-export function QuoteWidget() {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", flex: 1, minHeight: 180 }}>
-      <div style={{ width: 48, height: 48, borderRadius: 99, background: "linear-gradient(135deg,#f0a6d5,#a77be8,#3d64a9)", padding: 2, marginBottom: 16 }}>
-        <div style={{ width: "100%", height: "100%", borderRadius: 99, background: "#20162e" }} />
-      </div>
-      <p style={{ maxWidth: 310, fontSize: 16, fontWeight: 500, fontStyle: "italic", lineHeight: 1.7, color: "#eee6f7" }}>“You don&apos;t have to be great to start, but you have to start to be great.”</p>
-      <p className="sub" style={{ marginTop: 10 }}>— Zig Ziglar</p>
-    </div>
-  );
-}
-
-export function VisionWidget() {
-  return (
-    <div className="vb" role="img" aria-label="Vision board: Build a life with intention">
-      <span style={{ left: 12, top: 12, background: "rgba(0,0,0,.5)", borderRadius: 8, padding: "2px 9px", fontSize: 12 }}>Vision 2027</span>
-      <div style={{ left: 16, right: 16, bottom: 16 }}>
-        <div style={{ fontSize: 19, fontWeight: 600 }}>Building a life with intention.</div>
-        <div style={{ fontSize: 12.5, color: "#ddd4e8", marginTop: 3 }}>Health · Freedom · Growth · Meaning</div>
-      </div>
-    </div>
-  );
-}
-
+/* ---------- Favorite Links ---------- */
 export function LinksWidget() {
   const { data, repos, refresh } = useApp();
   const [text, setText] = useState("");
   const links = data.workspace.links;
   return (
     <>
+      {!links.length && <Empty>No links yet. <NotSaved what="Links" /></Empty>}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         {links.map((l, i) => (
           <div className="lk" key={`${l[0]}${i}`}>
@@ -446,17 +435,3 @@ export function LinksWidget() {
     </>
   );
 }
-
-export function ValuesWidget() {
-  const icons: IconName[] = ["shield", "trend", "zap", "heart", "home", "target"];
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-      {["Integrity", "Growth", "Freedom", "Health", "Family", "Consistency"].map((v, i) => (
-        <div key={v} className="stat" style={{ display: "flex", gap: 8, alignItems: "center", padding: 12 }}>
-          <span style={{ color: "var(--ac2)" }}><Icon name={icons[i]} size={17} /></span>{v}
-        </div>
-      ))}
-    </div>
-  );
-}
-
