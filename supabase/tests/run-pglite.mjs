@@ -456,6 +456,43 @@ await as("anon", null, async () => {
   await expectErr("anon tak bisa memanggil fungsi trigger langsung", "42501", () => q("select public.tx_validate()"));
 });
 
+console.log("== profiles: nama pemilik dari database (RLS owner-only, tanpa delete, owner_id terkunci) ==");
+{
+  const pm = readFileSync(join(sdir, "migrations/20261214000000_profiles.sql"), "utf8");
+  eq("profiles: RLS aktif", (await q("select relrowsecurity r from pg_class where oid = 'public.profiles'::regclass"))[0].r, true);
+  // Seed saat migrasi pertama berjalan (belum ada pengguna) tidak membuat baris; jalankan ulang sekarang pengguna ada.
+  await db.exec(pm);
+  eq("profiles: seed idempoten -> satu baris untuk pemilik tertua", await q("select owner_id, display_name from public.profiles"), [{ owner_id: OWNER, display_name: "Salman Faishal" }]);
+  await db.exec(pm);
+  eq("profiles: dijalankan ulang tidak menggandakan/menimpa", (await q("select count(*)::int n from public.profiles"))[0].n, 1);
+  await as("authenticated", OWNER, async () => {
+    eq("pemilik membaca profilnya", (await q("select display_name from public.profiles"))[0].display_name, "Salman Faishal");
+    await q("update public.profiles set display_name = 'Salman F.' where owner_id = $1", [OWNER]);
+    eq("pemilik mengubah display_name", (await q("select display_name from public.profiles"))[0].display_name, "Salman F.");
+    await q("update public.profiles set display_name = 'Salman Faishal' where owner_id = $1", [OWNER]);
+    await expectErr("display_name kosong ditolak", "23514", () => q("update public.profiles set display_name = '   '"));
+    await expectErr("display_name > 80 karakter ditolak", "23514", () => q("update public.profiles set display_name = $1", ["x".repeat(81)]));
+    await expectErr("ubah owner_id ditolak", "*", () => q("update public.profiles set owner_id = $1", [OTHER]));
+    await expectErr("pemilik tak bisa DELETE profil", "42501", () => q("delete from public.profiles"));
+    await expectErr("tak bisa INSERT profil untuk owner lain (RLS)", "42501", () => q("insert into public.profiles(owner_id, display_name) values ($1, 'x')", [OTHER]));
+  });
+  await as("authenticated", OTHER, async () => {
+    eq("owner lain tak membaca profil pemilik", (await q("select count(*)::int n from public.profiles"))[0].n, 0);
+    eq("owner lain tak bisa mengubah profil pemilik", (await q("update public.profiles set display_name = 'Hacked' where owner_id = $1 returning 1 x", [OWNER])).length, 0);
+    await q("insert into public.profiles(owner_id, display_name) values ($1, 'Intruder')", [OTHER]);
+    eq("owner lain hanya melihat profilnya sendiri", (await q("select display_name from public.profiles"))[0].display_name, "Intruder");
+    await expectErr("owner_id default auth.uid() tak bisa disalahgunakan (duplikat)", "23505", () => q("insert into public.profiles(display_name) values ('dua')"));
+  });
+  eq("nama pemilik tidak berubah oleh owner lain", (await q("select display_name from public.profiles where owner_id = $1", [OWNER]))[0].display_name, "Salman Faishal");
+  await as("anon", null, async () => {
+    await expectErr("anon tak bisa SELECT profiles", "42501", () => q("select 1 from public.profiles"));
+    await expectErr("anon tak bisa INSERT profiles", "42501", () => q("insert into public.profiles(owner_id, display_name) values ($1,'x')", [OWNER]));
+    await expectErr("anon tak bisa UPDATE profiles", "42501", () => q("update public.profiles set display_name = 'x'"));
+  });
+  eq("profiles: authenticated tanpa hak delete", (await q("select has_table_privilege('authenticated','public.profiles','delete') d")).map((r) => r.d), [false]);
+  eq("profiles: anon tanpa hak apa pun", (await q("select has_table_privilege('anon','public.profiles','select') s, has_table_privilege('anon','public.profiles','insert') i")), [{ s: false, i: false }]);
+}
+
 console.log("== DB-006: backup_runs tidak bisa ditulis klien ==");
 await as("authenticated", OWNER, async () => {
   await expectErr("authenticated INSERT backup_runs ditolak", "42501", () => q("insert into public.backup_runs(owner_id,kind,status) values ($1,'manual','ok')", [OWNER]));
