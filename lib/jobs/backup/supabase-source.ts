@@ -1,3 +1,4 @@
+import { pkOf, type TableName } from "../tables";
 import type { BackupRunRecord, DataSource, Row, RunsWriter } from "../types";
 
 export function cleanBaseUrl(raw: string): string {
@@ -20,7 +21,8 @@ export class SupabaseRest implements DataSource, RunsWriter {
   }
   async fetchPage(table: string, afterId: string | null, limit: number): Promise<Row[]> {
     if (!/^[a-z_]+$/.test(table)) throw new Error("nama tabel tidak valid");
-    const q = `select=*&order=id.asc&limit=${limit}${afterId ? `&id=gt.${encodeURIComponent(afterId)}` : ""}`;
+    const pk = pkOf(table as TableName);
+    const q = `select=*&order=${pk}.asc&limit=${limit}${afterId ? `&${pk}=gt.${encodeURIComponent(afterId)}` : ""}`;
     const res = await this.f(`${this.base}/rest/v1/${table}?${q}`, { headers: this.headers() });
     if (!res.ok) throw new Error(`Supabase membaca ${table} gagal (HTTP ${res.status}).`);
     return (await res.json()) as Row[];

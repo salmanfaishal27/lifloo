@@ -122,6 +122,7 @@ export async function restore(target: RestoreTarget, bytes: Uint8Array, opts: Re
   for (const t of TABLES) {
     let rows: Row[] = b.tables[t].map((r) => ({ ...r, owner_id: map[String(r.owner_id)] ?? r.owner_id }));
     if (t === "categories") rows = [...rows].sort((a, c) => Number(a.parent_id != null) - Number(c.parent_id != null));
+    if (t === "tasks") rows = parentsFirst(rows, "recur_source_id");   // penerus berulang boleh berantai (FK ke tabel yang sama)
     if (t === "accounts" || t === "categories") {
       const used = t === "accounts" ? usedAccounts : usedCategories;
       rows = rows.map((r) => {
@@ -149,4 +150,22 @@ export async function restore(target: RestoreTarget, bytes: Uint8Array, opts: Re
   const key = (x: { period: string; income: number; expense: number }[]) => JSON.stringify(x.map((e) => [e.period.slice(0, 7), Number(e.income), Number(e.expense)]));
   add("total pemasukan/pengeluaran per bulan = manifest", key(mo) === key(m.monthly));
   return report(after);
+}
+
+/** Urutkan baris agar induk (lewat kolom FK ke tabel yang sama) selalu mendahului anak, untuk rantai sedalam apa pun. Stabil. */
+export function parentsFirst(rows: Row[], col: string): Row[] {
+  const ids = new Set(rows.map((r) => String(r.id)));
+  const placed = new Set<string>();
+  const out: Row[] = [];
+  let pending = rows;
+  while (pending.length) {
+    const next: Row[] = [];
+    for (const r of pending) {
+      const p = r[col];
+      if (p == null || !ids.has(String(p)) || placed.has(String(p))) { out.push(r); placed.add(String(r.id)); } else next.push(r);
+    }
+    if (next.length === pending.length) { out.push(...next); break; }   // siklus tak mungkin; jangan loop selamanya
+    pending = next;
+  }
+  return out;
 }

@@ -5,12 +5,15 @@
  */
 import { validateThresholds, type FinancialHealthThresholds } from "../domain/financial-health/thresholds";
 import type { Account, Bill, Preferences, Profile, Transaction } from "../domain/types";
+import type { ActivitiesRepositories } from "../adapters/supabase/activities";
 import type { LifeRepositories } from "../adapters/supabase/life";
 import type { SettingsStore } from "../adapters/supabase/settings";
 import { ensureFinanceDefaults } from "../finance-setup";
 import { TX_PAGE_MAX, type FinanceRepositories, type TxPageQuery } from "../repositories";
 import { isValidDate } from "../domain/time";
 import { lifeRoutes } from "./life";
+import { activitiesRoutes } from "./activities";
+import { validateFocusRefs, validateLinks, validateTop3 } from "../domain/workspace-settings";
 import { checkSameOrigin, fail, json, readJsonBody, repoErrorResponse } from "./http";
 import { arr, bool, date, int, month, object, oneOf, patch, str, uuid, type Fields, type Parsed } from "./validate";
 
@@ -20,6 +23,8 @@ export interface ApiContext {
   settings: SettingsStore;
   /** Slice 2: Habits, Check-ins, Goals, Journal, Assets, Health. */
   life: LifeRepositories;
+  /** Activities: tugas (+subtugas, berulang) dan inbox. */
+  activities: ActivitiesRepositories;
 }
 export interface ApiDeps {
   /** null = tidak ada sesi valid (401). Melempar = layanan tidak tersedia (503). */
@@ -74,6 +79,9 @@ const settingsPatch = patch({
     if (!r.ok) { for (const [k, m] of Object.entries(r.fields)) f[`${p}.${k}`] = m; return undefined; }
     return r.value as Profile;
   },
+  top3: (v, p, f) => { const r = validateTop3(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
+  links: (v, p, f) => { const r = validateLinks(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
+  focusRefs: (v, p, f) => { const r = validateFocusRefs(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
   financeHealth: (v, p, f) => {
     if (!v || typeof v !== "object" || Array.isArray(v)) { f[p] = "Send an object of thresholds."; return undefined; }
     const r = validateThresholds(v as Record<string, unknown>);
@@ -197,6 +205,7 @@ const routes: Route[] = [
   { method: "POST", re: /^setup\/defaults$/, handle: async (c) => ok(await ensureFinanceDefaults(c.finance), 201) },
 
   ...lifeRoutes,
+  ...activitiesRoutes,
 ];
 
 const PREFIX = "/api/v1/";

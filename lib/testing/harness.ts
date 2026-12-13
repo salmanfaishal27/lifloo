@@ -1,9 +1,9 @@
 /** Perakitan tes: tiga cara mendapatkan repository Finance + Workspace yang harus berperilaku sama. */
-import { createHttpFinance, createHttpLife } from "../adapters/http";
+import { createHttpActivities, createHttpFinance, createHttpLife } from "../adapters/http";
 import { createHybridWorkspace } from "../adapters/hybrid-workspace";
 import { createMemoryRepositories } from "../adapters/memory";
 import { createSeed } from "../adapters/memory/seed";
-import { createSupabaseLife, createSupabaseSlice } from "../adapters/supabase";
+import { createSupabaseActivities, createSupabaseLife, createSupabaseSlice } from "../adapters/supabase";
 import { handleApi, type ApiContext } from "../api/router";
 import type { FinanceRepositories, Repositories, WorkspaceRepository } from "../repositories";
 import { createFakeSupabase, type FakeOptions } from "./fake-supabase";
@@ -16,12 +16,12 @@ export interface Harness {
   fake?: ReturnType<typeof createFakeSupabase>;
 }
 
-export function emptyMemory() {
+export function emptyMemory(deps: { today?: () => string } = {}) {
   const seed = createSeed();
   return createMemoryRepositories({
     ...seed, accounts: [], transactions: [], categories: [], budgets: [], bills: [],
-    habits: [], checkins: [], goals: [], journal: [], assets: [], health: { weight: [], sleep: [], water: 0, exercise: [] },
-  });
+    tasks: [], inbox: [], habits: [], checkins: [], goals: [], journal: [], assets: [], health: { weight: [], sleep: [], water: 0, exercise: [] },
+  }, deps);
 }
 
 export function makeMemory(): Harness {
@@ -53,7 +53,7 @@ export function makeHttp(): Harness {
   const slice = createSupabaseSlice(fake.client, { newId: ids, today: () => "2026-12-13" });
   const { settings, ...finance } = slice;
   const life = createSupabaseLife(fake.client, { newId: ids, today: () => "2026-12-13" });
-  const fetchImpl = apiFetchFor({ userId: "u", finance, settings, life });
+  const fetchImpl = apiFetchFor({ userId: "u", finance, settings, life, activities: createSupabaseActivities(fake.client, { newId: ids, today: () => "2026-12-13" }) });
   const http = createHttpFinance({ fetch: fetchImpl, base: "http://localhost/api/v1" });
   return { name: "http→api→supabase(fake)", repos: http.repos, workspace: createHybridWorkspace(http.settings, emptyMemory().workspace), fake };
 }
@@ -79,6 +79,35 @@ export function makeLifeHttp(): LifeHarness {
   const slice = createSupabaseSlice(fake.client, { newId: ids, today: () => LIFE_TODAY });
   const { settings, ...finance } = slice;
   const life = createSupabaseLife(fake.client, { newId: ids, today: () => LIFE_TODAY });
-  const http = createHttpLife({ fetch: apiFetchFor({ userId: "u", finance, settings, life }), base: "http://localhost/api/v1", newId: ids });
+  const http = createHttpLife({ fetch: apiFetchFor({ userId: "u", finance, settings, life, activities: createSupabaseActivities(fake.client, { newId: ids, today: () => LIFE_TODAY }) }), base: "http://localhost/api/v1", newId: ids });
   return { name: "http→api→supabase(fake)", repos: http.repos, fake };
+}
+
+/* ---------------- Activities (tugas, subtugas, inbox) + pembayaran tagihan ---------------- */
+export type ActRepos = Pick<Repositories, "tasks" | "inbox" | "bills" | "accounts" | "categories" | "transactions">;
+export interface ActHarness {
+  name: string;
+  repos: ActRepos;
+  fake?: ReturnType<typeof createFakeSupabase>;
+}
+export const ACT_TODAY = "2026-12-13";
+export function makeActMemory(): ActHarness {
+  return { name: "memory", repos: emptyMemory({ today: () => ACT_TODAY }) };
+}
+export function makeActSupabase(opts?: FakeOptions): ActHarness {
+  const fake = createFakeSupabase({ today: ACT_TODAY, ...opts });
+  const { settings, ...finance } = createSupabaseSlice(fake.client, { newId: ids, today: () => ACT_TODAY });
+  void settings;
+  return { name: "supabase(fake)", repos: { ...finance, ...createSupabaseActivities(fake.client, { newId: ids, today: () => ACT_TODAY }) }, fake };
+}
+export function makeActHttp(opts?: FakeOptions): ActHarness {
+  const fake = createFakeSupabase({ today: ACT_TODAY, ...opts });
+  const slice = createSupabaseSlice(fake.client, { newId: ids, today: () => ACT_TODAY });
+  const { settings, ...finance } = slice;
+  const life = createSupabaseLife(fake.client, { newId: ids, today: () => ACT_TODAY });
+  const activities = createSupabaseActivities(fake.client, { newId: ids, today: () => ACT_TODAY });
+  const f = apiFetchFor({ userId: "u", finance, settings, life, activities });
+  const fin = createHttpFinance({ fetch: f, base: "http://localhost/api/v1", newId: ids });
+  const act = createHttpActivities({ fetch: f, base: "http://localhost/api/v1", newId: ids });
+  return { name: "http→api→supabase(fake)", repos: { ...fin.repos, ...act.repos }, fake };
 }

@@ -1,11 +1,13 @@
 /**
  * Penyimpanan pengaturan di tabel `app_settings` (key unik per owner, value jsonb).
- * Kunci yang disimpan di database: `prefs` (preferensi) dan `financeHealth` (ambang Financial Health).
- * Bagian Workspace lain (widgets, top3, focusRefs, links, backups, devices) BUKAN bagian slice ini.
+ * Kunci: `prefs`, `financeHealth`, serta `top3`, `links`, `focusRefs` (Overview; divalidasi bentuk+ukuran karena tabel tanpa constraint JSON).
+ * Bagian Workspace lain (widgets, backups, devices) BUKAN bagian slice ini.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveThresholds, type FinancialHealthThresholds } from "../../domain/financial-health/thresholds";
-import type { Preferences, Profile } from "../../domain/types";
+import type { Preferences, Profile, Top3 } from "../../domain/types";
+import { readFocusRefs, readLinks, readTop3, validateFocusRefs, validateLinks, validateTop3 } from "../../domain/workspace-settings";
+import { InvalidInputError } from "../../repositories/errors";
 import { toRepoError, unwrap, type PgError } from "./db";
 
 export interface PersistedSettings {
@@ -13,6 +15,10 @@ export interface PersistedSettings {
   financeHealth: FinancialHealthThresholds;
   /** Dari tabel `profiles` (bukan app_settings). Tidak ada bila barisnya belum ada. */
   profile: Profile;
+  /** Kunci terpisah di app_settings; bentuk & ukuran divalidasi (lihat domain/workspace-settings.ts). */
+  top3: Top3;
+  links: [name: string, url: string][];
+  focusRefs: string[];
 }
 export interface SettingsStore {
   /** Nilai tersimpan; kunci yang belum ada tidak disertakan (pemanggil memakai default). */
@@ -20,7 +26,7 @@ export interface SettingsStore {
   update(patch: Partial<PersistedSettings>): Promise<Partial<PersistedSettings>>;
 }
 
-export const SETTINGS_KEYS = ["prefs", "financeHealth"] as const;
+export const SETTINGS_KEYS = ["prefs", "financeHealth", "top3", "links", "focusRefs"] as const;
 
 type Row = { key: string; value: unknown };
 
@@ -32,6 +38,9 @@ function parse(rows: Row[]): Partial<PersistedSettings> {
     if (r.key === "financeHealth" && r.value && typeof r.value === "object") {
       out.financeHealth = resolveThresholds(r.value as Partial<FinancialHealthThresholds>);
     }
+    if (r.key === "top3") { const v = readTop3(r.value); if (v) out.top3 = v; }
+    if (r.key === "links") { const v = readLinks(r.value); if (v) out.links = v; }
+    if (r.key === "focusRefs") { const v = readFocusRefs(r.value); if (v) out.focusRefs = v; }
   }
   return out;
 }
@@ -89,6 +98,9 @@ export function createSupabaseSettings(client: SupabaseClient): SettingsStore {
     async update(patch) {
       if (patch.prefs !== undefined) await write("prefs", patch.prefs);
       if (patch.financeHealth !== undefined) await write("financeHealth", patch.financeHealth);
+      if (patch.top3 !== undefined) { const v = validateTop3(patch.top3); if (!v.ok) throw new InvalidInputError(v.error); await write("top3", v.value); }
+      if (patch.links !== undefined) { const v = validateLinks(patch.links); if (!v.ok) throw new InvalidInputError(v.error); await write("links", v.value); }
+      if (patch.focusRefs !== undefined) { const v = validateFocusRefs(patch.focusRefs); if (!v.ok) throw new InvalidInputError(v.error); await write("focusRefs", v.value); }
       if (patch.profile !== undefined) await writeProfile(patch.profile);
       return read();
     },

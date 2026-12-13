@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createContainer } from "./container";
 import { apiFetchFor } from "./testing/harness";
 import { createFakeSupabase } from "./testing/fake-supabase";
-import { createSupabaseLife, createSupabaseSlice } from "./adapters/supabase";
+import { createSupabaseActivities, createSupabaseLife, createSupabaseSlice } from "./adapters/supabase";
 import { createSeed } from "./adapters/memory/seed";
 import { loadSnapshot } from "./repositories";
 import { NotConnectedError } from "./repositories/errors";
@@ -21,7 +21,7 @@ describe("createContainer", () => {
     const fake = createFakeSupabase();
     const { settings, ...finance } = createSupabaseSlice(fake.client);
     const urls: string[] = [];
-    const inner = apiFetchFor({ userId: "u", finance, settings, life: createSupabaseLife(fake.client) });
+    const inner = apiFetchFor({ userId: "u", finance, settings, life: createSupabaseLife(fake.client), activities: createSupabaseActivities(fake.client) });
     const spy = (async (u: RequestInfo | URL, i?: RequestInit) => { urls.push(`${i?.method ?? "GET"} ${new URL(String(u)).pathname}`); return inner(u, i); }) as typeof fetch;
     const initial = { ...createSeed(), accounts: [], transactions: [], categories: [], budgets: [], bills: [], habits: [], checkins: [], goals: [], journal: [], assets: [], health: { weight: [], sleep: [], water: 0, exercise: [] } };
     const c = createContainer({ mode: "supabase", initial, fetch: spy, base: "http://localhost/api/v1" });
@@ -43,12 +43,20 @@ describe("createContainer", () => {
     expect((await c.repositories.habits.list()).map((x) => x.id)).toEqual([hb.id]);
     expect(urls).toContain("POST /api/v1/habits");
 
-    // Unconnected modules (tasks, inbox, agenda, Knowledge, Growth): empty reads, writes refuse, no requests at all.
+    // Activities (tasks + inbox): the two list() calls of loadSnapshot share ONE request; writes go over HTTP.
+    expect(urls.filter((u) => u === "GET /api/v1/activities/snapshot")).toHaveLength(1);
+    expect(snap.tasks).toEqual([]);
+    expect(snap.inbox).toEqual([]);
+    const tk = await c.repositories.tasks.create({ title: "x", description: "", status: "Not started", priority: "Low", area: "Work", startDate: "", dueDate: "" });
+    expect(urls).toContain("POST /api/v1/tasks");
+    expect((await c.repositories.tasks.list()).map((x) => x.id)).toEqual([tk.id]);
+
+    // Unconnected modules (agenda, Knowledge, Growth): empty reads, writes refuse, no requests at all.
     const before = urls.length;
-    expect(await c.repositories.tasks.list()).toEqual([]);
     expect(await c.repositories.notes.list()).toEqual([]);
     expect(await c.repositories.growth.skills()).toEqual([]);
-    await expect(c.repositories.tasks.create({ title: "x", description: "", status: "Not started", priority: "Low", area: "Work", startDate: "", dueDate: "" })).rejects.toBeInstanceOf(NotConnectedError);
+    expect(await c.repositories.agenda.list()).toEqual([]);
+    await expect(c.repositories.notes.create({ title: "a", text: "", tags: [], date: "2026-12-12" })).rejects.toBeInstanceOf(NotConnectedError);
     expect(urls.length).toBe(before);
     // The sample finance data of the seed must NOT leak into supabase mode.
     expect(snap.transactions).toEqual([]);

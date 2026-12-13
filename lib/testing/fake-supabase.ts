@@ -9,6 +9,8 @@
  * Perilaku SQL yang sebenarnya diuji di supabase/tests (PGlite).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { billNextDue, taskNextDue } from "../domain/tasks";
+import type { Bill, Recurrence } from "../domain/types";
 
 type Row = Record<string, unknown>;
 type Err = { code: string; message: string } | null;
@@ -17,6 +19,10 @@ type Result = { data: unknown; error: Err };
 export interface FakeOptions {
   /** Paksa error pada operasi tertentu, mis. { "transactions.insert": { code: "XX000", message: "boom relation x" } } */
   failOn?: Record<string, { code: string; message: string }>;
+  /** "Hari ini" (Asia/Jakarta) untuk RPC tiruan (complete_task, pay_bill). Default 2026-12-13. */
+  today?: string;
+  /** Nama tabel yang dianggap BELUM ADA (migrasi belum diterapkan): select/insert/update memberi PGRST205, rpc memberi PGRST202. */
+  missingTables?: string[];
 }
 export const FAKE_USER = "11111111-1111-4111-8111-111111111111";
 
@@ -48,7 +54,19 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     journal_entries: () => ({ title: "", mood: 0, tags: [] }),
     assets: () => ({ bought_on: null, price: null, warranty_until: null, next_service_date: null, next_service_title: "", estimated_value: null }),
     health_logs: () => ({ unit: "", label: "" }),
+    tasks: () => ({ description: "", status: "not_started", priority: "medium", area: "", start_date: null, due_date: null, goal_id: null, completed_at: null,
+      recur_freq: "none", recur_interval: 1, recur_days: null, recur_until: null, recur_source_id: null }),
+    task_subtasks: () => ({ done: false, sort_order: 0 }),
+    inbox_items: () => ({ done: false, processed_task_id: null }),
   };
+  const todayStr = opts.today ?? "2026-12-13";
+  /** id penerus tagihan (di database: md5 turunan); di fake cukup id valid yang deterministik. */
+  const nextBillIdOf = (id: string) => `bbbbbbbb${id.slice(8)}`;
+
+  /** Trigger tasks_sync_status: completed_at mengikuti status. */
+  function trigger(table: string, row: Row) {
+    if (table === "tasks") row.completed_at = row.status === "done" ? (row.completed_at ?? `${todayStr}T05:00:00.000Z`) : null;
+  }
 
   /** Constraint & trigger yang ditiru. Mengembalikan error Postgres atau null. */
   function checkInsert(table: string, row: Row, selfIndex: number): Err {
@@ -129,6 +147,31 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     if (table === "app_settings") {
       if (others.some((o) => o.owner_id === row.owner_id && o.key === row.key)) return err("23505", "duplicate key app_settings");
     }
+    if (table === "tasks") {
+      const t = String(row.title ?? "").trim();
+      if (t.length < 1 || String(row.title).length > 200) return err("23514", "check tasks title");
+      if (!["not_started", "in_progress", "done"].includes(String(row.status))) return err("23514", "check tasks status");
+      if (!["high", "medium", "low"].includes(String(row.priority))) return err("23514", "check tasks priority");
+      if (String(row.description ?? "").length > 4000 || String(row.area ?? "").length > 60) return err("23514", "check tasks length");
+      if (row.start_date && row.due_date && String(row.start_date) > String(row.due_date)) return err("23514", "tasks_dates_order");
+      if (row.recur_freq !== "none" && !row.due_date) return err("23514", "tasks_recur_needs_due");
+      if (!["none", "daily", "weekly", "monthly"].includes(String(row.recur_freq))) return err("23514", "check recur_freq");
+      if (Number(row.recur_interval) < 1 || Number(row.recur_interval) > 365) return err("23514", "check recur_interval");
+      if (row.recur_days && (row.recur_freq !== "weekly" || row.recur_interval !== 1)) return err("23514", "tasks_recur_days_weekly");
+      if (row.recur_until && (row.recur_freq === "none" || String(row.recur_until) < String(row.due_date))) return err("23514", "tasks_recur_until_ok");
+      if (row.goal_id && !tbl("goals").some((g) => g.id === row.goal_id)) return err("23503", "goal");
+      if (row.recur_source_id && others.some((o) => o.recur_source_id === row.recur_source_id)) return err("23505", "duplicate key tasks_recur_source_unique");
+    }
+    if (table === "task_subtasks") {
+      if (!tbl("tasks").some((x) => x.id === row.task_id)) return err("23503", "task");
+      const t = String(row.title ?? "").trim();
+      if (t.length < 1 || String(row.title).length > 200) return err("23514", "check subtask title");
+    }
+    if (table === "inbox_items") {
+      const t = String(row.title ?? "").trim();
+      if (t.length < 1 || String(row.title).length > 300) return err("23514", "check inbox title");
+      if (row.processed_task_id && !row.done) return err("23514", "inbox_processed_implies_done");
+    }
     return null;
   }
 
@@ -143,6 +186,15 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
         else bal -= amt;
       }
       return { account_id: a.id, owner_id: a.owner_id, name: a.name, balance: bal };
+    });
+  }
+
+  /** Tiruan view v_bill_reminders (hari menurut `today`). */
+  function reminderView(): Row[] {
+    return tbl("bills").filter((b) => !b.archived_at && !b.paid).map((b) => {
+      const days = Math.round((Date.parse(String(b.due_date)) - Date.parse(todayStr)) / 864e5);
+      return { bill_id: b.id, owner_id: b.owner_id, name: b.name, amount: b.amount, due_date: b.due_date, frequency: b.frequency, is_subscription: b.is_subscription,
+        days_until: days, state: days < 0 ? "overdue" : days === 0 ? "today" : days <= 7 ? "soon" : "upcoming" };
     });
   }
 
@@ -165,13 +217,27 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     neq(c: string, v: unknown) { this.filters.push((r) => r[c] !== v); return this; }
     is(c: string, v: null) { this.filters.push((r) => (r[c] ?? null) === v); return this; }
     gte(c: string, v: unknown) { this.filters.push((r) => (r[c] as string | number) >= (v as string | number)); return this; }
+    gt(c: string, v: unknown) { this.filters.push((r) => (r[c] as string | number) > (v as string | number)); return this; }
+    lt(c: string, v: unknown) { this.filters.push((r) => (r[c] as string | number) < (v as string | number)); return this; }
     lte(c: string, v: unknown) { this.filters.push((r) => (r[c] as string | number) <= (v as string | number)); return this; }
-    /** Hanya bentuk "col.is.null,col.eq.val" (daftar OR sederhana). */
+    /** Daftar OR sederhana "col.op.val,..." dengan op is/eq/neq/gt/gte/lt/lte. */
     or(expr: string) {
       const conds = expr.split(",").map((p) => {
         const [c, op, ...v] = p.split(".");
         const val = v.join(".");
-        return (r: Row) => (op === "is" && val === "null" ? (r[c] ?? null) === null : op === "eq" ? String(r[c]) === val : false);
+        return (r: Row) => {
+          const x = r[c];
+          switch (op) {
+            case "is": return val === "null" ? (x ?? null) === null : String(x) === val;
+            case "eq": return String(x) === val;
+            case "neq": return String(x) !== val;
+            case "gte": return String(x ?? "") >= val;
+            case "gt": return String(x ?? "") > val;
+            case "lte": return String(x ?? "") <= val;
+            case "lt": return String(x ?? "") < val;
+            default: return false;
+          }
+        };
       });
       this.filters.push((r) => conds.some((f) => f(r)));
       return this;
@@ -198,10 +264,11 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       calls.push(`${this.table}.${this.op}`);
       const forced = opts.failOn?.[`${this.table}.${this.op}`];
       if (forced) return { data: null, error: forced };
+      if (opts.missingTables?.includes(this.table)) return { data: null, error: err("PGRST205", `Could not find the table 'public.${this.table}' in the schema cache`) };
       if (this.op !== "select") writes.push({ table: this.table, op: this.op, payload: this.payload });
       const visible = (r: Row) => r.owner_id === FAKE_USER && this.filters.every((f) => f(r));
       if (this.op === "select") {
-        let rows = (this.table === "v_account_balances" ? balanceView() : tbl(this.table)).filter(visible);
+        let rows = (this.table === "v_account_balances" ? balanceView() : this.table === "v_bill_reminders" ? reminderView() : tbl(this.table)).filter(visible);
         for (const o of [...this.orders].reverse()) {
           rows = [...rows].sort((a, b) => {
             const x = a[o.col], y = b[o.col];
@@ -221,9 +288,10 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
         const snapshot = tbl(this.table).length;
         for (const p of list) {
           const row: Row = {
-            id: uuid(), owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: "", archived_at: null,
+            id: uuid(), owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: `${todayStr}T05:00:00.000Z`, archived_at: null,
             ...defaults[this.table]?.(), ...p,
           };
+          trigger(this.table, row);
           const e = checkInsert(this.table, row, -1);
           if (e) { tbl(this.table).length = snapshot; return { data: null, error: e }; }
           tbl(this.table).push(row);
@@ -241,7 +309,8 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       const patch = this.payload as Row;
       const backup = rows.map((r) => ({ ...r }));
       for (const r of rows) {
-        Object.assign(r, patch);
+        Object.assign(r, patch, { updated_at: `${todayStr}T05:00:00.000Z` });
+        trigger(this.table, r);
         const e = checkInsert(this.table, r, tbl(this.table).indexOf(r));
         if (e) { rows.forEach((x, i) => Object.assign(x, backup[i])); return { data: null, error: e }; }
       }
@@ -280,6 +349,100 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       if (!rows.length) return Promise.resolve({ data: null, error: err("P0002", "none") });
       rows.forEach((r) => (r.archived_at = new Date().toISOString()));
       return Promise.resolve({ data: rows.length, error: null });
+    }
+    const R = (data: unknown): Promise<Result> => Promise.resolve({ data, error: null });
+    const E = (code: string, message: string): Promise<Result> => Promise.resolve({ data: null, error: err(code, message) });
+    const mine = (r: Row) => r.owner_id === FAKE_USER;
+    const missing = (opts.missingTables ?? []);
+    if (["complete_task", "process_inbox_item"].includes(name) && (missing.includes("tasks") || missing.includes("inbox_items"))) return E("PGRST202", "Could not find the function in the schema cache");
+    if (["pay_bill", "unpay_bill"].includes(name) && missing.includes("__bill_rpc")) return E("PGRST202", "Could not find the function in the schema cache");
+
+    /* Tiruan RPC migrasi 13. Perilaku SQL SEBENARNYA diuji di supabase/tests (PGlite); ini hanya agar adapter/API/UI-logic dapat diuji. */
+    if (name === "complete_task") {
+      const tasks = tbl("tasks");
+      const t = tasks.find((r) => r.id === a.p_task_id && mine(r));
+      if (!t) return E("23503", "task");
+      if (t.archived_at) return E("55000", "archived");
+      if (t.status !== "done") { t.status = "done"; trigger("tasks", t); }
+      const had = tasks.find((r) => r.recur_source_id === t.id);
+      if (had) return R({ task_id: t.id, completed: true, next_task_id: had.id, created: false });
+      if (t.recur_freq === "none") return R({ task_id: t.id, completed: true, next_task_id: null, created: false });
+      const rec: Recurrence = { freq: t.recur_freq as Recurrence["freq"], interval: Number(t.recur_interval), ...(t.recur_days ? { days: t.recur_days as number[] } : {}) };
+      const due = taskNextDue(rec, String(t.due_date), todayStr);
+      if (!due || (t.recur_until && due > String(t.recur_until))) return R({ task_id: t.id, completed: true, next_task_id: null, created: false });
+      if (tasks.some((r) => r.id === a.p_op_id)) return E("23505", "key reused");
+      const shift = Math.round((Date.parse(due) - Date.parse(String(t.due_date))) / 864e5);
+      const start = t.start_date ? new Date(Date.parse(String(t.start_date)) + shift * 864e5).toISOString().slice(0, 10) : null;
+      const row: Row = { id: a.p_op_id, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: `${todayStr}T05:00:00.000Z`, archived_at: null,
+        ...defaults.tasks(), title: t.title, description: t.description, priority: t.priority, area: t.area, start_date: start, due_date: due, goal_id: t.goal_id,
+        recur_freq: t.recur_freq, recur_interval: t.recur_interval, recur_days: t.recur_days, recur_until: t.recur_until, recur_source_id: t.id };
+      tasks.push(row);
+      tbl("task_subtasks").filter((x) => x.task_id === t.id && !x.archived_at).forEach((x) => tbl("task_subtasks").push({ ...x, id: uuid(), task_id: row.id, done: false }));
+      return R({ task_id: t.id, completed: true, next_task_id: row.id, created: true });
+    }
+    if (name === "process_inbox_item") {
+      const i = tbl("inbox_items").find((r) => r.id === a.p_inbox_id && mine(r));
+      if (!i) return E("23503", "inbox");
+      if (i.processed_task_id) return R({ inbox_id: i.id, task_id: i.processed_task_id, created: false });
+      if (i.archived_at) return E("55000", "archived");
+      if (tbl("tasks").some((r) => r.id === a.p_op_id)) return E("23505", "key reused");
+      const row: Row = { id: a.p_op_id, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: `${todayStr}T05:00:00.000Z`, archived_at: null,
+        ...defaults.tasks(), title: i.title, priority: a.p_priority ?? "medium", due_date: a.p_due_date ?? null, area: a.p_area ?? "" };
+      const e = checkInsert("tasks", row, -1);
+      if (e) return Promise.resolve({ data: null, error: e });
+      tbl("tasks").push(row);
+      i.done = true; i.processed_task_id = row.id;
+      return R({ inbox_id: i.id, task_id: row.id, created: true });
+    }
+    if (name === "pay_bill") {
+      const bills = tbl("bills");
+      const b = bills.find((r) => r.id === a.p_bill_id && mine(r));
+      if (!b) return E("23503", "bill");
+      const nextId = nextBillIdOf(String(b.id));
+      const ex = tx.find((r) => r.id === a.p_op_id);
+      if (ex) {
+        if (ex.bill_id !== a.p_bill_id || ex.account_id !== a.p_account_id) return E("23505", "key reused");
+        if (ex.archived_at) return E("55000", "archived");
+        return R({ bill_id: b.id, transaction_id: ex.id, created: false, next_bill_id: bills.find((r) => r.id === nextId)?.id ?? null });
+      }
+      if (b.archived_at || b.paid) return E("55000", "paid");
+      if (!b.category_id) return E("23514", "no category");
+      const paidOn = (a.p_paid_on as string | null) ?? todayStr;
+      const row: Row = { id: a.p_op_id, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), archived_at: null, ...defaults.transactions(),
+        tx_date: paidOn, type: "expense", account_id: a.p_account_id, category_id: b.category_id, amount: b.amount, note: `Bill: ${b.name}`, bill_id: b.id };
+      const e = checkInsert("transactions", row, -1);
+      if (e) return Promise.resolve({ data: null, error: e });
+      tx.push(row);
+      b.paid = true; b.paid_on = paidOn;
+      let next: string | null = null;
+      const freq = ({ once: "One-time", monthly: "Monthly", quarterly: "Quarterly", yearly: "Yearly" } as Record<string, Bill["frequency"]>)[String(b.frequency)];
+      const due = freq ? billNextDue(freq, String(b.due_date)) : null;
+      if (due) {
+        const ex2 = bills.find((r) => r.id === nextId);
+        if (ex2) { if (ex2.archived_at && !ex2.paid) Object.assign(ex2, { archived_at: null, due_date: due, name: b.name, amount: b.amount }); }
+        else bills.push({ id: nextId, owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), updated_at: `${todayStr}T05:00:00.000Z`, archived_at: null, ...defaults.bills(),
+          name: b.name, amount: b.amount, due_date: due, frequency: b.frequency, is_subscription: b.is_subscription, paid: false, paid_on: null, category_id: b.category_id });
+        next = nextId;
+      }
+      return R({ bill_id: b.id, transaction_id: a.p_op_id, created: true, next_bill_id: next });
+    }
+    if (name === "unpay_bill") {
+      const bills = tbl("bills");
+      const b = bills.find((r) => r.id === a.p_bill_id && mine(r));
+      if (!b) return E("23503", "bill");
+      if (b.archived_at) return E("55000", "archived");
+      if (!b.paid) return R({ bill_id: b.id, transaction_id: null, undone: false, next_bill_id: null, next_archived: false });
+      let archivedNext = false;
+      const n = bills.find((r) => r.id === nextBillIdOf(String(b.id)));
+      if (n && !n.archived_at) {
+        const freq = ({ once: "One-time", monthly: "Monthly", quarterly: "Quarterly", yearly: "Yearly" } as Record<string, Bill["frequency"]>)[String(b.frequency)];
+        if (n.paid || tx.some((r) => r.bill_id === n.id && !r.archived_at) || n.name !== b.name || n.amount !== b.amount || n.due_date !== billNextDue(freq, String(b.due_date))) return E("55006", "successor in use");
+        n.archived_at = new Date().toISOString(); archivedNext = true;
+      }
+      const paidTx = tx.filter((r) => r.bill_id === b.id && !r.archived_at);
+      paidTx.forEach((r) => (r.archived_at = new Date().toISOString()));
+      b.paid = false; b.paid_on = null;
+      return R({ bill_id: b.id, transaction_id: paidTx[0]?.id ?? null, undone: true, next_bill_id: archivedNext ? n!.id : null, next_archived: archivedNext });
     }
     return Promise.resolve({ data: null, error: err("42883", "no such function") });
   }

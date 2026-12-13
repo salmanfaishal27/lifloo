@@ -12,7 +12,7 @@ import { loadSnapshot } from "../repositories";
 import { NOT_CONNECTED_MESSAGE, NotConnectedError, unhandledRepoMessage, UnauthenticatedError, UnavailableError } from "../repositories/errors";
 import { mergeLayout } from "../domain/layout";
 import { apiFetchFor } from "../testing/harness";
-import { createSupabaseSlice, createSupabaseLife } from "./supabase";
+import { createSupabaseActivities, createSupabaseSlice, createSupabaseLife } from "./supabase";
 
 const task = { title: "x", description: "", status: "Not started" as const, priority: "Low" as const, area: "Work", startDate: "", dueDate: "" };
 
@@ -62,18 +62,24 @@ describe("server snapshot in supabase mode", () => {
 
   it("writes to unconnected modules throw NotConnectedError with the clear English message; reads stay empty", async () => {
     const r = createServerRepositories(createFakeSupabase().client);
-    await expect(r.tasks.create(task)).rejects.toBeInstanceOf(NotConnectedError);
-    await expect(r.tasks.update("k1", { title: "y" })).rejects.toBeInstanceOf(NotConnectedError);
-    await expect(r.tasks.remove("k1")).rejects.toThrow(NOT_CONNECTED_MESSAGE);
-    await expect(r.inbox.create({ title: "a", done: false })).rejects.toBeInstanceOf(NotConnectedError);
     await expect(r.notes.create({ title: "a", text: "", tags: [], date: "2026-12-12" })).rejects.toBeInstanceOf(NotConnectedError);
-    await expect(r.workspace.update({ top3: { day: [["d1", "x"]], week: [] } })).rejects.toBeInstanceOf(NotConnectedError);
-    await expect(r.workspace.update({ links: [["a", "https://a.test"]] })).rejects.toBeInstanceOf(NotConnectedError);
-    await expect(r.workspace.update({ focusRefs: ["d1"] })).rejects.toBeInstanceOf(NotConnectedError);
+    await expect(r.notes.remove("o1")).rejects.toThrow(NOT_CONNECTED_MESSAGE);
     await expect(r.workspace.addBackup({ at: "now", size: "1 KB", auto: false, records: {} })).rejects.toBeInstanceOf(NotConnectedError);
+    // Layout is the only local-only part of the workspace now; any other local key is refused.
+    await expect(r.workspace.update({ devices: [] })).rejects.toBeInstanceOf(NotConnectedError);
     expect(NOT_CONNECTED_MESSAGE).toBe("This module is not saved to the database yet. Nothing was saved.");
-    expect(await r.tasks.list()).toEqual([]);
-    expect((await r.workspace.get()).top3).toEqual({ day: [], week: [] });   // the rejected write left nothing behind
+    expect(await r.agenda.list()).toEqual([]);
+  });
+
+  it("Phase 3B: tasks, inbox, Top 3, links and focus are now saved to the database (no NotConnectedError)", async () => {
+    const r = createServerRepositories(createFakeSupabase().client);
+    const t = await r.tasks.create(task);
+    expect((await r.tasks.list()).map((x) => x.id)).toEqual([t.id]);
+    const i = await r.inbox.create({ title: "a", done: false });
+    expect((await r.inbox.list()).map((x) => x.id)).toEqual([i.id]);
+    await r.workspace.update({ top3: { day: [["d1", "x"]], week: [] }, links: [["a", "https://a.test"]], focusRefs: [t.id] });
+    const w = await r.workspace.get();
+    expect([w.top3, w.links, w.focusRefs]).toEqual([{ day: [["d1", "x"]], week: [] }, [["a", "https://a.test"]], [t.id]]);
   });
 
   it("the device-only Overview layout can still be saved; persisted settings still work", async () => {
@@ -141,7 +147,7 @@ describe("owner profile", () => {
   it("settings API validates the display name (1-80 characters, trimmed)", async () => {
     const fake = createFakeSupabase();
     const { settings, ...finance } = createSupabaseSlice(fake.client);
-    const f = apiFetchFor({ userId: "u", finance, settings, life: createSupabaseLife(fake.client) });
+    const f = apiFetchFor({ userId: "u", finance, settings, life: createSupabaseLife(fake.client), activities: createSupabaseActivities(fake.client) });
     const patch = (body: unknown) => f("http://localhost/api/v1/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" }, body: JSON.stringify(body) });
     expect((await patch({ profile: { displayName: "" } })).status).toBe(400);
     expect((await patch({ profile: { displayName: "   " } })).status).toBe(400);

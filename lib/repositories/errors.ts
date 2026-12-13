@@ -39,8 +39,10 @@ export class UnauthenticatedError extends RepoError {
  * DATA_MODE=supabase). Operasi TULIS ditolak agar tidak ada yang tampak "tersimpan" padahal hilang saat muat ulang.
  */
 export class NotConnectedError extends RepoError {
-  constructor() { super("not_connected", NOT_CONNECTED_MESSAGE); this.name = "NotConnectedError"; }
+  constructor(message: string = NOT_CONNECTED_MESSAGE) { super("not_connected", message); this.name = "NotConnectedError"; }
 }
+/** Tabel Activities (tasks/subtasks/inbox) belum ada di database: migrasi belum diterapkan. Baca = kosong, tulis ditolak dengan pesan ini. */
+export const ACTIVITIES_UNAVAILABLE_MESSAGE = "Activities database is not set up yet. Nothing was saved.";
 export const NOT_CONNECTED_MESSAGE = "This module is not saved to the database yet. Nothing was saved.";
 
 /** Pesan aman untuk pengguna dari error apa pun (hanya RepoError yang pesannya ditampilkan apa adanya). */

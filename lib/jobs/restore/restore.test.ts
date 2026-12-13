@@ -5,7 +5,7 @@ import { makeBundle } from "../backup/bundle";
 import { loadConfig } from "../backup/config";
 import { runBackup } from "../backup/run";
 import { sha256Hex } from "../canonical";
-import { TABLES } from "../tables";
+import { TABLES, pkOf } from "../tables";
 import { FakeDrive } from "../testing/fake-drive";
 import { makeDb, migrationNames, OWNER, PgSource, PgTarget, seedSample } from "../testing/pglite";
 import type { Row } from "../types";
@@ -17,7 +17,7 @@ const opts = (o: Partial<RestoreOptions> = {}): RestoreOptions => ({ apply: true
 const snapshot = async (db: PGlite, ignoreUpdated: string[] = []) => {
   const out: Record<string, unknown[]> = {};
   for (const t of TABLES) {
-    out[t] = (await db.query<{ j: Row }>(`select to_jsonb(t) - 'search' j from public.${t} t order by id`)).rows.map((r) => {
+    out[t] = (await db.query<{ j: Row }>(`select to_jsonb(t) - 'search' j from public.${t} t order by ${pkOf(t)}`)).rows.map((r) => {
       if (ignoreUpdated.includes(t)) delete r.j.updated_at;
       return r.j;
     });

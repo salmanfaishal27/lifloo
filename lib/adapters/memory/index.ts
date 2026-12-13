@@ -12,6 +12,7 @@ import type {
 } from "../../repositories";
 import { createSeed } from "./seed";
 import { createMemoryDismissals } from "./dismissals";
+import { createMemoryBillPayments, createMemoryInbox, createMemoryTasks } from "./activities";
 
 import { NotFoundError } from "../../repositories/errors";
 export { NotFoundError };
@@ -41,7 +42,7 @@ function memoryCrud<T extends { id: string }>(initial: T[], prefix: string): Cru
   };
 }
 
-export function createMemoryRepositories(seed: Snapshot = createSeed()): Repositories {
+export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { today?: () => string } = {}): Repositories {
   let categories: Category[] = structuredClone(seed.categories);
   let budgets: Budget[] = structuredClone(seed.budgets);
   let checkins = structuredClone(seed.checkins);
@@ -67,13 +68,15 @@ export function createMemoryRepositories(seed: Snapshot = createSeed()): Reposit
     },
   };
 
+  const billCrud = memoryCrud(seed.bills, "c");
+  const tasks = createMemoryTasks(seed.tasks, deps);
   return {
     dismissals: createMemoryDismissals(),
     accounts,
     transactions,
-    bills: memoryCrud(seed.bills, "c"),
-    tasks: memoryCrud(seed.tasks, "k"),
-    inbox: memoryCrud(seed.inbox, "i"),
+    bills: { ...billCrud, ...createMemoryBillPayments(billCrud, txCrud, deps) },
+    tasks,
+    inbox: createMemoryInbox(seed.inbox, tasks),
     habits: memoryCrud(seed.habits, "h"),
     goals: memoryCrud(seed.goals, "g"),
     journal: memoryCrud(seed.journal, "j"),

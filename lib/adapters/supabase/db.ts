@@ -6,11 +6,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isValidDate } from "../../domain/time";
 import { isUuid } from "../../uuid";
 import {
-  ConflictError, DataIntegrityError, InvalidInputError, NotFoundError, RepoError, UnavailableError,
+  ACTIVITIES_UNAVAILABLE_MESSAGE, ConflictError, DataIntegrityError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnavailableError,
 } from "../../repositories/errors";
 
 export interface PgError { code?: string | null; message?: string | null }
 export interface PgResult<T> { data: T | null; error: PgError | null }
+
+/** Tabel/relasi belum ada: PostgREST PGRST205 (schema cache) atau Postgres 42P01 (undefined_table). */
+export const isMissingTable = (err: PgError | null | undefined): boolean => err?.code === "PGRST205" || err?.code === "42P01";
 
 /**
  * Terjemahkan error database. HANYA kode (bukan pesan) yang dicatat di log server;
@@ -18,10 +21,12 @@ export interface PgResult<T> { data: T | null; error: PgError | null }
  */
 export function toRepoError(err: PgError, ctx: string): RepoError {
   const code = err.code ?? "";
-  if (code !== "23505" && code !== "23503" && code !== "23514" && code !== "P0002") {
+  if (code !== "23505" && code !== "23503" && code !== "23514" && code !== "P0002" && code !== "55006" && !(isMissingTable(err) && /^(tasks|task_subtasks|inbox|activities|rpc\.)/.test(ctx))) {
     console.error(`[db] ${ctx} failed (code ${code || "unknown"})`);
   }
+  if (isMissingTable(err) && /^(tasks|task_subtasks|inbox|activities|rpc\.(complete_task|process_inbox_item))/.test(ctx)) return new NotConnectedError(ACTIVITIES_UNAVAILABLE_MESSAGE);
   switch (code) {
+    case "55006": return new ConflictError("The next period of this bill was already paid or changed. Undo or tidy that first.");
     case "23505": return new ConflictError("That record already exists (duplicate name, period or request key).");
     case "55000": return new ConflictError("That transfer was already cancelled. Record a new transfer instead.");
     case "23503": return new InvalidInputError("A referenced account, category or record was not found.");

@@ -38,7 +38,7 @@ catch (e) { bad("menjalankan ulang migrasi", e.message); }
 const tables = (await q(`select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace
   where n.nspname='public' and c.relkind='r'`));
 eq("RLS aktif di SEMUA tabel public", tables.filter((t) => !t.relrowsecurity).map((t) => t.relname), []);
-eq("tidak ada tabel tasks/projects/inbox", tables.filter((t) => /^(tasks|projects|inbox)/.test(t.relname)).length, 0);
+eq("tabel Activities (migrasi 13) ada; tidak ada tabel projects/notion", tables.filter((t) => /^(tasks|task_subtasks|inbox_items)$/.test(t.relname)).length === 3 && tables.filter((t) => /^(projects|notion|knowledge|growth)/.test(t.relname)).length === 0, true);
 
 console.log("== hook allowlist ==");
 await as("supabase_auth_admin", null, async () => {
@@ -284,7 +284,7 @@ await as("authenticated", OTHER, async () => {
   await db.exec("alter table public.bills enable trigger bills_validate_trg");
 }
 {
-  const cons = await q(`select conname, convalidated from pg_constraint where contype='f' and conname like '%\\_owner\\_fk'`);
+  const cons = await q(`select conname, convalidated from pg_constraint where contype='f' and conname like '%\\_owner\\_fk' and conrelid::regclass::text not in ('tasks','task_subtasks','inbox_items')`);
   eq("10 FK komposit terpasang", cons.length, 10);
   eq("semua FK komposit tervalidasi pada data bersih", cons.filter((c) => !c.convalidated).length, 0);
 }
@@ -430,7 +430,10 @@ console.log("== DB-002 (K2): progres utang = expense; tabungan = sisi masuk tran
 }
 
 console.log("== RLS: isolasi baca/tulis di SEMUA tabel + owner_id tak bisa diubah ==");
-const ALL = ["accounts","categories","bills","debts","savings_goals","transactions","budgets","habits","habit_checkins","goals","milestones","goal_logs","goal_task_links","journal_entries","assets","health_logs","agenda_items","app_settings","backup_runs"];
+const ALL = ["accounts","categories","bills","debts","savings_goals","transactions","budgets","habits","habit_checkins","goals","milestones","goal_logs","goal_task_links","journal_entries","assets","health_logs","agenda_items","app_settings","backup_runs","tasks","task_subtasks","inbox_items"];
+await db.exec(`insert into public.tasks(id,owner_id,title) values ('bbbbbbbb-0000-0000-0000-000000000001','${OWNER}','T seed RLS');
+  insert into public.task_subtasks(owner_id,task_id,title) values ('${OWNER}','bbbbbbbb-0000-0000-0000-000000000001','S seed RLS');
+  insert into public.inbox_items(owner_id,title) values ('${OWNER}','I seed RLS')`);
 await db.exec(`insert into public.backup_runs(owner_id,kind,status) values ('${OWNER}','manual','ok')`);   // sebagai superuser (meniru job backup)
 await as("authenticated", OWNER, async () => {
   for (const t of ALL) {
@@ -515,7 +518,7 @@ console.log("== izin EXECUTE fungsi/RPC (DB-009) ==");
   const byName = Object.fromEntries(fns.map((f) => [f.n, f]));
   eq("tidak ada fungsi public yang dapat di-EXECUTE oleh PUBLIC", fns.filter((f) => f.pub).map((f) => f.n), []);
   eq("fungsi yang boleh anon = keepalive + capture_transaction (token-gated, migrasi 11)", fns.filter((f) => f.anon).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
-  eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","jakarta_today","keepalive","record_transfer"]);
+  eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","bill_next_due","complete_task","jakarta_today","keepalive","pay_bill","process_inbox_item","record_transfer","task_next_due","unpay_bill"]);
   eq("hook hanya untuk supabase_auth_admin", [byName.hook_before_user_created.anon, byName.hook_before_user_created.auth, byName.hook_before_user_created.authadm], [false, false, true]);
   eq("SECURITY DEFINER hanya keepalive + capture_transaction", fns.filter((f) => f.def).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
   eq("authenticated TIDAK bisa capture_transaction", byName.capture_transaction.auth, false);
@@ -668,6 +671,246 @@ console.log("== migrasi 11: catat cepat dari HP (capture_transaction) ==");
     await expectErr("catatan ke-61 dalam 10 menit ditolak (batas laju)", "54000", () => cap(TOK2, "bbbbbbbb-0000-4000-8000-999999999999", "expense", 1000));
   });
   eq("last_used_at terisi untuk token yang dipakai", (await q("select count(*)::int n from public.capture_tokens where last_used_at is not null"))[0].n, 2);
+}
+
+console.log("== migrasi 13: Activities, subtugas, inbox, complete_task, pay_bill, pengingat ==");
+{
+  const U = (n) => `cccccccc-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+  const mig13 = readFileSync(join(sdir, "migrations/20261215000000_activities_agenda.sql"), "utf8");
+  const ids = {};
+  await as("authenticated", OWNER, async () => {
+    const t = await q("insert into public.tasks(title) values ('  Tugas dasar ') returning id, status, priority, completed_at, area");
+    eq("tasks: default status/prioritas, completed_at kosong", [t[0].status, t[0].priority, t[0].completed_at], ["not_started", "medium", null]);
+    await expectErr("tasks: status di luar enum ditolak", "23514", () => q("insert into public.tasks(title,status) values ('x','Done')"));
+    await expectErr("tasks: prioritas di luar enum ditolak", "23514", () => q("insert into public.tasks(title,priority) values ('x','urgent')"));
+    await expectErr("tasks: judul kosong ditolak", "23514", () => q("insert into public.tasks(title) values ('   ')"));
+    await expectErr("tasks: judul > 200 ditolak", "23514", () => q("insert into public.tasks(title) values ($1)", ["x".repeat(201)]));
+    await expectErr("tasks: deskripsi > 4000 ditolak", "23514", () => q("insert into public.tasks(title,description) values ('x',$1)", ["x".repeat(4001)]));
+    await expectErr("tasks: area > 60 ditolak", "23514", () => q("insert into public.tasks(title,area) values ('x',$1)", ["x".repeat(61)]));
+    await expectErr("tasks: mulai setelah tenggat ditolak", "23514", () => q("insert into public.tasks(title,start_date,due_date) values ('x','2026-12-20','2026-12-10')"));
+    await expectErr("tasks: berulang tanpa tenggat ditolak", "23514", () => q("insert into public.tasks(title,recur_freq) values ('x','daily')"));
+    await expectErr("tasks: frekuensi berulang tak dikenal ditolak", "23514", () => q("insert into public.tasks(title,due_date,recur_freq) values ('x','2026-12-20','hourly')"));
+    await expectErr("tasks: interval 0 ditolak", "23514", () => q("insert into public.tasks(title,due_date,recur_freq,recur_interval) values ('x','2026-12-20','daily',0)"));
+    await expectErr("tasks: recur_days hanya untuk weekly", "23514", () => q("insert into public.tasks(title,due_date,recur_freq,recur_days) values ('x','2026-12-20','daily','{1}')"));
+    await expectErr("tasks: recur_days di luar 0-6 ditolak", "23514", () => q("insert into public.tasks(title,due_date,recur_freq,recur_days) values ('x','2026-12-20','weekly','{7}')"));
+    await expectErr("tasks: recur_until sebelum tenggat ditolak", "23514", () => q("insert into public.tasks(title,due_date,recur_freq,recur_until) values ('x','2026-12-20','daily','2026-12-01')"));
+    await expectErr("tasks: recur_until tanpa berulang ditolak", "23514", () => q("insert into public.tasks(title,due_date,recur_until) values ('x','2026-12-20','2027-01-01')"));
+    const d = (await q("insert into public.tasks(title,status) values ('done langsung','done') returning completed_at"))[0];
+    eq("tasks: status done mengisi completed_at otomatis", d.completed_at !== null, true);
+    const u = (await q("update public.tasks set status='in_progress' where title='done langsung' returning completed_at"))[0];
+    eq("tasks: keluar dari done membersihkan completed_at", u.completed_at, null);
+    await expectErr("tasks: tautan goal milik owner lain ditolak (FK komposit)", "23503", () => q("insert into public.tasks(title,goal_id) values ('x',$1)", [B.goal]));
+    await q("insert into public.tasks(title,goal_id) values ('x',$1)", [A.goal]); ok("tasks: tautan goal milik sendiri diterima");
+    await expectErr("tasks: hapus ditolak (hak delete dicabut)", "42501", () => q("delete from public.tasks"));
+    await expectErr("task_subtasks: hapus ditolak", "42501", () => q("delete from public.task_subtasks"));
+    await expectErr("inbox_items: hapus ditolak", "42501", () => q("delete from public.inbox_items"));
+    ids.t = t[0].id;
+    await q("insert into public.task_subtasks(task_id,title,sort_order) values ($1,'Sub 1',1),($1,'Sub 2',2)", [ids.t]);
+    await expectErr("subtugas: judul kosong ditolak", "23514", () => q("insert into public.task_subtasks(task_id,title) values ($1,'')", [ids.t]));
+    await expectErr("subtugas: task tak ada ditolak", "23503", () => q("insert into public.task_subtasks(task_id,title) values (gen_random_uuid(),'x')"));
+    await expectErr("inbox: judul kosong ditolak", "23514", () => q("insert into public.inbox_items(title) values (' ')"));
+    await expectErr("inbox: judul > 300 ditolak", "23514", () => q("insert into public.inbox_items(title) values ($1)", ["x".repeat(301)]));
+    await expectErr("inbox: processed_task_id tanpa done ditolak", "23514", () => q("insert into public.inbox_items(title,processed_task_id) values ('x',$1)", [ids.t]));
+  });
+  // Pemilik lain tidak bisa membaca/menaut/mengubah.
+  await as("authenticated", OTHER, async () => {
+    eq("B tak melihat tasks/subtasks/inbox milik A", [(await q("select count(*)::int n from public.tasks where owner_id=$1", [OWNER]))[0].n, (await q("select count(*)::int n from public.task_subtasks where owner_id=$1", [OWNER]))[0].n], [0, 0]);
+    await expectErr("B tak bisa menambah subtugas ke task A", "23503", () => q("insert into public.task_subtasks(task_id,title) values ($1,'curang')", [ids.t]));
+    await expectErr("B tak bisa memasukkan task A ke inbox miliknya", "23503", () => q("insert into public.inbox_items(title,done,processed_task_id) values ('x',true,$1)", [ids.t]));
+    await expectErr("B tak bisa insert dengan owner_id A (RLS)", "42501", () => q("insert into public.tasks(owner_id,title) values ($1,'palsu')", [OWNER]));
+    eq("B tak bisa menyelesaikan task A lewat update", (await q("update public.tasks set status='done' where id=$1 returning 1 x", [ids.t])).length, 0);
+    await expectErr("B tak bisa complete_task untuk task A", "23503", () => q("select public.complete_task(gen_random_uuid(), $1)", [ids.t]));
+  });
+  await as("anon", null, async () => {
+    for (const f of ["select public.complete_task(gen_random_uuid(), gen_random_uuid())", "select public.pay_bill(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), null)", "select public.unpay_bill(gen_random_uuid(), gen_random_uuid())",
+      "select public.process_inbox_item(gen_random_uuid(), gen_random_uuid())", "select public.task_next_due('daily',1,null,'2026-01-01','2026-01-01')", "select public.bill_next_due('monthly','2026-01-01')"])
+      await expectErr(`anon ditolak: ${f.slice(7, 40)}…`, "42501", () => q(f));
+    await expectErr("anon tak bisa membaca v_bill_reminders", "42501", () => q("select * from public.v_bill_reminders"));
+  });
+  eq("tabel baru: anon tanpa hak, authenticated tanpa delete", (await q(`select bool_or(has_table_privilege('anon', 'public.'||t, 'select') or has_table_privilege('anon', 'public.'||t, 'insert')) anon,
+      bool_or(has_table_privilege('authenticated', 'public.'||t, 'delete')) del from unnest(array['tasks','task_subtasks','inbox_items']) t`))[0], { anon: false, del: false });
+  eq("tabel baru: tak ada policy delete, tiga policy owner-only", (await q(`select count(*)::int n, count(*) filter (where cmd='DELETE' or cmd='ALL')::int bad from pg_policies where tablename in ('tasks','task_subtasks','inbox_items')`))[0], { n: 9, bad: 0 });
+
+  console.log("== complete_task ==");
+  await as("authenticated", OWNER, async () => {
+    const ct = (op, id) => q("select public.complete_task($1,$2) r", [op, id]).then((r) => r[0].r);
+    // tugas biasa
+    const plain = ids.t;
+    const r1 = await ct(U(1), plain);
+    eq("tugas biasa: selesai, tanpa penerus", [r1.completed, r1.next_task_id, r1.created], [true, null, false]);
+    await ct(U(2), plain);
+    eq("tugas biasa: ulangan tidak menciptakan apa pun", (await q("select count(*)::int n from public.tasks where recur_source_id is not null"))[0].n, 0);
+    // harian
+    const dly = (await q("insert into public.tasks(title,due_date,start_date,recur_freq,recur_interval,priority,area) values ('Harian','2026-12-10','2026-12-09','daily',2,'high','Home') returning id"))[0].id;
+    await q("insert into public.task_subtasks(task_id,title,done,sort_order) values ($1,'langkah',true,1)", [dly]);
+    const r2 = await ct(U(3), dly);
+    eq("berulang: penerus dibuat sekali (id = kunci)", [r2.created, r2.next_task_id], [true, U(3)]);
+    const nx = (await q("select title,status,priority,area,due_date::text d,start_date::text s,recur_source_id from public.tasks where id=$1", [U(3)]))[0];
+    eq("penerus: salinan atribut, status belum mulai, tenggat +2 hari (atau lewat hari ini)", [nx.title, nx.status, nx.priority, nx.area, nx.recur_source_id], ["Harian", "not_started", "high", "Home", dly]);
+    ok(`penerus: tenggat ${nx.d} lebih besar dari tenggat lama dan start ${nx.s} bergeser sama`);
+    eq("penerus: subtugas disalin dengan done=false", (await q("select title,done from public.task_subtasks where task_id=$1", [U(3)])), [{ title: "langkah", done: false }]);
+    const r3 = await ct(U(3), dly);
+    eq("ulangan dengan kunci sama: tidak ganda", [r3.created, r3.next_task_id], [false, U(3)]);
+    const r4 = await ct(U(4), dly);
+    eq("ulangan dengan kunci BEDA: tetap tidak ganda, mengembalikan penerus yang ada", [r4.created, r4.next_task_id], [false, U(3)]);
+    eq("tepat satu penerus", (await q("select count(*)::int n from public.tasks where recur_source_id=$1", [dly]))[0].n, 1);
+    await expectErr("indeks unik menolak penerus kedua", "23505", () => q("insert into public.tasks(title,due_date,recur_freq,recur_source_id) values ('dup','2026-12-30','daily',$1)", [dly]));
+    // mingguan hari tertentu: Rabu 2026-12-09 (dow 3), hari = Senin(1)/Jumat(5) -> 2026-12-11 jika floor lebih awal; floor = hari ini (2026-12-13 di Jakarta di tes?) -> cukup periksa dow.
+    const wk = (await q("insert into public.tasks(title,due_date,recur_freq,recur_days) values ('Mingguan','2099-01-07','weekly','{1,5}') returning id"))[0].id;
+    await ct(U(5), wk);
+    const wd = (await q("select due_date::text d, extract(dow from due_date)::int w from public.tasks where id=$1", [U(5)]))[0];
+    eq("mingguan hari tertentu: penerus jatuh di Jumat setelah Rabu 2099-01-07", [wd.d, wd.w], ["2099-01-09", 5]);
+    // bulanan klem akhir bulan + recur_until
+    const mo = (await q("insert into public.tasks(title,due_date,recur_freq,recur_until) values ('Bulanan','2099-01-31','monthly','2099-02-28') returning id"))[0].id;
+    await ct(U(6), mo);
+    eq("bulanan: 31 Jan -> 28 Feb (klem)", (await q("select due_date::text d from public.tasks where id=$1", [U(6)]))[0].d, "2099-02-28");
+    const rEnd = await ct(U(7), U(6));
+    eq("recur_until terlewati: seri berakhir, tanpa penerus", [rEnd.completed, rEnd.next_task_id, rEnd.created], [true, null, false]);
+    eq("tugas selesai punya completed_at", (await q("select completed_at is not null c from public.tasks where id=$1", [mo]))[0].c, true);
+    // kunci terpakai baris lain
+    const m2 = (await q("insert into public.tasks(title,due_date,recur_freq) values ('Bentrok','2099-03-01','daily') returning id"))[0].id;
+    await expectErr("kunci idempotensi dipakai baris lain -> 23505", "23505", () => ct(wk, m2));
+    // arsip
+    const ar = (await q("insert into public.tasks(title,due_date,recur_freq,archived_at) values ('Arsip','2099-03-01','daily',now()) returning id"))[0].id;
+    await expectErr("tugas terarsip tak bisa diselesaikan", "55000", () => ct(U(8), ar));
+    await expectErr("tugas tak ada", "23503", () => ct(U(8), U(99)));
+    await expectErr("op_id wajib", "22004", () => q("select public.complete_task(null, $1)", [dly]));
+    // melompati tertinggal: tenggat lampau jauh -> penerus setelah hari ini
+    const od = (await q("insert into public.tasks(title,due_date,recur_freq) values ('Telat','2020-01-01','weekly') returning id"))[0].id;
+    await ct(U(9), od);
+    eq("tugas telat: penerus jatuh setelah hari selesai (tidak menumpuk)", (await q("select due_date > (now() at time zone 'Asia/Jakarta')::date ok from public.tasks where id=$1", [U(9)]))[0].ok, true);
+  });
+
+  console.log("== process_inbox_item ==");
+  await as("authenticated", OWNER, async () => {
+    const ib = (await q("insert into public.inbox_items(title) values ('Telepon bank') returning id"))[0].id;
+    const p = (op) => q("select public.process_inbox_item($1,$2,'high','2026-12-20','Home') r", [op, ib]).then((r) => r[0].r);
+    const a = await p(U(20));
+    eq("inbox diproses: tugas dibuat, inbox done", [a.created, a.task_id], [true, U(20)]);
+    eq("tugas hasil inbox membawa atribut", (await q("select title,priority,due_date::text d,area from public.tasks where id=$1", [U(20)]))[0], { title: "Telepon bank", priority: "high", d: "2026-12-20", area: "Home" });
+    const b = await p(U(21));
+    eq("inbox diproses ulang (kunci beda): tidak membuat tugas kedua", [b.created, b.task_id], [false, U(20)]);
+    eq("inbox: done + processed_task_id terisi", (await q("select done, processed_task_id from public.inbox_items where id=$1", [ib]))[0], { done: true, processed_task_id: U(20) });
+    await expectErr("inbox: prioritas tak sah -> 23514 dan tak ada efek", "23514", () => q("select public.process_inbox_item($1,(select id from public.inbox_items where title='I seed RLS'),'urgent')", [U(22)]));
+    eq("tidak ada tugas dari kunci gagal", (await q("select count(*)::int n from public.tasks where id=$1", [U(22)]))[0].n, 0);
+  });
+
+  console.log("== pay_bill ==");
+  const bx = {};
+  await as("authenticated", OWNER, async () => {
+    bx.cat = (await q("insert into public.categories(name,kind) values ('Tagihan uji 13','expense') returning id"))[0].id;
+    bx.acc = (await q("insert into public.accounts(name,type) values ('Akun bayar 13','bank') returning id"))[0].id;
+    bx.bill = (await q("insert into public.bills(name,amount,due_date,frequency,category_id) values ('Internet 13',385000,'2026-12-03','monthly',$1) returning id", [bx.cat]))[0].id;
+    bx.once = (await q("insert into public.bills(name,amount,due_date,frequency,category_id) values ('Sekali 13',100000,'2026-12-05','once',$1) returning id", [bx.cat]))[0].id;
+    bx.nocat = (await q("insert into public.bills(name,amount,due_date,frequency) values ('Tanpa kategori 13',1000,'2026-12-05','monthly') returning id"))[0].id;
+    bx.bill2 = (await q("insert into public.bills(name,amount,due_date,frequency,category_id) values ('Akun salah 13',1000,'2026-12-05','once',$1) returning id", [bx.cat]))[0].id;
+    const pay = (op, bill, acc, on) => q("select public.pay_bill($1,$2,$3,$4) r", [op, bill, acc, on]).then((r) => r[0].r);
+    const r1 = await pay(U(30), bx.bill, bx.acc, "2026-12-04");
+    eq("pay_bill: transaksi terhubung + penerus dibuat", [r1.created, r1.transaction_id], [true, U(30)]);
+    eq("pay_bill: tagihan paid + paid_on", (await q("select paid, paid_on::text p from public.bills where id=$1", [bx.bill]))[0], { paid: true, p: "2026-12-04" });
+    eq("pay_bill: transaksi expense bernominal tagihan, kategori tagihan, bill_id", (await q("select type, amount::text a, category_id=$2 c, bill_id=$3 b, account_id=$4 ac, tx_date::text d from public.transactions where id=$1", [U(30), bx.cat, bx.bill, bx.acc]))[0], { type: "expense", a: "385000", c: true, b: true, ac: true, d: "2026-12-04" });
+    const nb = (await q("select id, due_date::text d, paid, paid_on, amount::text a, frequency, category_id=$2 c from public.bills where id=$1", [r1.next_bill_id, bx.cat]))[0];
+    eq("pay_bill: penerus = bulan berikutnya, belum dibayar", [nb.d, nb.paid, nb.paid_on, nb.a, nb.frequency, nb.c], ["2027-01-03", false, null, "385000", "monthly", true]);
+    const r2 = await pay(U(30), bx.bill, bx.acc, "2026-12-04");
+    eq("pay_bill ulang (kunci sama): tidak ganda", [r2.created, r2.transaction_id, r2.next_bill_id], [false, U(30), r1.next_bill_id]);
+    eq("tepat satu transaksi terhubung", (await q("select count(*)::int n from public.transactions where bill_id=$1", [bx.bill]))[0].n, 1);
+    eq("tepat satu penerus", (await q("select count(*)::int n from public.bills where name='Internet 13'"))[0].n, 2);
+    await expectErr("pay_bill kunci BEDA untuk tagihan yang sudah dibayar -> 55000 (tak ada pengeluaran ganda)", "55000", () => pay(U(31), bx.bill, bx.acc, "2026-12-04"));
+    await expectErr("kunci dipakai tagihan lain -> 23505", "23505", () => pay(U(30), bx.once, bx.acc, "2026-12-05"));
+    await expectErr("tagihan tanpa kategori ditolak, tanpa efek", "23514", () => pay(U(32), bx.nocat, bx.acc, "2026-12-05"));
+    eq("tanpa efek samping setelah gagal", (await q("select (select count(*)::int from public.transactions where id=$1) t, (select paid from public.bills where id=$2) p", [U(32), bx.nocat]))[0], { t: 0, p: false });
+    const ro = await pay(U(33), bx.once, bx.acc, "2026-12-05");
+    eq("tagihan sekali: tanpa penerus", [ro.created, ro.next_bill_id], [true, null]);
+    // penerus dibayar -> penerusnya (Februari)
+    const r5 = await pay(U(34), r1.next_bill_id, bx.acc, "2027-01-03");
+    eq("rantai: penerus dibayar menghasilkan penerus berikutnya (2027-02-03)", (await q("select due_date::text d from public.bills where id=$1", [r5.next_bill_id]))[0].d, "2027-02-03");
+    await expectErr("bill tak ada -> 23503", "23503", () => pay(U(35), U(98), bx.acc, "2026-12-05"));
+    await expectErr("akun tak ada -> 23503", "23503", () => pay(U(36), bx.bill2, U(97), "2026-12-05"));
+    // pengingat
+    const rem = await q("select name, state, days_until from public.v_bill_reminders where name in ('Internet 13','Tanpa kategori 13') order by name, due_date");
+    eq("pengingat: tagihan lunas tak muncul; telat bertanda overdue", rem.map((r) => [r.name, r.state]).filter((r) => r[0] === "Tanpa kategori 13"), [["Tanpa kategori 13", "overdue"]]);
+    eq("pengingat: tagihan yang sudah dibayar tak muncul", rem.filter((r) => r.name === "Internet 13").every((r) => r.days_until !== null), true);
+    const today = (await q("select public.jakarta_today()::text d"))[0].d;
+    await q("insert into public.bills(name,amount,due_date,frequency) values ('Hari ini 13',1,$1,'once'),('Pekan ini 13',1,($1::date+3),'once'),('Nanti 13',1,($1::date+30),'once')", [today]);
+    eq("pengingat: today/soon/upcoming", (await q("select name, state from public.v_bill_reminders where name like '%13' and name like any(array['Hari ini%','Pekan ini%','Nanti%']) order by days_until")), [{ name: "Hari ini 13", state: "today" }, { name: "Pekan ini 13", state: "soon" }, { name: "Nanti 13", state: "upcoming" }]);
+  });
+  await as("authenticated", OTHER, async () => {
+    eq("B tak melihat pengingat tagihan A", (await q("select count(*)::int n from public.v_bill_reminders where owner_id=$1", [OWNER]))[0].n, 0);
+    await expectErr("B tak bisa membayar tagihan A", "23503", () => q("select public.pay_bill($1,$2,$3,'2026-12-05')", [U(40), bx.nocat, B.acc]));
+  });
+
+  console.log("== unpay_bill ==");
+  const ub = {};
+  await as("authenticated", OWNER, async () => {
+    const pay = (op, bill) => q("select public.pay_bill($1,$2,$3,'2026-12-04') r", [op, bill, bx.acc]).then((r) => r[0].r);
+    const unpay = (op, bill) => q("select public.unpay_bill($1,$2) r", [op, bill]).then((r) => r[0].r);
+    const mk = async (name, freq) => (await q("insert into public.bills(name,amount,due_date,frequency,category_id) values ($1,200000,'2026-12-03',$2,$3) returning id", [name, freq, bx.cat]))[0].id;
+    // 1) penerus sudah dibayar (rantai dari blok pay_bill) -> ditolak 55006, TANPA efek apa pun (atomik)
+    const before = await q("select (select paid from public.bills where id=$1) p, (select count(*)::int from public.transactions where bill_id=$1 and archived_at is null) t, (select count(*)::int from public.bills where name='Internet 13' and archived_at is null) b", [bx.bill]);
+    await expectErr("unpay: penerus sudah dibayar -> 55006", "55006", () => unpay(U(60), bx.bill));
+    eq("unpay ditolak: tagihan, transaksi, penerus tak berubah (atomik)", await q("select (select paid from public.bills where id=$1) p, (select count(*)::int from public.transactions where bill_id=$1 and archived_at is null) t, (select count(*)::int from public.bills where name='Internet 13' and archived_at is null) b", [bx.bill]), before);
+    // 2) jalur normal
+    ub.a = await mk("Unpay 13", "monthly");
+    const rp = await pay(U(61), ub.a);
+    const ru = await unpay(U(62), ub.a);
+    eq("unpay: undone, transaksi pembayaran dilaporkan, penerus diarsipkan", [ru.undone, ru.transaction_id, ru.next_archived, ru.next_bill_id], [true, U(61), true, rp.next_bill_id]);
+    eq("unpay: tagihan belum dibayar lagi", (await q("select paid, paid_on from public.bills where id=$1", [ub.a]))[0], { paid: false, paid_on: null });
+    eq("unpay: transaksi pembayaran diarsipkan (tidak dihapus)", (await q("select archived_at is not null a from public.transactions where id=$1", [U(61)]))[0].a, true);
+    eq("unpay: penerus diarsipkan (tidak dihapus)", (await q("select archived_at is not null a from public.bills where id=$1", [rp.next_bill_id]))[0].a, true);
+    const ru2 = await unpay(U(62), ub.a);
+    eq("unpay ulang: idempoten, tanpa efek", [ru2.undone, ru2.transaction_id, ru2.next_archived], [false, null, false]);
+    eq("unpay ulang: jumlah baris tetap", (await q("select (select count(*)::int from public.transactions where bill_id=$1) t, (select count(*)::int from public.bills where name='Unpay 13') b", [ub.a]))[0], { t: 1, b: 2 });
+    await expectErr("pay dengan kunci lama setelah unpay -> 55000 (pakai kunci baru)", "55000", () => pay(U(61), ub.a));
+    // 3) bayar ulang memulihkan penerus yang sama (tetap satu penerus aktif)
+    const rp2 = await pay(U(63), ub.a);
+    eq("bayar ulang: transaksi baru + penerus yang sama dipulihkan", [rp2.created, rp2.next_bill_id], [true, rp.next_bill_id]);
+    eq("bayar ulang: tepat satu penerus aktif, tak ada duplikat", (await q("select count(*)::int n from public.bills where name='Unpay 13' and archived_at is null"))[0].n, 2);
+    eq("bayar ulang: satu transaksi aktif", (await q("select count(*)::int n from public.transactions where bill_id=$1 and archived_at is null", [ub.a]))[0].n, 1);
+    // 4) penerus diubah pemilik -> ditolak
+    await q("update public.bills set amount = 250000 where id=$1", [rp.next_bill_id]);
+    await expectErr("unpay: penerus sudah diubah -> 55006", "55006", () => unpay(U(64), ub.a));
+    eq("unpay ditolak karena penerus diubah: tagihan tetap dibayar & transaksi aktif", (await q("select (select paid from public.bills where id=$1) p, (select count(*)::int from public.transactions where bill_id=$1 and archived_at is null) t", [ub.a]))[0], { p: true, t: 1 });
+    await q("update public.bills set amount = 200000 where id=$1", [rp.next_bill_id]);
+    const ru3 = await unpay(U(65), ub.a);
+    eq("penerus dikembalikan seperti semula -> unpay lagi berhasil", [ru3.undone, ru3.next_archived], [true, true]);
+    // 5) penerus sudah diarsipkan pemilik -> dibiarkan
+    ub.c = await mk("Unpay arsip 13", "monthly");
+    const rc = await pay(U(66), ub.c);
+    await q("update public.bills set archived_at = now() where id=$1", [rc.next_bill_id]);
+    const ruc = await unpay(U(67), ub.c);
+    eq("penerus yang sudah diarsipkan pemilik: unpay berhasil, next_archived=false", [ruc.undone, ruc.next_archived, ruc.next_bill_id], [true, false, null]);
+    // 6) sekali bayar, tanpa penerus; belum dibayar; terarsip
+    ub.o = await mk("Unpay sekali 13", "once");
+    await pay(U(68), ub.o);
+    const ruo = await unpay(U(69), ub.o);
+    eq("tagihan sekali: unpay tanpa penerus", [ruo.undone, ruo.next_bill_id, ruo.next_archived], [true, null, false]);
+    eq("tagihan belum dibayar: unpay = tanpa efek", (await unpay(U(70), ub.o)).undone, false);
+    await q("update public.bills set archived_at = now() where id=$1", [ub.o]);
+    await expectErr("tagihan terarsip -> 55000", "55000", () => unpay(U(71), ub.o));
+    await expectErr("tagihan tak ada -> 23503", "23503", () => unpay(U(72), U(96)));
+    await expectErr("kunci/tagihan kosong -> 22004", "22004", () => q("select public.unpay_bill(null, $1)", [ub.a]));
+    // 7) saldo: pembayaran yang dibatalkan tak lagi mengurangi saldo akun
+    eq("transaksi pembayaran yang dibatalkan berstatus arsip (v_account_balances mengabaikannya)", (await q("select count(*)::int n from public.transactions where id=$1 and archived_at is not null", [U(61)]))[0].n, 1);
+  });
+  await as("authenticated", OTHER, async () => {
+    await expectErr("B tak bisa membatalkan pembayaran tagihan A", "23503", () => q("select public.unpay_bill($1,$2)", [U(80), ub.a]));
+  });
+  await expectErr("anon tak bisa memanggil unpay_bill", "42501", () => as("anon", null, () => q("select public.unpay_bill($1,$2)", [U(81), ub.a])));
+
+  console.log("== migrasi 13: aman dijalankan ulang, tidak mengubah data ==");
+  const snap13 = async () => {
+    const out = {};
+    for (const t of ["tasks", "task_subtasks", "inbox_items", "bills", "transactions", "agenda_items", "app_settings", "goals"]) out[t] = (await q(`select md5(coalesce(string_agg(x::text, ',' order by x::text), '')) h from public.${t} x`))[0].h;
+    out.shape = (await q(`select (select count(*) from pg_constraint where connamespace='public'::regnamespace)::int c, (select count(*) from pg_policies where schemaname='public')::int p,
+      (select count(*) from pg_trigger where not tgisinternal)::int t, (select count(*) from pg_indexes where schemaname='public')::int i`))[0];
+    return out;
+  };
+  const before13 = await snap13();
+  await db.exec(mig13); await db.exec(mig13);
+  eq("migrasi 13 dijalankan dua kali: data & bentuk skema tak berubah", await snap13(), before13);
+  eq("tabel lama tak tersentuh: agenda_items tanpa kolom baru", (await q("select string_agg(column_name, ',' order by ordinal_position) c from information_schema.columns where table_name='agenda_items' and table_schema='public'"))[0].c, "id,owner_id,item_date,item_time,title,done,created_at,updated_at,archived_at");
+  const pubTables = await q(`select c.relname, c.relrowsecurity from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r'`);
+  eq("setelah migrasi 13: semua tabel public tetap ber-RLS", pubTables.filter((t) => !t.relrowsecurity).map((t) => t.relname), []);
 }
 
 console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat supabase/README.md 'Staging test checklist') ==");

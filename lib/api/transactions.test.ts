@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createSupabaseLife, createSupabaseSlice } from "../adapters/supabase";
+import { createSupabaseActivities, createSupabaseLife, createSupabaseSlice } from "../adapters/supabase";
 import { createFakeSupabase, FAKE_USER } from "../testing/fake-supabase";
 import { handleApi, type ApiContext } from "./router";
 
 function setup() {
   const fake = createFakeSupabase();
   const { settings, ...finance } = createSupabaseSlice(fake.client, { today: () => "2026-12-13" });
-  const ctx: ApiContext = { userId: "u1", finance, settings, life: createSupabaseLife(fake.client, { today: () => "2026-12-13" }) };
+  const ctx: ApiContext = { userId: "u1", finance, settings, life: createSupabaseLife(fake.client, { today: () => "2026-12-13" }), activities: createSupabaseActivities(fake.client, { today: () => "2026-12-13" }) };
   let authed: ApiContext | null = ctx;
   const get = async (path: string) => {
     const res = await handleApi(new Request(`http://localhost/api/v1${path}`), { getContext: async () => authed });

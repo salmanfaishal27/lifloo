@@ -5,13 +5,13 @@
  *  - `memory`  : semua adapter memory + data contoh (development & tes).
  *  - `supabase`: slice 1 (Finance + Settings prefs/financeHealth) dan slice 2 (Habits, Goals, Journal, Health,
  *                Assets; Commitments = bills di slice 1) lewat adapter HTTP -> /api/v1 -> Supabase (RLS, sesi pengguna).
- *                Modul yang belum tersambung (Activities/Inbox/Agenda, Knowledge, Growth, Top 3, Links, Focus) KOSONG:
+ *                Activities (Tugas/Inbox) + Top 3/Links/Focus juga dari database. Modul yang belum tersambung (Agenda, Knowledge, Growth) KOSONG:
  *                baca = kosong, tulis = NotConnectedError (lihat adapters/not-connected.ts). Tidak ada data contoh.
  *
  * UI tidak berubah karena hanya mengenal `Repositories`.
  */
 import { createLocalStorageDismissals } from "./adapters/browser/local-dismissals";
-import { createHttpFinance, createHttpLife, type HttpOptions } from "./adapters/http";
+import { createHttpActivities, createHttpFinance, createHttpLife, type HttpOptions } from "./adapters/http";
 import { createHybridWorkspace } from "./adapters/hybrid-workspace";
 import { createMemoryRepositories } from "./adapters/memory";
 import { createEmptySeed, createSeed } from "./adapters/memory/seed";
@@ -49,8 +49,9 @@ export function createContainer(opts: ContainerOptions = {}): Container {
   if (!opts.initial) throw new Error("DATA_MODE=supabase membutuhkan snapshot awal dari server.");
   const http = createHttpFinance({ ...opts, windowStart: opts.initial.history?.windowStart });
   const life = createHttpLife({ ...opts, checkinsSince: opts.checkinsSince });
+  const activities = createHttpActivities(opts);
   const repositories: Repositories = {
-    ...memory, ...createNotConnectedRepositories(), ...http.repos, ...life.repos,
+    ...memory, ...createNotConnectedRepositories(), ...http.repos, ...life.repos, ...activities.repos,
     workspace: createHybridWorkspace(http.settings, guardLocalWorkspace(memory.workspace)),
   };
   return { mode, repositories, initial: opts.initial };

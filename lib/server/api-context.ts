@@ -1,4 +1,4 @@
-import { createSupabaseLife, createSupabaseSlice } from "@/lib/adapters/supabase";
+import { createSupabaseActivities, createSupabaseLife, createSupabaseSlice } from "@/lib/adapters/supabase";
 import type { ApiContext, ApiDeps } from "@/lib/api/router";
 import { userIdFromClient } from "@/lib/auth/session";
 import { readDataModeEnv, resolveDataMode } from "@/lib/data-mode";
@@ -16,7 +16,7 @@ async function getContext(): Promise<ApiContext | null> {
   const userId = await userIdFromClient(client);
   if (!userId) return null;
   const { settings, ...finance } = createSupabaseSlice(client);
-  return { userId, finance, settings, life: createSupabaseLife(client) };
+  return { userId, finance, settings, life: createSupabaseLife(client), activities: createSupabaseActivities(client) };
 }
 
 export const productionApiDeps: ApiDeps = { getContext };

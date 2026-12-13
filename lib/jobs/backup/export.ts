@@ -1,4 +1,4 @@
-import { FOREIGN_KEYS, SKIP_COLUMNS, TABLES, type TableName } from "../tables";
+import { FOREIGN_KEYS, SKIP_COLUMNS, TABLES, pkOf, type TableName } from "../tables";
 import type { DataSource, Row } from "../types";
 
 export const PAGE_SIZE = 1000;
@@ -13,7 +13,7 @@ export async function readTable(source: DataSource, table: TableName, pageSize =
     const page = await source.fetchPage(table, last, pageSize);
     pages++;
     for (const r of page) {
-      const id = r.id;
+      const id = r[pkOf(table)];
       if (typeof id !== "string") throw new Error(`Tabel ${table}: baris tanpa id.`);
       if (last !== null && id <= last) throw new Error(`Tabel ${table}: urutan id tidak naik (paging rusak).`);
       last = id;
@@ -33,7 +33,7 @@ export async function readTable(source: DataSource, table: TableName, pageSize =
 export function checkIntegrity(data: Record<string, Row[]>): string[] {
   const problems: string[] = [];
   const ids = new Map<string, Set<string>>();
-  for (const t of TABLES) ids.set(t, new Set((data[t] ?? []).map((r) => String(r.id))));
+  for (const t of TABLES) ids.set(t, new Set((data[t] ?? []).map((r) => String(r[pkOf(t)]))));
   for (const [child, col, parent] of FOREIGN_KEYS) {
     let bad = 0;
     for (const r of data[child] ?? []) {
