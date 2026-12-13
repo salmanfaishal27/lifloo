@@ -101,10 +101,14 @@ describe("GET /api/v1/transactions", () => {
 });
 
 describe("GET /api/v1/finance/snapshot?since=", () => {
-  it("windowed: fewer transactions, same balances, history metadata; invalid since -> 400; no since = full", async () => {
+  it("windowed: fewer transactions, same balances, history metadata; invalid since -> 400; no since = default window (never the full history)", async () => {
     const s = await seeded();
-    const full = (await s.get("/finance/snapshot")).json.data;
-    expect(full.history).toBeUndefined();
+    // Referensi "penuh" = since jauh di masa lalu; tanpa since TIDAK boleh memuat seluruh riwayat (Error 1102 di Worker).
+    const full = (await s.get("/finance/snapshot?since=2000-01-01")).json.data;
+    expect(full.history.truncated).toBe(false);
+    const dflt = (await s.get("/finance/snapshot")).json.data;
+    expect(dflt.history).toBeDefined();
+    expect(dflt.history.windowStart).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const w = (await s.get("/finance/snapshot?since=2026-12-01")).json.data;
     expect(w.transactions.length).toBeLessThan(full.transactions.length);
     expect(w.history.truncated).toBe(true);
