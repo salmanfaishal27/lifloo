@@ -5,6 +5,7 @@ import { Alert, PageHead, Tabs, Widget } from "@/components/ui/blocks";
 import { Icon } from "@/components/ui/icon";
 import { useApp } from "@/components/providers/app-provider";
 import { useToast } from "@/components/providers/toast";
+import { ExportPanel } from "@/components/features/settings/export-panel";
 import { HealthSettings } from "@/components/features/finance/health/health-settings";
 import { useLayoutDialog } from "@/components/features/overview/overview-view";
 import { signOutAndRedirect } from "@/lib/auth/client";
@@ -105,13 +106,11 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
         <div className="cols">
           <Widget title="Backup" sub="Status">
             <Alert kind="wn" icon="alert" role="status">
-              <div><b>There is no automatic backup yet.</b> Your data lives only in the database. Keep your own copy of anything important.</div>
+              <div><b>There is no automatic backup yet.</b> Your data lives only in the database. Until automatic backups exist, use Export data to save your own copy now and then; it is a manual backup, not a scheduled one.</div>
             </Alert>
             <p className="sub" style={{ marginTop: 10 }}>{mode === "supabase" ? "Finance, habits, goals, journal, health, assets, commitments and settings are stored in the database." : "You are viewing sample data in development mode; nothing here is stored."}</p>
           </Widget>
-          <Widget title="Export data" sub="Coming later">
-            <p style={{ color: "#d9d1e4" }}>Full Excel/CSV export is coming. It is not available yet, so nothing can be exported from here today.</p>
-          </Widget>
+          <ExportPanel connected={mode === "supabase"} />
         </div>
       )}
     </>
