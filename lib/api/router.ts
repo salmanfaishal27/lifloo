@@ -10,9 +10,10 @@ import type { LifeRepositories } from "../adapters/supabase/life";
 import type { SettingsStore } from "../adapters/supabase/settings";
 import { ensureFinanceDefaults } from "../finance-setup";
 import { TX_PAGE_MAX, type FinanceRepositories, type TxPageQuery } from "../repositories";
-import { isValidDate } from "../domain/time";
+import { isValidDate, todayInJakarta } from "../domain/time";
 import { lifeRoutes } from "./life";
 import { activitiesRoutes } from "./activities";
+import { windowStartFor } from "../domain/history";
 import { validateFocusRefs, validateLinks, validateTop3 } from "../domain/workspace-settings";
 import { checkSameOrigin, fail, json, readJsonBody, repoErrorResponse } from "./http";
 import { arr, bool, date, int, month, object, oneOf, patch, str, uuid, type Fields, type Parsed } from "./validate";
@@ -155,8 +156,11 @@ const routes: Route[] = [
   { method: "GET", re: /^finance\/snapshot$/, handle: async (c, a) => {
     const f: Fields = {};
     unknownKeys(a.query, ["since"], f);
-    const since = parseDateParam(a.query, "since", f);
+    const sinceParam = parseDateParam(a.query, "since", f);
     if (Object.keys(f).length) return fail(400, "invalid_input", "Fix the highlighted fields and try again.", f);
+    // Tanpa `since` tetap berjendela (bukan seluruh riwayat): memuat ribuan transaksi memicu Error 1102 di Worker.
+    // Riwayat penuh diambil lewat GET /transactions (berhalaman).
+    const since = sinceParam ?? windowStartFor(todayInJakarta());
     // Dengan `since`: transaksi hanya sejak tanggal itu + saldo awal akun dikoreksi (saldo tetap benar) + metadata riwayat.
     const [win, categories, budgets, bills, settings] = await Promise.all([
       since ? c.finance.transactions.window(since) : Promise.all([c.finance.accounts.list(), c.finance.transactions.list()]).then(([accounts, transactions]) => ({ accounts, transactions, history: undefined })),

@@ -25,6 +25,9 @@ interface FinanceData {
   settings: Partial<PersistedSettings>;
 }
 
+/** Riwayat penuh harus diminta eksplisit; server tanpa `since` hanya memberi jendela default. */
+const FULL_HISTORY_SINCE = "2000-01-01";
+
 export interface HttpFinanceOptions extends HttpOptions {
   /** Snapshot berjendela: transaksi hanya sejak tanggal ini (akun dikembalikan dengan saldo awal terkoreksi). Kosong = riwayat penuh. */
   windowStart?: string;
@@ -37,7 +40,7 @@ export function createHttpFinance(opts: HttpFinanceOptions = {}): { repos: Finan
   let inflight: Promise<FinanceData> | null = null;
   const snapshot = (): Promise<FinanceData> => {
     if (!inflight) {
-      inflight = call<FinanceData>("GET", since ? `/finance/snapshot?since=${since}` : "/finance/snapshot").finally(() => { inflight = null; });
+      inflight = call<FinanceData>("GET", `/finance/snapshot?since=${since ?? FULL_HISTORY_SINCE}`).finally(() => { inflight = null; });
     }
     return inflight;
   };
