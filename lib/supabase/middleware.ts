@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseConfig } from "./config";
+import { hardenCookieOptions } from "./cookie-options";
 
 export interface SessionResult {
   response: NextResponse;
@@ -31,7 +32,7 @@ export async function updateSession(req: NextRequest): Promise<SessionResult> {
       setAll: (list, headers) => {
         list.forEach(({ name, value }) => req.cookies.set(name, value));
         response = NextResponse.next({ request: req });
-        list.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+        list.forEach(({ name, value, options }) => response.cookies.set(name, value, hardenCookieOptions(options)));
         Object.entries(headers ?? {}).forEach(([k, v]) => response.headers.set(k, v));
       },
     },
