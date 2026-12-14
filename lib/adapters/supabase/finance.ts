@@ -21,6 +21,7 @@ import {
   ConflictError, InvalidInputError, NotConnectedError, NotFoundError, UnavailableError,
 } from "../../repositories/errors";
 import { isUuid, newUuid } from "../../uuid";
+import { createSupabaseDebtsSavings } from "./debts";
 import { assertDate, assertRupiah, fetchAll, toRepoError, toSafeInt, unwrap, type PgError } from "./db";
 
 type Row = Record<string, unknown>;
@@ -73,12 +74,14 @@ function txOf(r: Row, idx: CatIndex): Transaction {
   return {
     id: str(r.id), date: str(r.tx_date), kind: r.type === "income" ? "income" : "expense",
     amount: toSafeInt(r.amount, "transactions.amount"), accountId: str(r.account_id), category, subcategory, note: str(r.note),
+    ...(r.debt_id ? { debtId: str(r.debt_id) } : {}),
   };
 }
 function transferOf(out: Row, inn: Row): Transaction {
   return {
     id: str(out.transfer_group_id), date: str(out.tx_date), kind: "transfer", amount: toSafeInt(out.amount, "transactions.amount"),
     accountId: str(out.account_id), toAccountId: str(inn.account_id), category: "", subcategory: "", note: str(out.note),
+    ...(inn.savings_goal_id ? { savingsGoalId: str(inn.savings_goal_id) } : {}),
   };
 }
 
@@ -225,8 +228,17 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
     if (input.opId !== undefined && !isUuid(input.opId)) throw new InvalidInputError("Invalid request key.");
     const amount = assertRupiah(input.amount, "Amount", { min: 1 });
     const opId = input.opId ?? newId();
+    if (input.savingsGoalId !== undefined) {
+      // Setoran tabungan hanya ke akun yang ditautkan ke target (dijaga juga trigger database); cek di sini agar pesannya jelas.
+      if (!isUuid(input.savingsGoalId)) throw new InvalidInputError("The savings goal was not found.");
+      const g = await db.from("savings_goals").select("id,account_id").eq("id", input.savingsGoalId).is("archived_at", null).maybeSingle();
+      if (g.error) throw toRepoError(g.error, "savings_goals.get");
+      if (!g.data) throw new InvalidInputError("The savings goal was not found.");
+      if ((g.data as Row).account_id !== input.toAccountId) throw new InvalidInputError("A contribution must go into the account linked to the savings goal.");
+    }
     const res = await db.rpc("record_transfer", {
       p_op_id: opId, p_from: input.accountId, p_to: input.toAccountId, p_amount: amount, p_date: input.date, p_note: input.note ?? "",
+      ...(input.savingsGoalId !== undefined ? { p_savings_goal_id: input.savingsGoalId } : {}),
     });
     if (res.error) throw toRepoError(res.error, "transactions.record_transfer");
     const legs = await transferLegs(opId);
@@ -328,9 +340,18 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
         const ex = await txRowById(input.opId);
         if (ex) return replay(ex);
       }
+      if (input.savingsGoalId !== undefined) throw new InvalidInputError("Only a transfer can be a savings contribution.");
+      if (input.debtId !== undefined) {
+        if (input.kind !== "expense") throw new InvalidInputError("Only an expense can be a debt payment.");
+        if (!isUuid(input.debtId)) throw new InvalidInputError("The debt was not found.");
+        const d = await db.from("debts").select("id").eq("id", input.debtId).is("archived_at", null).maybeSingle();
+        if (d.error) throw toRepoError(d.error, "debts.get");
+        if (!d.data) throw new InvalidInputError("The debt was not found.");
+      }
       const res = await db.from("transactions").insert({
         ...(input.opId ? { id: input.opId } : {}),
         tx_date: input.date, type: input.kind, account_id: input.accountId, category_id: categoryId, amount, note: input.note ?? "",
+        ...(input.debtId !== undefined ? { debt_id: input.debtId } : {}),
       }).select("*").single();
       if (res.error) {
         if (res.error.code === "23505" && input.opId) {
@@ -560,5 +581,9 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
     },
   };
 
-  return { accounts, transactions, categories, budgets, bills };
+  const { debts, savings } = createSupabaseDebtsSavings(db, {
+    loadCategories, txOf, assemble: assembleTx,
+    categoryIds: (idx, name) => idx.active.filter((c) => (!c.parent_id && c.name === name) || (c.parent_id && idx.byId.get(str(c.parent_id))?.name === name)).map((c) => str(c.id)),
+  });
+  return { accounts, transactions, categories, budgets, bills, debts, savings };
 }

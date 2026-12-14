@@ -5,6 +5,7 @@
 
 import type { FinancialHealthThresholds } from "./financial-health/thresholds";
 import type { CategoryRule } from "./category-rules";
+import type { DebtWithProgress, SavingsWithProgress } from "./debts";
 
 /* ---------- Keuangan (Google Sheets) ---------- */
 export type AccountType = "Bank" | "Cash" | "E-wallet" | "Savings" | "Investment";
@@ -52,6 +53,10 @@ export interface Transaction {
    * "coba lagi"/klik ganda tidak menggandakan transaksi. Tidak pernah dikembalikan saat membaca.
    */
   opId?: string;
+  /** Pembayaran utang: pengeluaran ini tertaut ke utang tersebut. */
+  debtId?: string;
+  /** Setoran tabungan: transfer ini (sisi masuk) tertaut ke target tabungan tersebut. */
+  savingsGoalId?: string;
 }
 
 export interface Category {
@@ -312,12 +317,16 @@ export interface Snapshot {
   /** Hanya ada bila snapshot dimuat dengan jendela (mode supabase). Tanpa ini `transactions` = seluruh riwayat. */
   history?: HistoryMeta;
   /** Ketersediaan modul database. `activities:false` = tabel tugas/inbox belum dibuat (migrasi belum diterapkan): data kosong, tulis ditolak. */
-  modules?: { activities: boolean };
+  modules?: { activities: boolean; debts?: boolean };
   accounts: Account[];
   transactions: Transaction[];
   categories: Category[];
   budgets: Budget[];
   bills: Bill[];
+  /** Utang (hanya yang harus dibayar pemilik) + total pembayaran terhubung. */
+  debts: DebtWithProgress[];
+  /** Target tabungan + total setoran terhubung. */
+  savings: SavingsWithProgress[];
   tasks: Task[];
   inbox: InboxItem[];
   agenda: AgendaItem[];

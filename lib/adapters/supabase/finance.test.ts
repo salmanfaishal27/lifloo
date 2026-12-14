@@ -169,7 +169,7 @@ describe("Supabase adapter: rules and safety", () => {
   });
   it("supabase finance factory is usable standalone (no extra settings dependency)", () => {
     const h = makeSupabase();
-    expect(Object.keys(createSupabaseFinance(h.fake!.client)).sort()).toEqual(["accounts", "bills", "budgets", "categories", "transactions"]);
+    expect(Object.keys(createSupabaseFinance(h.fake!.client)).sort()).toEqual(["accounts", "bills", "budgets", "categories", "debts", "savings", "transactions"]);
   });
 });
 

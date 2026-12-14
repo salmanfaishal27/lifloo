@@ -31,26 +31,35 @@ function Trend({ points }: { points: NetWorthPoint[] }) {
   );
 }
 
-/** Net worth = jumlah saldo semua akun aktif; tren dari snapshot berjendela; aset hanya nilai saat ini (baris terpisah). Utang belum ada modulnya, jadi tidak ditampilkan. */
+/** Net worth = jumlah saldo semua akun aktif; tren dari snapshot berjendela; aset hanya nilai saat ini (baris terpisah). Utang aktif (sisa) dikurangkan dan ditampilkan sebagai baris terpisah; tren tetap akun saja. */
 export function NetWorthCard({ compact = false }: { compact?: boolean }) {
   const { data, today } = useApp();
-  const nw = useMemo(() => computeNetWorth({ accounts: data.accounts, transactions: data.transactions, assets: data.assets, today, history: data.history }),
-    [data.accounts, data.transactions, data.assets, today, data.history]);
+  const nw = useMemo(() => computeNetWorth({ accounts: data.accounts, transactions: data.transactions, assets: data.assets, debts: data.debts, today, history: data.history }),
+    [data.accounts, data.transactions, data.assets, data.debts, today, data.history]);
 
   if (nw.accountCount === 0) return <Empty>No active accounts yet. Add an account in Finance to see your net worth.</Empty>;
   const hasTrend = nw.trend.length >= 2;
   return (
     <>
-      <Stat label={`Net worth: ${nw.accountCount} active ${nw.accountCount === 1 ? "account" : "accounts"}`} value={rp(nw.accountsTotal)} valueStyle={{ fontSize: compact ? 24 : 28 }} />
-      <p className="sub" style={{ margin: "6px 0 10px" }}>Sum of all active accounts, including Savings and Investment. Archived accounts are not counted. Debts are not tracked yet, so nothing is subtracted.</p>
+      <Stat label={nw.debtCount > 0 ? `Net worth after debts: ${nw.accountCount} active ${nw.accountCount === 1 ? "account" : "accounts"} minus debts` : `Net worth: ${nw.accountCount} active ${nw.accountCount === 1 ? "account" : "accounts"}`} value={rp(nw.netWorth)} valueStyle={{ fontSize: compact ? 24 : 28 }} />
+      {nw.debtCount > 0 ? (
+        <div style={{ margin: "6px 0 10px" }}>
+          <p style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>All active accounts</span><b>{rp(nw.accountsTotal)}</b></p>
+          <p style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>Debts still owed ({nw.debtCount})</span><b>− {rp(nw.debtsTotal)}</b></p>
+          <p className="sub" style={{ marginTop: 4 }}>Accounts include Savings and Investment; archived accounts are not counted. Debts are the remaining balance of each debt you track (amount owed minus linked payments).</p>
+        </div>
+      ) : (
+        <p className="sub" style={{ margin: "6px 0 10px" }}>Sum of all active accounts, including Savings and Investment. Archived accounts are not counted. No debts are recorded, so nothing is subtracted. {data.modules?.debts === false ? "Debts could not be loaded, so they are not subtracted." : "Add a debt in Finance › Debts to subtract it."}</p>
+      )}
       {hasTrend ? <Trend points={nw.trend} /> : <p className="sub">Not enough history for a trend yet.</p>}
+      {nw.debtCount > 0 && hasTrend && <p className="sub" style={{ marginTop: 6 }}>The trend shows accounts only, before debts: there is no history of debt balances.</p>}
       {nw.trendLimitedByWindow && <p className="sub" style={{ marginTop: 6 }}>The trend covers only the months available in the loaded history (about the last 5 months).</p>}
       <div style={{ marginTop: 10, borderTop: "1px solid var(--bd)", paddingTop: 8 }}>
         {nw.assetCount > 0 ? (
           <>
             <p style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>Estimated assets (current value only)</span><b>{rp(nw.assetsTotal)}</b></p>
-            <p style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>Accounts + estimated assets</span><b>{rp(nw.withAssets)}</b></p>
-            <p className="sub" style={{ marginTop: 4 }}>Asset values are hand-entered estimates and have no history, so the trend above shows accounts only.</p>
+            <p style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>{nw.debtCount > 0 ? "Accounts + estimated assets − debts" : "Accounts + estimated assets"}</span><b>{rp(nw.netWorthWithAssets)}</b></p>
+            <p className="sub" style={{ marginTop: 4 }}>Asset values are hand-entered estimates and have no history, so the trend above shows accounts only (before debts).</p>
           </>
         ) : <p className="sub">No assets recorded. Estimated asset values (if you add any) are shown separately, as a current value only.</p>}
       </div>

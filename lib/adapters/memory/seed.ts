@@ -188,7 +188,7 @@ export function defaultPrefs(): Snapshot["workspace"]["prefs"] {
  */
 export function createEmptySeed(): Snapshot {
   return {
-    accounts: [], transactions: [], categories: [], budgets: [], bills: [],
+    accounts: [], transactions: [], categories: [], budgets: [], bills: [], debts: [], savings: [],
     tasks: [], inbox: [], agenda: [],
     habits: [], checkins: [], goals: [], journal: [], notes: [], assets: [],
     health: { weight: [], sleep: [], water: 0, exercise: [] },
@@ -211,7 +211,7 @@ export function createEmptySeed(): Snapshot {
 /** Snapshot awal. Selalu mengembalikan salinan baru (aman dimutasi oleh adapter). */
 export function createSeed(): Snapshot {
   return structuredClone({
-    accounts, transactions, categories, budgets, bills, tasks,
+    accounts, transactions, categories, budgets, bills, debts: [], savings: [], tasks,
     inbox: [
       { id: "i1", title: "Review monthly budget", done: false },
       { id: "i2", title: "Plan next week's workouts", done: false },

@@ -1,3 +1,4 @@
+import { totalOutstandingDebt, type DebtWithProgress } from "./debts";
 import { accountBalance, activeAccounts } from "./finance";
 import { addDays, monthOf, prevMonth } from "./time";
 import type { Account, Asset, HistoryMeta, Transaction } from "./types";
@@ -19,6 +20,14 @@ export interface NetWorth {
   assetCount: number;
   /** Akun saja + aset. */
   withAssets: number;
+  /** Total sisa utang aktif (tidak pernah negatif; utang lunas/ditandai lunas = 0). */
+  debtsTotal: number;
+  /** Jumlah utang aktif yang masih punya sisa. */
+  debtCount: number;
+  /** Akun − utang (aset taksiran TIDAK dihitung; ditampilkan terpisah). Sama dengan accountsTotal bila tidak ada utang. */
+  netWorth: number;
+  /** Akun + aset − utang. */
+  netWorthWithAssets: number;
   trend: NetWorthPoint[];
   /** Bulan yang tidak dapat dihitung karena di luar jendela riwayat snapshot. */
   trendLimitedByWindow: boolean;
@@ -46,7 +55,7 @@ export function balanceAsOf(account: Account, txs: readonly Transaction[], date:
  * `trueOpeningBalance` TIDAK boleh dipakai di sini karena transaksi sebelum jendela tidak dimuat.
  */
 export function computeNetWorth(o: {
-  accounts: readonly Account[]; transactions: readonly Transaction[]; assets?: readonly Asset[]; today: string; history?: HistoryMeta; months?: number;
+  accounts: readonly Account[]; transactions: readonly Transaction[]; assets?: readonly Asset[]; debts?: readonly DebtWithProgress[]; today: string; history?: HistoryMeta; months?: number;
 }): NetWorth {
   const act = activeAccounts(o.accounts);
   const total = (date: string) => act.reduce((s, a) => s + balanceAsOf(a, o.transactions, date), 0);
@@ -66,5 +75,11 @@ export function computeNetWorth(o: {
   }
   const assets = o.assets ?? [];
   const assetsTotal = assets.reduce((s, a) => s + (Number.isFinite(a.estimatedValue) ? a.estimatedValue : 0), 0);
-  return { accountsTotal, accountCount: act.length, assetsTotal, assetCount: assets.length, withAssets: accountsTotal + assetsTotal, trend, trendLimitedByWindow: limited };
+  const debts = o.debts ?? [];
+  const debtsTotal = totalOutstandingDebt(debts);
+  const debtCount = debts.filter((d) => totalOutstandingDebt([d]) > 0).length;
+  return {
+    accountsTotal, accountCount: act.length, assetsTotal, assetCount: assets.length, withAssets: accountsTotal + assetsTotal,
+    debtsTotal, debtCount, netWorth: accountsTotal - debtsTotal, netWorthWithAssets: accountsTotal + assetsTotal - debtsTotal, trend, trendLimitedByWindow: limited,
+  };
 }

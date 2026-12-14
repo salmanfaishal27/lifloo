@@ -43,8 +43,10 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     accounts: () => ({ purpose: "other", opening_balance: 0, sort_order: 0 }),
     categories: () => ({ parent_id: null, sort_order: 0, is_essential: false, is_fixed: false, is_debt: false }),
     bills: () => ({ is_subscription: false, paid: false, paid_on: null, category_id: null }),
-    transactions: () => ({ note: "", category_id: null, transfer_group_id: null, transfer_direction: null }),
+    transactions: () => ({ note: "", category_id: null, transfer_group_id: null, transfer_direction: null, debt_id: null, savings_goal_id: null }),
     budgets: () => ({}),
+    debts: () => ({ direction: "owed_by_me", installment_amount: null, installment_count: null, due_day: null, start_date: null, status: "active" }),
+    savings_goals: () => ({ target_date: null, account_id: null }),
     app_settings: () => ({}),
     habits: () => ({ target: "", days: [0, 1, 2, 3, 4, 5, 6], kind: "build" }),
     habit_checkins: () => ({ note: "", checked_at: new Date(clock).toISOString() }),
@@ -133,12 +135,33 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       const a = tbl("accounts").find((x) => x.id === row.account_id);
       if (!a) return err("23503", "account");
       if (a.archived_at && selfIndex < 0) return err("23514", "archived account");
+      // tx_debt_only_expense, tx_savings_only_transfer_in + trigger tx_links_validate + FK lintas-owner (migrasi 3, 13)
+      if (row.debt_id && (row.type !== "expense" || !tbl("debts").some((d) => d.id === row.debt_id && d.owner_id === row.owner_id))) return err(row.type !== "expense" ? "23514" : "23503", "debt link");
+      if (row.savings_goal_id) {
+        if (row.type !== "transfer" || row.transfer_direction !== "in") return err("23514", "tx_savings_only_transfer_in");
+        const g = tbl("savings_goals").find((x) => x.id === row.savings_goal_id && x.owner_id === row.owner_id);
+        if (!g) return err("23503", "savings goal");
+        if (g.account_id !== row.account_id) return err("23514", "contribution must go to the linked account");
+      }
       if (row.type === "transfer") {
         if (others.some((o) => o.transfer_group_id === row.transfer_group_id && o.transfer_direction === row.transfer_direction)) return err("23505", "duplicate key tx_transfer_leg");
       } else {
         const c = tbl("categories").find((x) => x.id === row.category_id);
         if (!c || c.kind !== row.type) return err("23514", "category kind");
       }
+    }
+    if (table === "debts") {
+      if (!row.name || String(row.name).trim().length < 1 || String(row.name).length > 120) return err("23514", "check debts name");
+      if (!(Number(row.principal) > 0)) return err("23514", "check debts principal");
+      if (row.installment_amount !== null && !(Number(row.installment_amount) > 0)) return err("23514", "check installment_amount");
+      if (row.installment_count !== null && !(Number(row.installment_count) > 0)) return err("23514", "check installment_count");
+      if (row.due_day !== null && !(Number(row.due_day) >= 1 && Number(row.due_day) <= 31)) return err("23514", "check due_day");
+      if (!["active", "paid_off"].includes(String(row.status))) return err("23514", "check status");
+    }
+    if (table === "savings_goals") {
+      if (!row.name || String(row.name).trim().length < 1 || String(row.name).length > 120) return err("23514", "check savings name");
+      if (!(Number(row.target_amount) > 0)) return err("23514", "check target_amount");
+      if (row.account_id && !tbl("accounts").some((a) => a.id === row.account_id)) return err("23503", "account");
     }
     if (table === "bills") {
       if (!(Number(row.amount) > 0)) return err("23514", "check amount");
@@ -186,6 +209,20 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
         else bal -= amt;
       }
       return { account_id: a.id, owner_id: a.owner_id, name: a.name, balance: bal };
+    });
+  }
+
+  /** Tiruan v_debt_progress / v_savings_progress (hanya utang/target aktif; transaksi aktif sesuai jenis). */
+  function debtView(): Row[] {
+    return tbl("debts").filter((d) => !d.archived_at).map((d) => {
+      const paid = tbl("transactions").filter((t) => t.debt_id === d.id && !t.archived_at && t.type === "expense").reduce((x, t) => x + Number(t.amount), 0);
+      return { debt_id: d.id, owner_id: d.owner_id, name: d.name, principal: d.principal, paid, remaining: Number(d.principal) - paid };
+    });
+  }
+  function savingsView(): Row[] {
+    return tbl("savings_goals").filter((g) => !g.archived_at).map((g) => {
+      const saved = tbl("transactions").filter((t) => t.savings_goal_id === g.id && !t.archived_at && t.type === "transfer" && t.transfer_direction === "in").reduce((x, t) => x + Number(t.amount), 0);
+      return { savings_goal_id: g.id, owner_id: g.owner_id, name: g.name, target_amount: g.target_amount, saved };
     });
   }
 
@@ -268,7 +305,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       if (this.op !== "select") writes.push({ table: this.table, op: this.op, payload: this.payload });
       const visible = (r: Row) => r.owner_id === FAKE_USER && this.filters.every((f) => f(r));
       if (this.op === "select") {
-        let rows = (this.table === "v_account_balances" ? balanceView() : this.table === "v_bill_reminders" ? reminderView() : tbl(this.table)).filter(visible);
+        let rows = (this.table === "v_account_balances" ? balanceView() : this.table === "v_bill_reminders" ? reminderView() : this.table === "v_debt_progress" ? debtView() : this.table === "v_savings_progress" ? savingsView() : tbl(this.table)).filter(visible);
         for (const o of [...this.orders].reverse()) {
           rows = [...rows].sort((a, b) => {
             const x = a[o.col], y = b[o.col];
@@ -329,7 +366,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       if (out) {
         const inn = tx.find((r) => r.transfer_group_id === g && r.transfer_direction === "in");
         if (out.archived_at) return Promise.resolve({ data: null, error: err("55000", "archived") });
-        if (out.account_id === a.p_from && inn?.account_id === a.p_to && out.amount === a.p_amount) return Promise.resolve({ data: g, error: null });
+        if (out.account_id === a.p_from && inn?.account_id === a.p_to && out.amount === a.p_amount && (inn?.savings_goal_id ?? null) === (a.p_savings_goal_id ?? null)) return Promise.resolve({ data: g, error: null });
         return Promise.resolve({ data: null, error: err("23505", "key reused") });
       }
       if (!(Number(a.p_amount) > 0) || a.p_from === a.p_to || !a.p_from || !a.p_to) return Promise.resolve({ data: null, error: err("23514", "bad transfer") });
@@ -337,7 +374,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       const base = { type: "transfer", amount: a.p_amount, tx_date: a.p_date, note: (a.p_note as string) ?? "", transfer_group_id: g };
       const before = tx.length;
       for (const [dir, acc] of [["out", a.p_from], ["in", a.p_to]] as const) {
-        const row: Row = { id: uuid(), owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), archived_at: null, ...defaults.transactions(), ...base, account_id: acc, transfer_direction: dir };
+        const row: Row = { id: uuid(), owner_id: FAKE_USER, created_at: new Date((clock += 1000)).toISOString(), archived_at: null, ...defaults.transactions(), ...base, account_id: acc, transfer_direction: dir, ...(dir === "in" && a.p_savings_goal_id ? { savings_goal_id: a.p_savings_goal_id } : {}) };
         const e = checkInsert("transactions", row, -1);
         if (e) { tx.length = before; return Promise.resolve({ data: null, error: e }); }
         tx.push(row);

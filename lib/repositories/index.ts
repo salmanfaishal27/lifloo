@@ -6,6 +6,7 @@
  *
  * Semua metode async agar adapter jaringan bisa menggantikan tiruan tanpa mengubah UI.
  */
+import type { DebtInput, DebtWithProgress, SavingsInput, SavingsWithProgress } from "../domain/debts";
 import type { SuggestionDismissal } from "../domain/financial-health/dismissals";
 import type {
   Account, AgendaItem, Asset, BackupRecord, Bill, Budget, Category, Goal, Habit, HabitCheckin,
@@ -68,6 +69,43 @@ export interface BillRepository extends CrudRepository<Bill> {
   /** Tagihan belum dibayar menurut view `v_bill_reminders`. */
   reminders(): Promise<BillReminder[]>;
 }
+/** Kriteria kandidat pembayaran utang (pengeluaran yang belum tertaut ke utang mana pun). */
+export interface DebtCandidateQuery { category?: string; from?: string; to?: string; /** 1..TX_PAGE_MAX */ limit: number }
+export interface DebtLinkResult { linked: number; skipped: number }
+export interface DebtUnlinkResult { unlinked: number; skipped: number }
+/**
+ * Utang yang HARUS dibayar pemilik. `list()` hanya utang aktif (tidak terarsip) beserta total pembayaran terhubung
+ * (view `v_debt_progress` di database). Pembayaran = transaksi expense ber-debtId (dibuat lewat `transactions.create({ debtId })`
+ * atau ditautkan dengan `link`). `remove` = arsip (data & pembayaran tetap).
+ */
+export interface DebtRepository {
+  list(): Promise<DebtWithProgress[]>;
+  create(input: DebtInput): Promise<DebtWithProgress>;
+  update(id: string, patch: Partial<DebtInput>): Promise<DebtWithProgress>;
+  remove(id: string): Promise<void>;
+  /** Pembayaran terhubung (terbaru dulu). */
+  payments(id: string): Promise<Transaction[]>;
+  /** Pengeluaran yang belum tertaut (untuk dipratinjau sebelum ditautkan). Terbaru dulu. */
+  candidates(q: DebtCandidateQuery): Promise<Transaction[]>;
+  /** Tautkan MAKS. 200 pengeluaran milik sendiri yang belum tertaut ke utang mana pun. Id lain (income/transfer, sudah tertaut, bukan milik sendiri, terarsip) dilewati. */
+  link(id: string, ids: string[]): Promise<DebtLinkResult>;
+  /** Lepas tautan (hanya yang tertaut ke utang ini). Transaksinya tidak dihapus. */
+  unlink(id: string, ids: string[]): Promise<DebtUnlinkResult>;
+}
+/**
+ * Target tabungan. Setoran = TRANSFER ke akun yang ditautkan ke target (`accountId`); hanya sisi masuk yang membawa savingsGoalId
+ * (dibuat lewat `transactions.create({ kind:"transfer", savingsGoalId })`). Belum ada penarikan.
+ */
+export interface SavingsRepository {
+  list(): Promise<SavingsWithProgress[]>;
+  create(input: SavingsInput): Promise<SavingsWithProgress>;
+  update(id: string, patch: Partial<SavingsInput>): Promise<SavingsWithProgress>;
+  remove(id: string): Promise<void>;
+  /** Setoran terhubung (transfer), terbaru dulu. */
+  contributions(id: string): Promise<Transaction[]>;
+}
+export const DEBT_CANDIDATE_MAX = TX_PAGE_MAX;
+
 export interface CategoryRepository {
   list(): Promise<Category[]>;
   create(input: Category): Promise<Category>;
@@ -164,6 +202,8 @@ export interface Repositories {
   categories: CategoryRepository;
   budgets: BudgetRepository;
   bills: BillRepository;
+  debts: DebtRepository;
+  savings: SavingsRepository;
   tasks: TaskRepository;
   inbox: InboxRepository;
   agenda: AgendaRepository;
@@ -185,23 +225,28 @@ export interface SnapshotOptions {
   checkinsSince?: string;
 }
 
+type Settled<T> = { ok: true; value: T } | { ok: false };
+/** Utang/tabungan tidak boleh menjatuhkan seluruh aplikasi: kegagalan dicatat sebagai modul "tidak tersedia" (data kosong, UI memberi tahu). */
+const settle = <T,>(p: Promise<T>): Promise<Settled<T>> => p.then((value) => ({ ok: true as const, value }), () => ({ ok: false as const }));
+
 /** Memuat seluruh data untuk satu render UI. Tanpa `opts` = riwayat penuh (mode memory, tes). */
 export async function loadSnapshot(r: Repositories, opts: SnapshotOptions = {}): Promise<Snapshot> {
   // `window()` dipanggil PERTAMA (sinkron) agar adapter yang berbagi satu permintaan tahu jendelanya sebelum list() lain berjalan.
   const win = opts.windowStart ? r.transactions.window(opts.windowStart) : null;
-  const [w, accountsAll, transactionsAll, categories, budgets, bills, tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace] =
+  const [w, accountsAll, transactionsAll, categories, budgets, bills, debtsRes, savingsRes, tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace] =
     await Promise.all([
       win, win ? null : r.accounts.list(), win ? null : r.transactions.list(), r.categories.list(), r.budgets.list(), r.bills.list(),
-      r.tasks.list(), r.inbox.list(), r.agenda.list(), r.habits.list(), r.checkins.list(opts.checkinsSince), r.goals.list(),
+      settle(r.debts.list()), settle(r.savings.list()), r.tasks.list(), r.inbox.list(), r.agenda.list(), r.habits.list(), r.checkins.list(opts.checkinsSince), r.goals.list(),
       r.journal.list(), r.notes.list(), r.assets.list(), r.health.get(), r.growth.skills(),
       r.growth.applications(), r.workspace.get(),
     ]);
   const accounts = w ? w.accounts : accountsAll!;
   const transactions = w ? w.transactions : transactionsAll!;
   const activities = r.tasks.available ? r.tasks.available() : true;
+  const debtsOk = debtsRes.ok && savingsRes.ok;
   return {
-    accounts, transactions, categories, budgets, bills, tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace,
-    ...(activities ? {} : { modules: { activities: false } }),
+    accounts, transactions, categories, budgets, bills, debts: debtsRes.ok ? debtsRes.value : [], savings: savingsRes.ok ? savingsRes.value : [], tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace,
+    ...(activities && debtsOk ? {} : { modules: { activities, ...(debtsOk ? {} : { debts: false }) } }),
     ...(w ? { history: w.history } : {}),
   };
 }
@@ -210,4 +255,4 @@ export async function loadSnapshot(r: Repositories, opts: SnapshotOptions = {}):
  * Slice 1 yang didukung database (DATA_MODE=supabase): Finance + Settings (workspace.prefs/financeHealth).
  * (Tugas/Inbox kini juga di Supabase: lihat adapters/supabase/activities.ts.)
  */
-export type FinanceRepositories = Pick<Repositories, "accounts" | "transactions" | "categories" | "budgets" | "bills">;
+export type FinanceRepositories = Pick<Repositories, "accounts" | "transactions" | "categories" | "budgets" | "bills" | "debts" | "savings">;

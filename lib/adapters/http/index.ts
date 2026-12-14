@@ -83,6 +83,29 @@ export function createHttpFinance(opts: HttpFinanceOptions = {}): { repos: Finan
       list: async () => (await snapshot()).budgets,
       upsert: (b) => call("PUT", "/budgets", b),
     },
+    // Utang/tabungan: tabel kecil, diminta terpisah dari snapshot (payload snapshot tetap kecil).
+    debts: {
+      list: () => call("GET", "/debts"),
+      create: (i) => call("POST", "/debts", stripUndefined(i)),
+      update: (id, p) => call("PATCH", `/debts/${enc(id)}`, stripUndefined(p)),
+      remove: async (id) => { await call("DELETE", `/debts/${enc(id)}`); },
+      payments: (id) => call("GET", `/debts/${enc(id)}/payments`),
+      candidates: (q) => {
+        const p = new URLSearchParams();
+        for (const k of ["category", "from", "to"] as const) if (q[k]) p.set(k, q[k]!);
+        p.set("limit", String(q.limit));
+        return call("GET", `/debts/candidates?${p.toString()}`);
+      },
+      link: (id, ids) => call("POST", `/debts/${enc(id)}/link`, { ids }),
+      unlink: (id, ids) => call("POST", `/debts/${enc(id)}/unlink`, { ids }),
+    },
+    savings: {
+      list: () => call("GET", "/savings"),
+      create: (i) => call("POST", "/savings", stripUndefined(i)),
+      update: (id, p) => call("PATCH", `/savings/${enc(id)}`, stripUndefined(p)),
+      remove: async (id) => { await call("DELETE", `/savings/${enc(id)}`); },
+      contributions: (id) => call("GET", `/savings/${enc(id)}/contributions`),
+    },
     bills: {
       list: async () => (await snapshot()).bills,
       create: (i) => call("POST", "/bills", stripUndefined(i)),
