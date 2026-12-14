@@ -1,7 +1,7 @@
 /**
  * Route /api/v1/ai: asisten keuangan BACA-SAJA berbasis Claude (Anthropic).
  *  GET  /ai/status -> { configured, enabled, model, limits }  (tanpa kunci; tanpa memanggil penyedia)
- *  POST /ai/ask    -> { answer, scope, usage }
+ *  POST /ai/ask    -> { answer, scope, truncated (jawaban terpotong), dataTruncated (data dipangkas), ... }
  *  POST /ai/analyze -> { report, scope, period, generatedAt, remaining }  (laporan keuangan; hitungan deterministik di kode; memakai SATU jatah pertanyaan)
  * Urutan: sesi/origin (router) -> validasi -> aiEnabled & izin transaksi (403) -> kunci ada (503) -> batas pemakaian (429)
  *  -> kumpulkan data berbatas -> Claude -> jawaban. Tidak ada riwayat percakapan yang disimpan; prompt/jawaban tidak dicatat.
@@ -11,6 +11,7 @@ import { callClaude, CLAUDE_DEFAULT_MODEL, validModelName, type ClaudeErrorCode 
 import { buildAnalysisRequest, buildClaudeRequest } from "../ai/prompt";
 import { ANALYSIS_MAX_PAGES, ANALYSIS_READ_MONTHS, buildAnalysisFacts, type AnalysisPeriod } from "../ai/analysis";
 import { AI_LIMIT_DAY, AI_LIMIT_HOUR, takeQuestion, type AiUsageStore } from "../ai/usage";
+import { missingSections } from "../ai/analysis-cache";
 import { AI_CONSENT_VERSION, aiConsented } from "../ai/consent";
 import { todayInJakarta } from "../domain/time";
 import type { Transaction } from "../domain/types";
@@ -134,7 +135,7 @@ export const aiRoutes: Route[] = [
       log: (e) => console.log(JSON.stringify({ ai: "claude", ...e })),   // hanya status/token/durasi
     });
     if (!res.ok) { const [st, msg] = MESSAGES[res.code]; return fail(st, `ai_${res.code}`, msg); }
-    return ok({ answer: res.text, scope, rows: ctx.rows, truncated: ctx.truncated, remaining: { hour: gate.remainingHour, day: gate.remainingDay } });
+    return ok({ answer: res.text, scope, rows: ctx.rows, truncated: res.truncated, dataTruncated: ctx.truncated, remaining: { hour: gate.remainingHour, day: gate.remainingDay } });
   } },
   { method: "POST", re: /^ai\/analyze$/, body: analyzeV, handle: async (c, a) => {
     const { scope = "with_notes", period = "month" } = a.body as { scope?: AiScope; period?: AnalysisPeriod };
@@ -154,6 +155,6 @@ export const aiRoutes: Route[] = [
       log: (e) => console.log(JSON.stringify({ ai: "claude", kind: "analyze", ...e })),   // hanya status/token/durasi
     });
     if (!res.ok) { const [st, msg] = MESSAGES[res.code]; return fail(st, `ai_${res.code}`, msg.replace("answer", "report")); }
-    return ok({ report: res.text, scope, period, generatedAt: now.toISOString(), truncated: facts.truncated || g.readTruncated, remaining: { hour: gate.remainingHour, day: gate.remainingDay } });
+    return ok({ report: res.text, scope, period, generatedAt: now.toISOString(), truncated: res.truncated || missingSections(res.text).length > 0, dataTruncated: facts.truncated || g.readTruncated, remaining: { hour: gate.remainingHour, day: gate.remainingDay } });
   } },
 ];

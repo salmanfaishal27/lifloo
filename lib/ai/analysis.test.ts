@@ -33,28 +33,28 @@ describe("buildAnalysisFacts", () => {
   const f = buildAnalysisFacts(base(txs, { balanceTxs: [], accounts: [{ ...acc, openingBalance: 10_000_000 }] }));
 
   it("month-over-month: current MTD vs previous full month, transfers excluded", () => {
-    expect(f.text).toContain("income | 10000000 | 10000000 | +0.0%");
-    expect(f.text).toContain("expense | 4000000 | 6000000 | -33.3%");
-    expect(f.text).toContain("net (income - expense) | 6000000 | 4000000 | 2000000 absolute");
-    expect(f.text).toContain("savings rate | 60.0% | 40.0% |");
+    expect(f.text).toContain("income | Rp 10.000.000 | Rp 10.000.000 | +0,0%");
+    expect(f.text).toContain("expense | Rp 4.000.000 | Rp 6.000.000 | -33,3%");
+    expect(f.text).toContain("net (income - expense) | Rp 6.000.000 | Rp 4.000.000 | Rp 2.000.000 absolute difference");
+    expect(f.text).toContain("savings rate | 60,0% | 40,0% |");
     expect(f.text).not.toContain("999999");
   });
   it("category deltas, including new categories and ones that disappeared", () => {
-    expect(f.text).toContain("Food | 3000000 | 2000000 | 1000000 | +50.0%");
-    expect(f.text).toContain("Transport | 1000000 | 0 | 1000000 | new (nothing before)");
-    expect(f.text).toContain("Rent | 0 | 4000000 | -4000000 | -100.0%");
+    expect(f.text).toContain("Food | Rp 3.000.000 | Rp 2.000.000 | Rp 1.000.000 | +50,0%");
+    expect(f.text).toContain("Transport | Rp 1.000.000 | Rp 0 | Rp 1.000.000 | new (nothing before)");
+    expect(f.text).toContain("Rent | Rp 0 | Rp 4.000.000 | -Rp 4.000.000 | -100,0%");
   });
   it("trend has 6 months for month mode and 12 for quarter mode", () => {
     const rows = (t: string) => t.split("[TREND]")[1].split("\n\n")[0].split("\n").length - 1;
     expect(rows(f.text)).toBe(6);
     expect(rows(buildAnalysisFacts(base(txs, { period: "quarter" })).text)).toBe(12);
-    expect(f.text).toContain("2026-12 (to date) | 10000000 | 4000000 | 6000000 | 60.0%");
+    expect(f.text).toContain("2026-12 (to date) | Rp 10.000.000 | Rp 4.000.000 | Rp 6.000.000 | 60,0%");
   });
   it("quarter mode compares 3 months vs the 3 before", () => {
     const q = buildAnalysisFacts(base([tx("2026-10-05", "expense", 100), tx("2026-07-05", "expense", 50), tx("2026-12-01", "income", 1000)], { period: "quarter" }));
     expect(q.text).toContain("current = 2026-10 to 2026-12");
     expect(q.text).toContain("previous = 2026-07 to 2026-09");
-    expect(q.text).toContain("expense | 100 | 50 | +100.0%");
+    expect(q.text).toContain("expense | Rp 100 | Rp 50 | +100,0%");
   });
   it("net worth after debts, balances, unpaid bills and the existing health report are included", () => {
     const g = buildAnalysisFacts(base(txs, {
@@ -63,19 +63,19 @@ describe("buildAnalysisFacts", () => {
       debts: [{ id: "d1", name: "Loan", principal: 5_000_000, monthlyPayment: 500_000, installmentCount: 10, dueDay: 5, startDate: "2026-01-01", settled: false, paid: 1_000_000 }],
       budgets: [{ month: "2026-12", category: "Food", amount: 2_000_000 }],
     }));
-    expect(g.text).toContain("[UNPAID_BILLS] count 1, total 400000");
-    expect(g.text).toContain("Internet | 400000 | 2026-12-10 | Overdue");
+    expect(g.text).toContain("[UNPAID_BILLS] count 1, total Rp 400.000");
+    expect(g.text).toContain("Internet | Rp 400.000 | 2026-12-10 | Overdue");
     expect(g.text).not.toContain("Done |");
-    expect(g.text).toContain("Loan | 5000000 | 1000000 | 4000000 | 500000");
-    expect(g.text).toMatch(/\[NET_WORTH\] accounts total 20000000 \| debts outstanding 4000000 \| net worth 16000000/);
-    expect(g.text).toContain("BCA | Bank | spendable | 20000000");
-    expect(g.text).toContain("Food | 2000000 | 3000000 | 150.0%");
+    expect(g.text).toContain("Loan | Rp 5.000.000 | Rp 1.000.000 | Rp 4.000.000 | Rp 500.000");
+    expect(g.text).toMatch(/\[NET_WORTH\] accounts total Rp 20\.000\.000 \| debts outstanding Rp 4\.000\.000 \| net worth Rp 16\.000\.000/);
+    expect(g.text).toContain("BCA | Bank | spendable | Rp 20.000.000");
+    expect(g.text).toContain("Food | Rp 2.000.000 | Rp 3.000.000 | 150,0%");
     expect(g.text).toContain("[FINANCIAL_HEALTH]");
     expect(g.text).toMatch(/overall: (Healthy|Needs attention|At risk|Not enough data yet)/);
   });
   it("empty data does not crash and reports limits", () => {
     const e = buildAnalysisFacts(base([]));
-    expect(e.text).toContain("income | 0 | 0 | no change");
+    expect(e.text).toContain("income | Rp 0 | Rp 0 | no change");
     expect(e.text).toContain("savings rate | n/a (no income) | n/a (no income) |");
     expect(e.text).toContain("[DEBTS] none recorded");
     expect(e.text).toContain("[BUDGETS 2026-12] none set");
@@ -85,7 +85,7 @@ describe("buildAnalysisFacts", () => {
   it("one-month history is flagged", () => {
     const o = buildAnalysisFacts(base([tx("2026-12-02", "expense", 100), tx("2026-12-03", "income", 500)]));
     expect(o.limits).toContain("only one month of history");
-    expect(o.text).toContain("expense | 100 | 0 | new (nothing before)");
+    expect(o.text).toContain("expense | Rp 100 | Rp 0 | new (nothing before)");
   });
   it("zero income: savings rate is n/a, never NaN/Infinity", () => {
     const z = buildAnalysisFacts(base([tx("2026-12-02", "expense", 100), tx("2026-11-02", "expense", 80)]));

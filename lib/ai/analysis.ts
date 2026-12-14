@@ -9,6 +9,7 @@ import { buildFinancialHealth, resolveThresholds, type FinancialHealthThresholds
 import { computeNetWorth } from "../domain/networth";
 import { diffDays, prevMonth } from "../domain/time";
 import type { Account, Bill, Budget, Category, Transaction } from "../domain/types";
+import { percent1, rupiah } from "./format";
 import { sanitizeLabel, sanitizeNote } from "./sanitize";
 
 export type AnalysisPeriod = "month" | "quarter";
@@ -42,8 +43,8 @@ export interface AnalysisInput {
 }
 export interface AnalysisFacts { text: string; chars: number; rows: number; truncated: boolean; limits: string[] }
 
-const rpn = (n: number) => String(Math.round(n));
-const pct1 = (n: number) => `${(Math.round(n * 10) / 10).toFixed(1)}%`;
+const rpn = rupiah;
+const pct1 = percent1;
 
 /** Selisih persen; null bila pembanding 0 (tidak dapat dihitung). */
 export function changePct(cur: number, prev: number): number | null {
@@ -94,7 +95,7 @@ function healthLines(r: HealthReport): string[] {
   for (const c of r.overall.critical) out.push(`critical rule: ${c.key} - ${sanitizeLabel(c.text, 160)}`);
   const i = r.indicators;
   if (i.savings.status !== "no-data") out.push(`savings rate (rolling 30 days): ${pct1(i.savings.rate)} [${i.savings.status}]`);
-  if (i.emergency.status !== "no-data") out.push(`emergency fund: ${(Math.round(i.emergency.months * 10) / 10).toFixed(1)} months of average spending [${i.emergency.status}]`);
+  if (i.emergency.status !== "no-data") out.push(`emergency fund: ${percent1(i.emergency.months).replace("%", "")} months of average spending [${i.emergency.status}]`);
   if (i.budget.status !== "no-data") out.push(`budget: ${i.budget.over.length} over, ${i.budget.near.length} near limit, ${i.budget.safe} safe of ${i.budget.total}; used ${pct1(i.budget.usedPct)} [${i.budget.status}]${i.budget.over.length ? ` over: ${i.budget.over.map((c) => sanitizeLabel(c.name)).join(", ")}` : ""}`);
   out.push(`cash vs unpaid bills due soon: spendable ${rpn(i.cash.spendable)}, bills due ${rpn(i.cash.billsDue)}, left after bills ${rpn(i.cash.left)} [${i.cash.status}]`);
   if (i.debt.status !== "no-data") out.push(`debt payments vs income: ${pct1(i.debt.pct)} [${i.debt.status}]`);
@@ -126,7 +127,7 @@ export function buildAnalysisFacts(i: AnalysisInput): AnalysisFacts {
   const cur = totalsFor(i.txs, curFrom, curTo), prev = totalsFor(i.txs, prevFrom, prevTo);
 
   const out: string[] = [];
-  out.push(`CURRENCY: IDR (whole rupiah) | TIMEZONE: ${sanitizeLabel(i.timezone, 40)} | TODAY: ${i.today} | PERIOD MODE: ${i.period}`);
+  out.push(`CURRENCY: rupiah, already formatted as Rp with dot thousands separators | TIMEZONE: ${sanitizeLabel(i.timezone, 40)} | TODAY: ${i.today} | PERIOD MODE: ${i.period}`);
   out.push("All figures below were computed by code from the owner's records. Transfers between accounts are excluded from income and expense.");
 
   out.push("", `[COMPARISON] current = ${curLabel}; previous = ${prevLabel}`);
@@ -134,7 +135,7 @@ export function buildAnalysisFacts(i: AnalysisInput): AnalysisFacts {
   const sr = (t: Totals) => { const r = savingsRate(t.inc, t.exp); return r === null ? "n/a (no income)" : pct1(r); };
   out.push(`income | ${rpn(cur.inc)} | ${rpn(prev.inc)} | ${fmtChange(cur.inc, prev.inc)}`);
   out.push(`expense | ${rpn(cur.exp)} | ${rpn(prev.exp)} | ${fmtChange(cur.exp, prev.exp)}`);
-  out.push(`net (income - expense) | ${rpn(cur.inc - cur.exp)} | ${rpn(prev.inc - prev.exp)} | ${rpn(cur.inc - cur.exp - (prev.inc - prev.exp))} absolute`);
+  out.push(`net (income - expense) | ${rpn(cur.inc - cur.exp)} | ${rpn(prev.inc - prev.exp)} | ${rpn(cur.inc - cur.exp - (prev.inc - prev.exp))} absolute difference`);
   out.push(`savings rate | ${sr(cur)} | ${sr(prev)} |`);
   if (!q) out.push(`NOTE: the current month is only ${daysElapsed} of ${daysInMonth} days old, so compare totals with that in mind; the previous month is complete.`);
   if (prev.inc === 0 && prev.exp === 0) limits.push("no records in the comparison period");
