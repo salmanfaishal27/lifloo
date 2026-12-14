@@ -5,6 +5,7 @@
 import type { InboxItem, Task } from "../domain/types";
 import { SUBTASK_MAX } from "../repositories";
 import type { ApiContext, Route } from "./router";
+import { archiveMirror, autoSync, resolveNotion } from "../notion/sync";
 import { fail, json } from "./http";
 import { arr, bool, date, dateOrEmpty, int, nested, nullable, object, oneOf, patch, str, uuid } from "./validate";
 
@@ -53,14 +54,30 @@ export const activitiesRoutes: Route[] = [
   { method: "POST", re: /^tasks$/, body: taskCreate, handle: async (c, a) => {
     const b = a.body as Partial<Task> & { subtasks?: { title: string }[] };
     const { subtasks, ...rest } = b;
-    return created(await c.activities.tasks.create({
+    const made = await c.activities.tasks.create({
       description: "", status: "Not started", priority: "Medium", area: "", startDate: "", dueDate: "", ...rest,
       subtasks: (subtasks ?? []).map((s, i) => ({ id: `n${i}`, title: s.title, done: false })),
-    } as Omit<Task, "id">));
+    } as Omit<Task, "id">);
+    await autoSync(c, made.id);   // best effort: tidak pernah menggagalkan operasi tugas
+    return created(made);
   } },
-  { method: "PATCH", re: /^tasks\/([^/]+)$/, body: taskPatch, handle: async (c, a) => ok(await c.activities.tasks.update(a.params[0], nullsToUndefined(a.body as Record<string, unknown>))) },
-  { method: "DELETE", re: /^tasks\/([^/]+)$/, handle: async (c, a) => { await c.activities.tasks.remove(a.params[0]); return ok({ ok: true }); } },
-  { method: "POST", re: /^tasks\/([^/]+)\/complete$/, body: completeV, handle: async (c, a) => ok(await c.activities.tasks.complete(a.params[0], (a.body as { opId?: string }).opId)) },
+  { method: "PATCH", re: /^tasks\/([^/]+)$/, body: taskPatch, handle: async (c, a) => {
+    const r = await c.activities.tasks.update(a.params[0], nullsToUndefined(a.body as Record<string, unknown>));
+    await autoSync(c, a.params[0]);
+    return ok(r);
+  } },
+  { method: "DELETE", re: /^tasks\/([^/]+)$/, handle: async (c, a) => {
+    const page = resolveNotion(c) ? (await c.settings.getNotionMap?.().catch(() => ({} as Record<string, { pageId?: string }>)))?.[a.params[0]]?.pageId : undefined;
+    await c.activities.tasks.remove(a.params[0]);
+    if (page) await archiveMirror(c, a.params[0], page);   // hanya bila terbukti buatan kita; gagal = halaman dibiarkan
+    return ok({ ok: true });
+  } },
+  { method: "POST", re: /^tasks\/([^/]+)\/complete$/, body: completeV, handle: async (c, a) => {
+    const r = await c.activities.tasks.complete(a.params[0], (a.body as { opId?: string }).opId);
+    await autoSync(c, a.params[0]);
+    if (r.next) await autoSync(c, r.next.id);
+    return ok(r);
+  } },
 
   { method: "POST", re: /^tasks\/([^/]+)\/subtasks$/, body: subCreate, handle: async (c, a) => {
     const b = a.body as { title: string; opId?: string };

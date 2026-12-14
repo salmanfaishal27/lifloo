@@ -8,6 +8,7 @@ import { resolveThresholds, type FinancialHealthThresholds } from "../../domain/
 import type { Preferences, Profile, Top3 } from "../../domain/types";
 import { readCategoryRules, validateCategoryRules, type CategoryRule } from "../../domain/category-rules";
 import { readFocusRefs, readLinks, readTop3, validateFocusRefs, validateLinks, validateTop3 } from "../../domain/workspace-settings";
+import { readNotionMap, readWorkSettings, validateWorkSettings, type NotionMap, type WorkNotionSettings } from "../../notion/work";
 import { InvalidInputError } from "../../repositories/errors";
 import { toRepoError, unwrap, type PgError } from "./db";
 
@@ -22,14 +23,19 @@ export interface PersistedSettings {
   focusRefs: string[];
   /** Aturan "catatan mengandung X -> kategori" untuk membersihkan Uncategorized (app_settings.categoryRules). */
   categoryRules: CategoryRule[];
+  /** Override opsional nama properti Notion untuk daftar Work (app_settings.workNotion). */
+  workNotion: WorkNotionSettings;
 }
 export interface SettingsStore {
   /** Nilai tersimpan; kunci yang belum ada tidak disertakan (pemanggil memakai default). */
   get(): Promise<Partial<PersistedSettings>>;
   update(patch: Partial<PersistedSettings>): Promise<Partial<PersistedSettings>>;
+  /** Peta tugas -> halaman Notion (app_settings.notionMap). Terpisah dari get() agar tidak ikut snapshot. */
+  getNotionMap?(): Promise<NotionMap>;
+  setNotionMap?(map: NotionMap): Promise<void>;
 }
 
-export const SETTINGS_KEYS = ["prefs", "financeHealth", "top3", "links", "focusRefs", "categoryRules"] as const;
+export const SETTINGS_KEYS = ["prefs", "financeHealth", "top3", "links", "focusRefs", "categoryRules", "workNotion"] as const;
 
 type Row = { key: string; value: unknown };
 
@@ -44,6 +50,7 @@ function parse(rows: Row[]): Partial<PersistedSettings> {
     if (r.key === "top3") { const v = readTop3(r.value); if (v) out.top3 = v; }
     if (r.key === "links") { const v = readLinks(r.value); if (v) out.links = v; }
     if (r.key === "focusRefs") { const v = readFocusRefs(r.value); if (v) out.focusRefs = v; }
+    if (r.key === "workNotion") { const v = readWorkSettings(r.value); if (v) out.workNotion = v; }
     if (r.key === "categoryRules") { const v = readCategoryRules(r.value); if (v) out.categoryRules = v; }
   }
   return out;
@@ -99,6 +106,12 @@ export function createSupabaseSettings(client: SupabaseClient): SettingsStore {
   }
   return {
     get: read,
+    async getNotionMap() {
+      const res = await client.from("app_settings").select("key,value").eq("key", "notionMap");
+      const rows = unwrap(res as { data: Row[] | null; error: PgError | null }, "settings.notionMap");
+      return readNotionMap(rows[0]?.value);
+    },
+    async setNotionMap(map) { await write("notionMap", readNotionMap(map)); },
     async update(patch) {
       if (patch.prefs !== undefined) await write("prefs", patch.prefs);
       if (patch.financeHealth !== undefined) await write("financeHealth", patch.financeHealth);
@@ -106,6 +119,7 @@ export function createSupabaseSettings(client: SupabaseClient): SettingsStore {
       if (patch.links !== undefined) { const v = validateLinks(patch.links); if (!v.ok) throw new InvalidInputError(v.error); await write("links", v.value); }
       if (patch.focusRefs !== undefined) { const v = validateFocusRefs(patch.focusRefs); if (!v.ok) throw new InvalidInputError(v.error); await write("focusRefs", v.value); }
       if (patch.categoryRules !== undefined) { const v = validateCategoryRules(patch.categoryRules); if (!v.ok) throw new InvalidInputError(v.error); await write("categoryRules", v.value); }
+      if (patch.workNotion !== undefined) { const v = validateWorkSettings(patch.workNotion); if (!v.ok) throw new InvalidInputError(v.error); await write("workNotion", v.value); }
       if (patch.profile !== undefined) await writeProfile(patch.profile);
       return read();
     },

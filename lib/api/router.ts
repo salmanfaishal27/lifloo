@@ -15,6 +15,9 @@ import { lifeRoutes } from "./life";
 import { activitiesRoutes } from "./activities";
 import { debtRoutes } from "./debts";
 import { aiRoutes, type AiRuntime } from "./ai";
+import { workRoutes } from "./work";
+import type { WorkRuntime } from "../notion/sync";
+import { validateWorkSettings } from "../notion/work";
 import { windowStartFor } from "../domain/history";
 import { validateCategoryRules } from "../domain/category-rules";
 import { validateFocusRefs, validateLinks, validateTop3 } from "../domain/workspace-settings";
@@ -31,6 +34,8 @@ export interface ApiContext {
   activities: ActivitiesRepositories;
   /** Asisten AI (opsional; tanpa ini /ai/ask = 503). */
   ai?: AiRuntime;
+  /** Daftar kerja Notion (baca-saja; opsional; tanpa ini /work/* = 503). */
+  work?: WorkRuntime;
 }
 export interface ApiDeps {
   /** null = tidak ada sesi valid (401). Melempar = layanan tidak tersedia (503). */
@@ -90,6 +95,7 @@ const settingsPatch = patch({
   links: (v, p, f) => { const r = validateLinks(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
   focusRefs: (v, p, f) => { const r = validateFocusRefs(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
   categoryRules: (v, p, f) => { const r = validateCategoryRules(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
+  workNotion: (v, p, f) => { const r = validateWorkSettings(v); if (!r.ok) { f[p] = r.error; return undefined; } return r.value; },
   financeHealth: (v, p, f) => {
     if (!v || typeof v !== "object" || Array.isArray(v)) { f[p] = "Send an object of thresholds."; return undefined; }
     const r = validateThresholds(v as Record<string, unknown>);
@@ -225,6 +231,7 @@ const routes: Route[] = [
 
   ...debtRoutes,
   ...aiRoutes,
+  ...workRoutes,
   ...lifeRoutes,
   ...activitiesRoutes,
 ];

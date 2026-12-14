@@ -5,3 +5,7 @@ APP_ENV=development
 AUTH_MODE=demo
 APP_URL=http://localhost:8787
 # NOTION_TOKEN=
+
+# Notion Work list (read-only; add as Cloudflare Secrets, see docs/NOTION-WORK.md)
+NOTION_API_KEY=
+NOTION_DATABASE_ID=

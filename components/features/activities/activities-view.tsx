@@ -8,13 +8,14 @@ import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { dueLabel, isOverdue, recurLabel, subtaskProgress } from "@/lib/domain";
+import { NotionBar, NotionTaskControl, useNotion } from "@/components/features/work/notion";
 import { useTaskDialogs } from "./dialogs";
 import { useTaskActions } from "./use-task-actions";
 
 type Filter = "semua" | "Not started" | "In progress" | "Done";
 
 export function ActivitiesView() {
-  const { data, today, repos, refresh } = useApp();
+  const { data, today, repos, refresh, mode } = useApp();
   const dlg = useDialog();
   const toast = useToast();
   const { taskDialog } = useTaskDialogs();
@@ -23,6 +24,7 @@ export function ActivitiesView() {
   const [tf, setTf] = useState<Filter>("semua");
   const [area, setArea] = useState("");
   const fmtKey = data.workspace.prefs.dateFormat;
+  const notion = useNotion(mode === "supabase", data.tasks.map((t) => `${t.id}${t.status}${t.title}${t.dueDate}${t.area}`).join("|"));
 
   const l = data.tasks
     .filter((t) => (tf === "semua" || t.status === tf) && (!area || t.area === area))
@@ -44,6 +46,7 @@ export function ActivitiesView() {
       <Tabs<"tugas" | "kalender" | "rutin"> label="Activities sections" value="tugas" tabs={[
         { key: "tugas", label: "Tasks" }, { key: "kalender", label: "Calendar", chip: "Should", disabled: true }, { key: "rutin", label: "Routines & recurring", chip: "Should", disabled: true },
       ]} />
+      <NotionBar n={notion} areas={(notion.status?.areas ?? ["Work"]).join(", ")} />
       {od.length > 0 && <Alert role="alert" icon="alert"><b>{od.length} overdue {od.length === 1 ? "task" : "tasks"}:</b> {od.map((t) => t.title).join("; ")}.</Alert>}
       <div className="fbar" style={{ alignItems: "center" }}>
         <div className="chips" role="group" aria-label="Status filter">
@@ -75,6 +78,7 @@ export function ActivitiesView() {
                     {!!t.subtasks?.length && <span>· {subtaskProgress(t).done}/{subtaskProgress(t).total} subtasks</span>}
                     {t.goalId && <span className="chip"><Icon name="target" size={11} /> {data.goals.find((g) => g.id === t.goalId)?.name}</span>}
                   </div>
+                  <div style={{ marginTop: 4 }}><NotionTaskControl n={notion} taskId={t.id} /></div>
                   {!!t.subtasks?.length && (
                     <ul className="sub" style={{ listStyle: "none", margin: "6px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 2 }} aria-label={`Subtasks of ${t.title}`}>
                       {t.subtasks.map((s) => (
