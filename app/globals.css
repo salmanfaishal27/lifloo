@@ -345,3 +345,8 @@ details.how code, .rec code { font: 12px/1.5 ui-monospace, Consolas, monospace; 
 }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Indikator memuat kecil (kartu AI analysis); dimatikan bila pengguna meminta gerak dikurangi. */
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: lf-spin .8s linear infinite; }
+@keyframes lf-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }

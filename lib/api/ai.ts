@@ -2,12 +2,14 @@
  * Route /api/v1/ai: asisten keuangan BACA-SAJA berbasis Claude (Anthropic).
  *  GET  /ai/status -> { configured, enabled, model, limits }  (tanpa kunci; tanpa memanggil penyedia)
  *  POST /ai/ask    -> { answer, scope, usage }
+ *  POST /ai/analyze -> { report, scope, period, generatedAt, remaining }  (laporan keuangan; hitungan deterministik di kode; memakai SATU jatah pertanyaan)
  * Urutan: sesi/origin (router) -> validasi -> aiEnabled & izin transaksi (403) -> kunci ada (503) -> batas pemakaian (429)
  *  -> kumpulkan data berbatas -> Claude -> jawaban. Tidak ada riwayat percakapan yang disimpan; prompt/jawaban tidak dicatat.
  */
 import { buildContext, AI_MAX_PAGES, AI_MONTHS, AI_PAGE_SIZE, monthsBack, type AiScope } from "../ai/context";
 import { callClaude, CLAUDE_DEFAULT_MODEL, validModelName, type ClaudeErrorCode } from "../ai/claude";
-import { buildClaudeRequest } from "../ai/prompt";
+import { buildAnalysisRequest, buildClaudeRequest } from "../ai/prompt";
+import { ANALYSIS_MAX_PAGES, ANALYSIS_READ_MONTHS, buildAnalysisFacts, type AnalysisPeriod } from "../ai/analysis";
 import { AI_LIMIT_DAY, AI_LIMIT_HOUR, takeQuestion, type AiUsageStore } from "../ai/usage";
 import { AI_CONSENT_VERSION, aiConsented } from "../ai/consent";
 import { todayInJakarta } from "../domain/time";
@@ -26,7 +28,10 @@ export interface AiRuntime {
   timeoutMs?: number;
 }
 
+/** Laporan lebih panjang daripada jawaban: batas waktu panggilan Claude dinaikkan hanya untuk rute ini. */
+const ANALYSIS_TIMEOUT_MS = 30_000;
 const ok = (data: unknown) => json(200, { data });
+const analyzeV = object({}, { scope: oneOf("summary", "with_notes"), period: oneOf("month", "quarter") });
 const askV = object({ question: str({ min: 1, max: 500 }) }, { scope: oneOf("summary", "with_notes") });
 
 const MESSAGES: Record<ClaudeErrorCode, [number, string]> = {
@@ -67,6 +72,46 @@ async function gather(c: ApiContext, today: string, scope: AiScope, question: st
   return buildContext({ today, timezone, accounts: bal.accounts, balanceTxs: bal.transactions, txs, readTruncated, scope, question });
 }
 
+/** Urutan gerbang bersama (ask & analyze): izin -> kunci -> batas pemakaian. Mengembalikan Response (gagal) atau konteks siap pakai. */
+async function admit(c: ApiContext): Promise<{ res: Response } | { res: null; settings: Awaited<ReturnType<ApiContext["settings"]["get"]>>; r: NonNullable<ReturnType<typeof resolve>> & { key: string }; now: Date; gate: Extract<Awaited<ReturnType<typeof takeQuestion>>, { ok: true }> }> {
+  const settings = await c.settings.get();
+  if (!aiConsented(settings.prefs)) {
+    return { res: fail(403, "ai_disabled", "AI is turned off, or its data-sharing terms changed. Open the AI Assistant panel and confirm first.") };
+  }
+  const r = resolve(c);
+  if (!r || !r.key) return { res: fail(503, "ai_not_configured", "AI is not configured. The owner needs to add the ANTHROPIC_API_KEY secret.") };
+  if (!validModelName(r.model)) return { res: fail(503, "ai_not_configured", "AI is not configured correctly (invalid ANTHROPIC_MODEL).") };
+  const now = (r.ai.now ?? (() => new Date()))();
+  let gate;
+  try { gate = await takeQuestion(r.ai.usage, now); } catch {
+    return { res: fail(503, "unavailable", "AI usage limits could not be checked, so the request was not sent. Try again later.") };
+  }
+  if (!gate.ok) {
+    return { res: fail(429, "ai_limit", gate.scope === "hour" ? `You reached ${AI_LIMIT_HOUR} AI requests this hour. Try again later.` : `You reached ${AI_LIMIT_DAY} AI requests today. Try again tomorrow.`, undefined, { "Retry-After": String(gate.retryAfterSec) }) };
+  }
+  return { res: null, settings, r: { ...r, key: r.key }, now, gate };
+}
+
+async function gatherAnalysis(c: ApiContext, today: string, period: AnalysisPeriod) {
+  const from = monthsBack(today, ANALYSIS_READ_MONTHS[period]);
+  const bal = await c.finance.transactions.window(today);
+  const txs: Transaction[] = [];
+  let cursor: string | undefined, readTruncated = false;
+  const pages = ANALYSIS_MAX_PAGES[period];
+  for (let p = 0; p < pages; p++) {
+    const page = await c.finance.transactions.page({ from, limit: AI_PAGE_SIZE, cursor });
+    txs.push(...page.items);
+    if (!page.nextCursor) { cursor = undefined; break; }
+    cursor = page.nextCursor;
+    if (p === pages - 1) readTruncated = true;
+  }
+  const [categories, budgets, bills, debts] = await Promise.all([
+    c.finance.categories.list(), c.finance.budgets.list(), c.finance.bills.list(),
+    c.finance.debts.list().catch(() => []),   // utang opsional: gagal baca = dianggap tidak ada, bukan menggagalkan analisis
+  ]);
+  return { bal, txs, readTruncated, categories, budgets, bills, debts };
+}
+
 export const aiRoutes: Route[] = [
   { method: "GET", re: /^ai\/status$/, handle: async (c) => {
     const r = resolve(c);
@@ -78,21 +123,9 @@ export const aiRoutes: Route[] = [
   } },
   { method: "POST", re: /^ai\/ask$/, body: askV, handle: async (c, a) => {
     const { question, scope = "with_notes" } = a.body as { question: string; scope?: AiScope };
-    const settings = await c.settings.get();
-    if (!aiConsented(settings.prefs)) {
-      return fail(403, "ai_disabled", "AI is turned off, or its data-sharing terms changed. Open the AI Assistant panel and confirm first.");
-    }
-    const r = resolve(c);
-    if (!r || !r.key) return fail(503, "ai_not_configured", "AI is not configured. The owner needs to add the ANTHROPIC_API_KEY secret.");
-    if (!validModelName(r.model)) return fail(503, "ai_not_configured", "AI is not configured correctly (invalid ANTHROPIC_MODEL).");
-    const now = (r.ai.now ?? (() => new Date()))();
-    let gate;
-    try { gate = await takeQuestion(r.ai.usage, now); } catch {
-      return fail(503, "unavailable", "AI usage limits could not be checked, so the question was not sent. Try again later.");
-    }
-    if (!gate.ok) {
-      return fail(429, "ai_limit", gate.scope === "hour" ? `You reached ${AI_LIMIT_HOUR} questions this hour. Try again later.` : `You reached ${AI_LIMIT_DAY} questions today. Try again tomorrow.`, undefined, { "Retry-After": String(gate.retryAfterSec) });
-    }
+    const adm = await admit(c);
+    if (adm.res) return adm.res;
+    const { settings, r, now, gate } = adm;
     const ctx = await gather(c, todayInJakarta(now), scope, question, settings.prefs!.timezone || "Asia/Jakarta");
     const nonce = (r.ai.nonce ?? (() => crypto.randomUUID()))();
     const body = buildClaudeRequest(ctx, question, nonce);
@@ -102,5 +135,25 @@ export const aiRoutes: Route[] = [
     });
     if (!res.ok) { const [st, msg] = MESSAGES[res.code]; return fail(st, `ai_${res.code}`, msg); }
     return ok({ answer: res.text, scope, rows: ctx.rows, truncated: ctx.truncated, remaining: { hour: gate.remainingHour, day: gate.remainingDay } });
+  } },
+  { method: "POST", re: /^ai\/analyze$/, body: analyzeV, handle: async (c, a) => {
+    const { scope = "with_notes", period = "month" } = a.body as { scope?: AiScope; period?: AnalysisPeriod };
+    const adm = await admit(c);
+    if (adm.res) return adm.res;
+    const { settings, r, now, gate } = adm;
+    const today = todayInJakarta(now);
+    const g = await gatherAnalysis(c, today, period);
+    const facts = buildAnalysisFacts({
+      today, timezone: settings.prefs!.timezone || "Asia/Jakarta", period, scope, accounts: g.bal.accounts, balanceTxs: g.bal.transactions, txs: g.txs,
+      readTruncated: g.readTruncated, categories: g.categories, budgets: g.budgets, bills: g.bills, debts: g.debts, thresholds: settings.financeHealth,
+    });
+    const nonce = (r.ai.nonce ?? (() => crypto.randomUUID()))();
+    const res = await callClaude({
+      apiKey: r.key, model: r.model, body: buildAnalysisRequest(facts, nonce), fetchImpl: r.ai.fetchImpl, sleep: r.ai.sleep,
+      timeoutMs: r.ai.timeoutMs ?? ANALYSIS_TIMEOUT_MS,
+      log: (e) => console.log(JSON.stringify({ ai: "claude", kind: "analyze", ...e })),   // hanya status/token/durasi
+    });
+    if (!res.ok) { const [st, msg] = MESSAGES[res.code]; return fail(st, `ai_${res.code}`, msg.replace("answer", "report")); }
+    return ok({ report: res.text, scope, period, generatedAt: now.toISOString(), truncated: facts.truncated || g.readTruncated, remaining: { hour: gate.remainingHour, day: gate.remainingDay } });
   } },
 ];
