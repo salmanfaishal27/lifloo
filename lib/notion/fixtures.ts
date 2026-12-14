@@ -21,7 +21,7 @@ export const selectSchema = {
   Status: { id: "s", name: "Status", type: "select", select: { options: [{ name: "Backlog" }, { name: "Sedang berjalan" }, { name: "Selesai" }, { name: "Dibatalkan" }] } },
 };
 
-export interface Call { method: string; path: string; url: string; headers: Record<string, string>; body?: any }
+export interface Call { method: string; path: string; url: string; headers: Record<string, string>; body?: any; initKeys: string[]; redirect?: string }
 interface FakePage { id: string; parentDb: string; props: Record<string, any>; trashed: boolean; children: unknown[] }
 
 /** Notion palsu: skema, query equals pada rich_text, create, update, retrieve, trash. */
@@ -33,7 +33,7 @@ export function fakeNotion(o: { schema?: Record<string, unknown>; script?: (n: n
   const j = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
   const f = (async (url: string, init: RequestInit) => {
     const u = new URL(url);
-    const c: Call = { method: init.method ?? "GET", path: u.pathname, url, headers: init.headers as Record<string, string>, body: init.body ? JSON.parse(init.body as string) : undefined };
+    const c: Call = { method: init.method ?? "GET", path: u.pathname, url, headers: init.headers as Record<string, string>, initKeys: Object.keys(init), redirect: init.redirect, body: init.body ? JSON.parse(init.body as string) : undefined };
     calls.push(c);
     const s = o.script?.(calls.length, c);
     if (s) return s;
