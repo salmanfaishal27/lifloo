@@ -89,7 +89,9 @@ async function request(d: NotionDeps, op: Op, id: string, body?: unknown): Promi
           ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: ctrl.signal, redirect: "error", cache: "no-store",
+        // Cloudflare Workers: `cache` (belum didukung secara bawaan) dan redirect "error" MELEMPAR sebelum permintaan terkirim.
+        // "manual" = redirect tidak diikuti (Authorization tidak pernah ikut ke alamat lain); respons 3xx dianggap gagal.
+        signal: ctrl.signal, redirect: "manual",
       });
     } catch {
       clearTimeout(timer);

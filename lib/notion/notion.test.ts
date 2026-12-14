@@ -225,3 +225,21 @@ describe("secret diagnostics (facts only)", () => {
     expect(ERROR_MESSAGES.timeout).toBe("Notion did not answer in time. Try again.");
   });
 });
+
+describe("fetch init is Workers-safe", () => {
+  it("never sends options Cloudflare Workers rejects (cache, redirect error) and never follows redirects", async () => {
+    const n = fakeNotion();
+    await retrieveSchema(deps(n.f) as any, DB);
+    await findByLiflooId(deps(n.f) as any, DS, "LIFLOO ID", "11111111-1111-4111-8111-111111111111");
+    expect(n.calls.length).toBeGreaterThan(1);
+    for (const c of n.calls) {
+      expect(c.initKeys).not.toContain("cache");
+      expect(c.initKeys).not.toContain("credentials");
+      expect(c.redirect).toBe("manual");
+    }
+  });
+  it("a 3xx answer is a failure, not a followed redirect", async () => {
+    const n = fakeNotion({ script: () => new Response(null, { status: 302, headers: { location: "https://evil.example/" } }) });
+    await expect(retrieveSchema(deps(n.f) as any, DB)).rejects.toBeInstanceOf(NotionError);
+  });
+});
