@@ -8,6 +8,7 @@ import {
   NOTION_MAX_CALLS, NOTION_PACING_MS, NotionError, createPage, findByLiflooId, normalizeNotionId, retrievePage, retrieveSchema, trashPage, updatePageProps,
   type NotionDeps, type NotionEnv, type RawSchema,
 } from "./client";
+import { describeNotionDatabaseId, describeNotionKey, secretProblem } from "./diagnostics";
 import { buildMirror, detectSchema, isEligible, lastSyncAt, pruneMap, summarize, writableNames, type Detected, type Mirror, type NotionMap, type WorkNotionSettings } from "./work";
 
 export interface SchemaEntry { at: number; key: string; dataSourceId: string; schema: RawSchema }
@@ -32,11 +33,13 @@ export const ERROR_MESSAGES: Record<NotionError["code"], string> = {
   not_found: "Notion could not find the database or page. Share the database with the integration (••• → Connections) and check NOTION_DATABASE_ID.",
   rate_limited: "Notion is rate-limiting requests. Try again in a minute.",
   unavailable: "Notion is not reachable right now (or reported a conflict). Try again later.",
+  network: "The request to Notion could not be sent. Check that NOTION_API_KEY is the full integration token (starts with ntn_ or secret_), with no spaces, line breaks or dots.",
+  timeout: "Notion did not answer in time. Try again.",
   bad_response: "Notion returned something unexpected. Try again later.",
   rejected: "Notion rejected the values. Check the database properties (Name, Status, Due, LIFLOO ID).",
   budget: "Too many items for one run. Press Sync again to continue.",
 };
-const STOP_CODES = new Set<NotionError["code"]>(["unauthorized", "forbidden", "not_found", "rate_limited", "budget"]);
+const STOP_CODES = new Set<NotionError["code"]>(["unauthorized", "forbidden", "not_found", "rate_limited", "network", "timeout", "budget"]);
 
 export type SyncStatus = "created" | "updated" | "unchanged" | "failed";
 export interface SyncResult { taskId: string; status: SyncStatus; message?: string }
@@ -79,9 +82,16 @@ export type TaskState = "synced" | "stale" | "failed" | "pending";
 export async function notionStatus(c: ApiContext) {
   const r = resolveNotion(c);
   const settings = (await c.settings.get()).workNotion ?? {};
+  const env = c.work?.env();
+  const key = describeNotionKey(env?.NOTION_API_KEY);
+  const db = describeNotionDatabaseId(env?.NOTION_DATABASE_ID);
+  const diagnostics = { key, database: db };
+  // Kedua secret ada tetapi jelas tidak valid: laporkan tepat, TANPA panggilan keluar.
+  const bad = key.present && db.present ? secretProblem(key, db) : null;
+  if (bad) return { configured: true as const, schemaOk: null, missingProps: [] as string[], problem: bad, diagnostics, lastSyncAt: null, areas: settings.areas ?? ["Work"], tasks: {} as Record<string, TaskState> };
   if (!r) return { configured: false as const };
   const map = await readMap(c);
-  const base = { configured: true as const, lastSyncAt: lastSyncAt(map), areas: settings.areas ?? ["Work"] };
+  const base = { configured: true as const, diagnostics, lastSyncAt: lastSyncAt(map), areas: settings.areas ?? ["Work"] };
   try {
     const { detected } = await loadSchema(r, r.mkDeps(), settings);
     if (detected.missing.length) return { ...base, schemaOk: false, missingProps: detected.missing, warnings: detected.warnings, detected: summarize(detected), tasks: {} as Record<string, TaskState> };

@@ -42,7 +42,7 @@ describe("gating", () => {
   });
   it("not configured: status says so without calling Notion; sync -> 503 'Notion is not configured'; tasks still work", async () => {
     const n = fakeNotion();
-    for (const env of [{}, { NOTION_API_KEY: KEY }, { NOTION_DATABASE_ID: DB }, { NOTION_API_KEY: KEY, NOTION_DATABASE_ID: "bad" }]) {
+    for (const env of [{}, { NOTION_API_KEY: KEY }, { NOTION_DATABASE_ID: DB }]) {
       const s = setup({ env, fetchImpl: n.f });
       expect((await s.call("GET", "/work/notion/status")).json.data).toEqual({ configured: false });
       const r = await sync(s);
@@ -188,6 +188,43 @@ describe("failures never break task operations", () => {
     const r = await s.call("GET", "/work/notion/status");
     expect(r.status).toBe(200);
     expect(r.json.data).toMatchObject({ configured: true, schemaOk: null });
+  });
+});
+
+describe("status diagnostics", () => {
+  const SECRET = "ntn_DISTINCTIVEsecretMARKER1234567890";
+  it("malformed key: precise problem, no outbound call, JSON never contains the secret", async () => {
+    for (const k of ["\u2022".repeat(30), "ntn_has space inside" + "x".repeat(20), "short"]) {
+      const n = fakeNotion();
+      const s = setup({ env: { NOTION_API_KEY: k, NOTION_DATABASE_ID: DB }, fetchImpl: n.f });
+      const r = await s.call("GET", "/work/notion/status");
+      expect(r.json.data).toMatchObject({ configured: true, schemaOk: null, diagnostics: { key: { present: true, length: k.length, looksLikeNotionToken: false }, database: { present: true, normalizedOk: true } } });
+      expect(r.json.data.problem).toContain(`(length ${k.length})`);
+      expect(n.calls).toHaveLength(0);
+    }
+  });
+  it("malformed database id: precise problem, no outbound call", async () => {
+    const n = fakeNotion();
+    const s = setup({ env: { NOTION_API_KEY: SECRET, NOTION_DATABASE_ID: "bad" }, fetchImpl: n.f });
+    const d = (await s.call("GET", "/work/notion/status")).json.data;
+    expect(d).toMatchObject({ configured: true, schemaOk: null, diagnostics: { database: { present: true, normalizedOk: false } } });
+    expect(d.problem).toMatch(/NOTION_DATABASE_ID/);
+    expect(n.calls).toHaveLength(0);
+  });
+  it("valid-looking key: status JSON and logs never contain any part of the secret; thrown fetch -> network message", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = setup({ env: { NOTION_API_KEY: SECRET, NOTION_DATABASE_ID: DB }, fetchImpl: (async () => { throw new TypeError(`bad header ${SECRET}`); }) as unknown as typeof fetch });
+    const r = await s.call("GET", "/work/notion/status");
+    expect(r.json.data).toMatchObject({ configured: true, schemaOk: null, diagnostics: { key: { length: SECRET.length, looksLikeNotionToken: true } } });
+    expect(r.json.data.problem).toMatch(/could not be sent/);
+    for (const part of [SECRET, SECRET.slice(0, 8), SECRET.slice(-8), "DISTINCTIVE", "MARKER"]) {
+      expect(r.text).not.toContain(part);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(part);
+    }
+  });
+  it("503 -> unavailable message", async () => {
+    const a = await setup({ fetchImpl: fakeNotion({ script: () => new Response("{}", { status: 503 }) }).f }).call("GET", "/work/notion/status");
+    expect(a.json.data.problem).toMatch(/not reachable/);
   });
 });
 

@@ -8,6 +8,12 @@ export type TaskState = "synced" | "stale" | "failed" | "pending";
 export interface NotionStatus {
   configured: boolean; schemaOk?: boolean | null; missingProps?: string[]; problem?: string; lastSyncAt?: string | null; areas?: string[];
   tasks?: Record<string, TaskState>;
+  diagnostics?: { key?: { present: boolean; length: number; looksLikeNotionToken: boolean }; database?: { present: boolean; normalizedOk: boolean } };
+}
+/** Satu baris fakta non-sensitif (panjang + boolean); tidak pernah karakter kunci. */
+export function diagnosticsLine(d: NotionStatus["diagnostics"]): string | null {
+  if (!d?.key?.present) return null;
+  return `Key length ${d.key.length} · looks like a Notion token: ${d.key.looksLikeNotionToken ? "yes" : "no"}` + (d.database?.present ? ` · database id valid: ${d.database.normalizedOk ? "yes" : "no"}` : "");
 }
 interface SyncResult { taskId: string; status: "created" | "updated" | "unchanged" | "failed"; message?: string }
 
@@ -75,6 +81,7 @@ export function NotionBar({ n, areas }: { n: ReturnType<typeof useNotion>; areas
       </p>
       {s.schemaOk === false && <p className="sub" role="alert" style={{ margin: "4px 0 0" }}>The Notion database is missing: {s.missingProps?.join(", ")}.</p>}
       {s.schemaOk === null && s.problem && <p className="sub" role="alert" style={{ margin: "4px 0 0" }}>{s.problem}</p>}
+      {s.configured && s.schemaOk === null && diagnosticsLine(s.diagnostics) && <p className="sub" style={{ margin: "2px 0 0" }}>{diagnosticsLine(s.diagnostics)}</p>}
       {n.message && <p className="sub" role="status" style={{ margin: "4px 0 0" }}>{n.message}</p>}
     </section>
   );

@@ -3,7 +3,7 @@
 export const DB = "11111111-2222-3333-4444-555555555555";
 export const DS = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 export const OTHER_DB = "99999999-2222-3333-4444-555555555555";
-export const KEY = "secret_FAKE_notion_key_9999";
+export const KEY = "secret_FAKEnotionkey99990000AAAA";
 
 const opt = (id: string, name: string) => ({ id, name });
 export const statusSchema = {
