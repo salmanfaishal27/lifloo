@@ -75,35 +75,47 @@ Run belum dikonfigurasi: anotasi kuning **BACKUP TIDAK BERJALAN** + Summary; tid
 
 Keep-alive sehat: *Summary* "Keep-alive OK — waktu server …". Merah = kunci/URL salah, migrasi 1 belum diterapkan, atau **proyek sudah di-pause** (Dashboard → Resume project).
 
-## 6. Prosedur restore (langkah demi langkah)
+## 6. Prosedur restore / restore drill (backup `.age` dari repo privat)
 
-**Prinsip:** pulihkan ke proyek Supabase **kosong/baru lebih dulu**, jangan menimpa produksi. Skrip menolak database yang tidak kosong, **tidak pernah menghapus**, dan defaultnya **dry-run**.
+**Prinsip:** pulihkan ke proyek Supabase **kosong/sementara**, jangan pernah ke produksi. Skrip menolak database yang tidak kosong, **tidak pernah menghapus**, dan defaultnya **dry-run**. Status: jalur ini sudah dites dengan data sintetis (PGlite), tetapi **belum pernah dijalankan terhadap backup nyata/Supabase nyata** — "pemulihan terbukti" baru boleh diklaim setelah drill di bawah dijalankan dan hasilnya dicatat.
 
-1. Unduh dari Drive dua berkas backup yang dipilih: `….json.gz` dan `….manifest.json`. Simpan di komputer (data pribadi: hapus setelah selesai).
-2. Siapkan proyek tujuan: terapkan **semua migrasi** `supabase/migrations` (lihat `supabase/README.md`), isi `owner_allowlist` (email pemilik), aktifkan login Google, lalu **login sekali** agar baris `auth.users` ada. Catat `id` pengguna barunya.
-3. Di PowerShell, dari akar repo (Node + `npm ci` di salinan bersih, bukan di folder OneDrive):
+**Alat:** `npm run restore:age` (`scripts/restore-from-age.ts` → `lib/jobs/restore/age-restore.ts`): mendekripsi `.age` di memori (tanpa menulis plaintext ke disk) dengan kunci privat Anda, lalu memakai `restore()` yang sama dengan `npm run restore` (validasi manifest + SHA-256 per tabel, upsert/insert urut FK, verifikasi saldo & arus kas). Yang dicetak hanya jumlah baris, tidak pernah isi baris atau kunci.
+Pengaman: `SUPABASE_URL` wajib diset; ditolak bila sama dengan produksi (ref `tgwjtcjfthlzlssntaki`, `PROD_REF`, atau host `NEXT_PUBLIC_SUPABASE_URL` di lingkungan yang sama); `--apply` wajib disertai `--confirm-project <ref-tujuan>`.
+
+**Urutan tabel** (sumber kebenaran: `lib/jobs/tables.ts`, induk dulu): `accounts → categories → bills → debts → savings_goals → transactions → budgets → habits → habit_checkins → goals → milestones → goal_logs → goal_task_links → tasks → task_subtasks → inbox_items → journal_entries → assets → health_logs → agenda_items → app_settings → profiles` (22 tabel). Bila daftar itu berubah, urutan di sini ikut diperbarui.
+
+### Prosedur drill (pemilik, ±1 jam)
+1. Salinan **bersih** repo di luar OneDrive (`git clone` + `npm ci`). Unduh satu berkas `.age` dari repo privat `lifloo-backup` ke folder di luar OneDrive (mis. `%LOCALAPPDATA%\Temp\lifloo-drill`). Siapkan berkas kunci privat age Anda di luar OneDrive.
+2. Supabase → **New project** `lifloo-drill` (proyek kedua sementara). Catat ref dan URL.
+3. Terapkan **semua** `supabase/migrations/*.sql` **berurutan nama** di SQL Editor proyek drill (satu per satu). Semua migrasi idempoten.
+4. Authentication → Users → **Add user** (email + kata sandi sementara, auto-confirm). Salin UUID-nya (`<id-baru>`). `<id-lama>` = nilai `owner_ids` di manifest (lihat keluaran `node scripts/verify-backup.mjs <berkas.age> --identity <kunci>`).
+5. Di PowerShell (kunci secret diketik **sendiri** oleh Anda; jangan tempel ke chat/berkas):
    ```powershell
-   $env:SUPABASE_URL = "https://<ref-tujuan>.supabase.co"
-   $env:SUPABASE_SECRET_KEY = Read-Host "Kunci secret proyek TUJUAN"
+   $env:SUPABASE_URL = "https://<ref-drill>.supabase.co"
+   $env:SUPABASE_SECRET_KEY = Read-Host "Secret key proyek DRILL"
    ```
-4. **Dry-run** (default; membaca target, tidak menulis):
+6. **Dry-run** (default; hanya membaca, memeriksa berkas, skema, owner, DB kosong; mencetak jumlah baris bundel vs manifest):
    ```powershell
-   npm run restore -- C:\path\lifloo-backup-….json.gz --manifest C:\path\lifloo-backup-….manifest.json --map-owner <id-lama>=<id-baru>
+   npm run restore:age -- C:\path\lifloo-2026-12-13.age --identity C:\path\lifloo-backup.agekey --map-owner <id-lama>=<id-baru>
    ```
-   `<id-lama>` ada di manifest (`owner_ids`). Bila proyek tujuan memakai id pengguna yang sama (mis. memulihkan ke proyek yang sama setelah dikosongkan), `--map-owner` tidak perlu. Pemetaan **eksplisit**: id yang tidak ada di `auth.users` tujuan ditolak dengan pesan jelas.
-   Pemeriksaan: berkas gzip valid; format; jumlah baris + **SHA-256 per tabel** cocok manifest (dan ukuran/SHA-256 bundel cocok manifest pendamping); versi skema tidak lebih baru dari kode repo (`--allow-schema-mismatch` bila backup lebih lama dan target sudah diberi migrasi); pemilik tujuan ada; **database tujuan kosong**.
-5. **Terapkan** (hanya setelah dry-run LULUS):
+7. **Apply** (hanya setelah dry-run LULUS):
    ```powershell
-   npm run restore -- C:\path\lifloo-backup-….json.gz --manifest C:\path\lifloo-backup-….manifest.json --map-owner <id-lama>=<id-baru> --apply --confirm-project <ref-tujuan>
+   npm run restore:age -- C:\path\lifloo-2026-12-13.age --identity C:\path\lifloo-backup.agekey --map-owner <id-lama>=<id-baru> --apply --confirm-project <ref-drill>
    ```
-   `--confirm-project` harus sama dengan ref pada `SUPABASE_URL` (pengaman salah proyek). Tabel dipulihkan urut FK: `accounts → categories → bills → debts → savings_goals → transactions → budgets → habits → habit_checkins → goals → milestones → goal_logs → goal_task_links → journal_entries → assets → health_logs → agenda_items → app_settings`; `id`, `created_at`, `archived_at` dipertahankan; kedua sisi transfer selalu dalam satu batch (pemicu pasangan).
-6. **Verifikasi otomatis** pasca-pulih (hasil `HASIL: LULUS/GAGAL`): jumlah baris tiap tabel = manifest; **saldo setiap akun dihitung ulang oleh database** (`v_account_balances`) = manifest; total pemasukan/pengeluaran per bulan (`v_monthly_cashflow`) = manifest. Ada yang GAGAL → jangan pakai proyek itu; kosongkan/buat ulang proyek lalu ulangi.
-7. Setelah LULUS: arahkan aplikasi ke proyek itu (`NEXT_PUBLIC_SUPABASE_URL`/kunci publishable di GitHub Environment, deploy ulang) dan periksa halaman Finance. Hapus berkas backup dari komputer.
+8. **Bandingkan jumlah:** tabel keluaran memuat kolom Bundel, Manifest, Target; semua baris harus "ya" dan akhirnya `HASIL: LULUS (apply)`. Total baris harus sama dengan angka `verify-backup` (mis. 4.560 pada backup 2026-12-13; bertambah seiring waktu). Catat tanggal, nama berkas, jumlah, durasi.
+9. **Hapus proyek drill** (Settings → General → Delete project), hapus berkas `.age`, berkas kunci salinan, dan variabel lingkungan (`Remove-Item Env:SUPABASE_SECRET_KEY`).
+
+### Lewat jalur lama (`.json.gz`, mis. dari dekripsi manual)
+`npm run restore -- <bundel.json.gz> [--manifest <x.manifest.json>] [--map-owner LAMA=BARU]` (dry-run) lalu tambahkan `--apply --confirm-project <ref>`. Semantik sama; hanya masukan yang berbeda.
+
+### Verifikasi otomatis pasca-pulih
+Jumlah baris tiap tabel = manifest; **saldo setiap akun dihitung ulang oleh database** (`v_account_balances`) = manifest; total pemasukan/pengeluaran per bulan (`v_monthly_cashflow`) = manifest. Ada yang GAGAL → jangan pakai proyek itu; hapus/buat ulang lalu ulangi.
 
 Catatan teknis restore:
-- Lewat REST tidak ada transaksi lintas-tabel. Bila berhenti di tengah, database tidak kosong lagi → **buat ulang/kosongkan proyek tujuan** lalu ulangi. `--allow-non-empty` hanya melewati pemeriksaan kosong (tetap tidak menghapus; id bentrok membuat penyisipan gagal).
-- Akun/kategori **terarsip** yang masih dirujuk transaksi dimasukkan dulu sebagai aktif (pemicu menolak transaksi ke akun/kategori terarsip), lalu dikembalikan ke terarsip + nama asli di akhir. Akibatnya `updated_at` baris itu = waktu restore (pemicu `updated_at`); sisanya identik.
-- Tugas/proyek/inbox Notion tidak dipulihkan (§8).
+- Lewat REST tidak ada transaksi lintas-tabel. Bila berhenti di tengah, database tidak kosong lagi → **buat ulang/kosongkan proyek tujuan** lalu ulangi. `--allow-non-empty` hanya melewati pemeriksaan kosong (tetap tidak menghapus; id bentrok membuat penyisipan gagal, jadi bukan upsert yang menimpa).
+- Akun/kategori **terarsip** yang masih dirujuk transaksi dimasukkan dulu sebagai aktif lalu dikembalikan ke terarsip + nama asli di akhir (`updated_at` baris itu = waktu restore).
+- `owner_allowlist` dan `backup_runs` tidak dipulihkan (lihat `tables.ts`).
+- Memulihkan ke produksi yang sebenarnya (bencana) adalah keputusan terpisah dan bukan bagian drill ini; ulangi prosedur terhadap proyek baru lalu arahkan aplikasi ke sana (`NEXT_PUBLIC_SUPABASE_URL`/kunci publishable, deploy ulang).
 
 ## 7. Uji pemulihan berkala (checklist, tiap kuartal)
 
