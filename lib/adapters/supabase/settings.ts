@@ -8,7 +8,7 @@ import { resolveThresholds, type FinancialHealthThresholds } from "../../domain/
 import type { Preferences, Profile, Top3 } from "../../domain/types";
 import { readCategoryRules, validateCategoryRules, type CategoryRule } from "../../domain/category-rules";
 import { readFocusRefs, readLinks, readTop3, validateFocusRefs, validateLinks, validateTop3 } from "../../domain/workspace-settings";
-import { readWorkSettings, validateWorkSettings, type WorkNotionSettings } from "../../notion/work";
+import { readNotionMap, readWorkSettings, validateWorkSettings, type NotionMap, type WorkNotionSettings } from "../../notion/work";
 import { InvalidInputError } from "../../repositories/errors";
 import { toRepoError, unwrap, type PgError } from "./db";
 
@@ -30,6 +30,9 @@ export interface SettingsStore {
   /** Nilai tersimpan; kunci yang belum ada tidak disertakan (pemanggil memakai default). */
   get(): Promise<Partial<PersistedSettings>>;
   update(patch: Partial<PersistedSettings>): Promise<Partial<PersistedSettings>>;
+  /** Peta tugas -> halaman Notion (app_settings.notionMap). Terpisah dari get() agar tidak ikut snapshot. */
+  getNotionMap?(): Promise<NotionMap>;
+  setNotionMap?(map: NotionMap): Promise<void>;
 }
 
 export const SETTINGS_KEYS = ["prefs", "financeHealth", "top3", "links", "focusRefs", "categoryRules", "workNotion"] as const;
@@ -103,6 +106,12 @@ export function createSupabaseSettings(client: SupabaseClient): SettingsStore {
   }
   return {
     get: read,
+    async getNotionMap() {
+      const res = await client.from("app_settings").select("key,value").eq("key", "notionMap");
+      const rows = unwrap(res as { data: Row[] | null; error: PgError | null }, "settings.notionMap");
+      return readNotionMap(rows[0]?.value);
+    },
+    async setNotionMap(map) { await write("notionMap", readNotionMap(map)); },
     async update(patch) {
       if (patch.prefs !== undefined) await write("prefs", patch.prefs);
       if (patch.financeHealth !== undefined) await write("financeHealth", patch.financeHealth);

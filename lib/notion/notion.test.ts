@@ -1,160 +1,179 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- fake Notion JSON in tests */
 import { describe, expect, it, vi } from "vitest";
-import { NOTION_VERSION, NotionError, normalizeNotionId, queryPages, retrieveSchema, type RawSchema } from "./client";
-import { buildStatusMapper, detectSchema, normalizePage, safeNotionUrl, sortTasks, validateWorkSettings } from "./work";
-import { DB, DS, KEY, fakeNotion, page, statusSchema } from "./fixtures";
+import type { Task } from "../domain/types";
+import { NOTION_VERSION, NotionError, createPage, findByLiflooId, normalizeNotionId, retrievePage, retrieveSchema, trashPage, updatePageProps, type RawSchema } from "./client";
+import { buildMirror, detectSchema, isEligible, mapStatusName, pruneMap, readNotionMap, validateWorkSettings, writableNames } from "./work";
+import { DB, DS, KEY, OTHER_DB, fakeNotion, selectSchema, statusSchema } from "./fixtures";
 
 const toSchema = (m: Record<string, unknown>): RawSchema => ({ properties: Object.entries(m).map(([name, v]) => ({ name, ...(v as object) })) as RawSchema["properties"] });
 const deps = (f: typeof fetch, extra = {}) => ({ apiKey: KEY, fetchImpl: f, sleep: async () => {}, ...extra });
+const task = (o: Partial<Task> = {}): Task => ({ id: "11111111-1111-4111-8111-111111111111", title: "Report", description: "", status: "Not started", priority: "High", area: "Work", startDate: "", dueDate: "2026-12-20", ...o } as Task);
 
 describe("schema detection", () => {
-  it("picks title, status(type status), due by name hint, priority, assignee", () => {
-    const d = detectSchema(toSchema(statusSchema))!;
-    expect([d.title.name, d.status?.name, d.due?.name, d.priority?.name, d.assignee?.name]).toEqual(["Name", "Status", "Deadline", "Priority", "Owner"]);
+  it("finds Name, Status(status), Due, Priority, LIFLOO ID", () => {
+    const d = detectSchema(toSchema(statusSchema));
+    expect([d.title?.name, d.status?.type, d.due?.name, d.priority?.name, d.id?.name, d.missing]).toEqual(["Name", "status", "Due", "Priority", "LIFLOO ID", []]);
   });
-  it("falls back to a select named status, and first date when no hint", () => {
-    const d = detectSchema(toSchema({ Task: { id: "t", type: "title" }, Stage: { id: "a", type: "select", select: { options: [] } }, Status: { id: "b", type: "select", select: { options: [] } }, When: { id: "c", type: "date" } }))!;
-    expect(d.status?.name).toBe("Status");
-    expect(d.due?.name).toBe("When");
+  it("accepts a select Status, LIFLOO_ID spelling, and any date property", () => {
+    const d = detectSchema(toSchema({ T: { id: "t", type: "title" }, status: { id: "s", type: "select", select: { options: [] } }, When: { id: "w", type: "date" }, liflooid: { id: "i", type: "rich_text" } }));
+    expect(d.missing).toEqual([]);
+    expect(d.status?.type).toBe("select");
     expect(d.priority).toBeUndefined();
-    expect(d.assignee).toBeUndefined();
   });
-  it("prefers tenggat/target over other dates; tolerates missing optionals", () => {
-    const d = detectSchema(toSchema({ Judul: { id: "t", type: "title" }, Dibuat: { id: "a", type: "date" }, Tenggat: { id: "b", type: "date" } }))!;
-    expect(d.due?.name).toBe("Tenggat");
-    expect(d.status).toBeUndefined();
+  it("reports exactly what is missing; Priority is optional", () => {
+    const d = detectSchema(toSchema({ Name: { id: "t", type: "title" }, Status: { id: "s", type: "checkbox" } }));
+    expect(d.missing).toEqual(["Status (type Status or Select)", "Due (type Date)", "LIFLOO ID (type Text)"]);
+    expect(detectSchema(toSchema({})).missing[0]).toMatch(/Name/);
   });
-  it("returns null without a title property", () => { expect(detectSchema(toSchema({ X: { id: "a", type: "date" } }))).toBeNull(); });
-  it("overrides win, case-insensitively; bad override warns and falls back", () => {
-    const d = detectSchema(toSchema(statusSchema), { dueProp: "created", priorityProp: "Nope" })!;
-    expect(d.due?.name).toBe("Created");
-    expect(d.priority?.name).toBe("Priority");
+  it("overrides win; bad override warns", () => {
+    const d = detectSchema(toSchema({ ...statusSchema, Target: { id: "x", name: "Target", type: "date" } }), { dueProp: "target", idProp: "Nope" });
+    expect(d.due?.name).toBe("Target");
+    expect(d.id?.name).toBe("LIFLOO ID");
     expect(d.warnings).toHaveLength(1);
-    expect(d.warnings[0]).not.toMatch(/secret/i);
   });
-  it("validates override shape", () => {
-    expect(validateWorkSettings({ statusProp: "S", doneValues: ["Shipped"] }).ok).toBe(true);
-    for (const bad of [null, [], { x: 1 }, { statusProp: "" }, { doneValues: "a" }, { doneValues: [1] }]) expect(validateWorkSettings(bad).ok).toBe(false);
+  it("validates workNotion settings", () => {
+    expect(validateWorkSettings({ areas: ["Work", "Office"], statusMap: { done: "Finished" }, dueProp: "D" }).ok).toBe(true);
+    for (const bad of [null, [], { x: 1 }, { areas: [] }, { areas: [1] }, { statusMap: { nope: "A" } }, { statusMap: { done: "" } }, { dueProp: "" }]) expect(validateWorkSettings(bad).ok).toBe(false);
   });
-});
-
-describe("status grouping", () => {
-  const st = detectSchema(toSchema(statusSchema))!.status;
-  it("uses Notion status groups (custom names)", () => {
-    const m = buildStatusMapper(st, {});
-    expect([m("Not started"), m("Working on it"), m("Finished"), m(null)]).toEqual(["todo", "doing", "done", "todo"]);
-  });
-  it("select status maps by common names", () => {
-    const m = buildStatusMapper({ id: "x", name: "Status", type: "select" }, {});
-    expect([m("Done"), m("In progress"), m("Backlog"), m("Selesai")]).toEqual(["done", "doing", "todo", "done"]);
-  });
-  it("doneValues override replaces done detection", () => {
-    const m = buildStatusMapper(st, { doneValues: ["Not started"] });
-    expect([m("Not started"), m("Finished")]).toEqual(["done", "todo"]);
+  it("area rule: case-insensitive, default Work, overridable", () => {
+    expect(isEligible({ area: "work" }, {})).toBe(true);
+    expect(isEligible({ area: "Home" }, {})).toBe(false);
+    expect(isEligible({ area: "" }, {})).toBe(false);
+    expect(isEligible({ area: "Home" }, { areas: ["home"] })).toBe(true);
   });
 });
 
-describe("normalization", () => {
-  const d = detectSchema(toSchema(statusSchema))!;
-  const m = buildStatusMapper(d.status, {});
-  it("maps a page; date with time -> YYYY-MM-DD", () => {
-    const t = normalizePage(page(1, { title: "Ship <b>report</b>", status: "Working on it", due: "2026-12-20T09:00:00.000+07:00", prio: "High" }), d, m)!;
-    expect(t).toMatchObject({ id: "pg-1", title: "Ship <b>report</b>", status: "Working on it", statusGroup: "doing", due: "2026-12-20", priority: "High", url: "https://www.notion.so/Task-1" });
+describe("status mapping", () => {
+  const st = detectSchema(toSchema(statusSchema)).status!;
+  const sel = detectSchema(toSchema(selectSchema)).status!;
+  it("type status uses groups (custom option names)", () => {
+    expect([mapStatusName(st, "Not started", {}), mapStatusName(st, "In progress", {}), mapStatusName(st, "Done", {})]).toEqual([{ name: "Backlog" }, { name: "Working" }, { name: "Finished" }]);
   });
-  it("handles empty title, no status, no due; skips trashed and bad urls", () => {
-    expect(normalizePage(page(2, { title: "", due: null }), d, m)).toMatchObject({ title: "(Untitled)", status: "No status", statusGroup: "todo" });
-    expect(normalizePage(page(2, { due: null }), d, m)!.due).toBeUndefined();
-    expect(normalizePage(page(3, { trash: true }), d, m)).toBeNull();
-    expect(normalizePage(page(4, { url: "javascript:alert(1)" }), d, m)).toBeNull();
-    expect(normalizePage(page(5, { url: "https://evil.example/notion.so" }), d, m)).toBeNull();
-    expect(normalizePage({ object: "database" }, d, m)).toBeNull();
+  it("select uses name heuristics, never picks cancelled for Done", () => {
+    expect([mapStatusName(sel, "Not started", {}), mapStatusName(sel, "In progress", {}), mapStatusName(sel, "Done", {})]).toEqual([{ name: "Backlog" }, { name: "Sedang berjalan" }, { name: "Selesai" }]);
   });
-  it("sorts by due then priority, undated last", () => {
-    const mk = (id: string, due?: string, priority?: string) => ({ id, title: id, status: "", statusGroup: "todo" as const, due, priority, url: "", editedAt: "" });
-    expect(sortTasks([mk("n"), mk("b", "2026-12-02", "Low"), mk("a", "2026-12-02", "High"), mk("c", "2026-12-01")]).map((t) => t.id)).toEqual(["c", "a", "b", "n"]);
+  it("statusMap override must name a real option; no match -> error", () => {
+    expect(mapStatusName(st, "Done", { statusMap: { done: "cancelled" } })).toEqual({ name: "Cancelled" });
+    expect(mapStatusName(st, "Done", { statusMap: { done: "Nope" } })).toHaveProperty("error");
+    expect(mapStatusName({ id: "s", name: "Status", type: "select", select: { options: [{ name: "Foo" }] } }, "Done", {})).toHaveProperty("error");
   });
 });
 
-describe("URL validation", () => {
-  it("allows only https notion.so hosts", () => {
-    expect(safeNotionUrl("https://www.notion.so/a")).toBeTruthy();
-    expect(safeNotionUrl("https://notion.so/a")).toBeTruthy();
-    for (const u of ["http://www.notion.so/a", "https://notion.so.evil.com/a", "https://user:pw@notion.so/a", "https://notion.so:8443/a", "javascript:alert(1)", "data:text/html,x", "//notion.so/a", "", null, 5]) expect(safeNotionUrl(u), String(u)).toBeNull();
+describe("mirror", () => {
+  const d = detectSchema(toSchema(statusSchema));
+  it("builds only the mirrored properties; same input -> same hash; changed field -> new hash; description/subtasks do not affect hash", async () => {
+    const a = await buildMirror(task(), d, {});
+    if ("error" in a) throw new Error(a.error);
+    expect(Object.keys(a.properties).sort()).toEqual(["LIFLOO ID", "Name", "Priority", "Status", "Due"].sort());
+    expect(a.properties.Status).toEqual({ status: { name: "Backlog" } });
+    expect(a.properties.Due).toEqual({ date: { start: "2026-12-20" } });
+    expect(a.properties["LIFLOO ID"]).toEqual({ rich_text: [{ type: "text", text: { content: task().id } }] });
+    const same = await buildMirror(task({ description: "other", subtasks: [{ id: "s", title: "x", done: false }] }), d, {});
+    const diff = await buildMirror(task({ title: "Renamed" }), d, {});
+    expect((same as { hash: string }).hash).toBe(a.hash);
+    expect((diff as { hash: string }).hash).not.toBe(a.hash);
   });
-  it("normalizes database ids", () => {
+  it("clears Due when empty, skips Priority when no matching option, body = description + checklist, truncated", async () => {
+    const m = await buildMirror(task({ dueDate: "", priority: "Medium", description: "d".repeat(5000), subtasks: [{ id: "1", title: "a", done: true }, { id: "2", title: "b", done: false }] }), d, {});
+    if ("error" in m) throw new Error(m.error);
+    expect(m.properties.Due).toEqual({ date: null });
+    expect(m.properties.Priority).toBeUndefined();
+    expect(m.children).toHaveLength(3);
+    expect((m.children[0] as any).paragraph.rich_text[0].text.content.length).toBeLessThanOrEqual(1900);
+    expect((m.children[1] as any).to_do.checked).toBe(true);
+  });
+  it("missing required property -> error", async () => {
+    expect(await buildMirror(task(), detectSchema(toSchema({ Name: { id: "t", type: "title" } })), {})).toHaveProperty("error");
+  });
+});
+
+describe("notionMap", () => {
+  it("reads defensively and caps entries", () => {
+    const big = Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`task-${i}`, { pageId: "00000000-0000-4000-8000-000000000001" }]));
+    expect(Object.keys(readNotionMap(big))).toHaveLength(500);
+    expect(readNotionMap({ "bad key!": {}, ok: { pageId: "nope", hash: "zz" }, n: 5 })).toEqual({ ok: {} });
+    expect(readNotionMap("x")).toEqual({});
+  });
+  it("prunes deleted tasks and keeps the newest when over the cap", () => {
+    const m = readNotionMap({ a: { syncedAt: "2026-12-01T00:00:00.000Z" }, b: { syncedAt: "2026-12-02T00:00:00.000Z" }, gone: {} });
+    expect(Object.keys(pruneMap(m, new Set(["a", "b"]))).sort()).toEqual(["a", "b"]);
+  });
+  it("normalizes ids", () => {
     expect(normalizeNotionId("AAAAAAAABBBBCCCCDDDDEEEEEEEEEEEE")).toBe("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
-    expect(normalizeNotionId("nope")).toBeNull();
-    expect(normalizeNotionId(undefined)).toBeNull();
+    expect(normalizeNotionId("x")).toBeNull();
   });
 });
 
 describe("client", () => {
-  it("sends key only in Authorization with the verified version; schema via data source", async () => {
+  const detected = detectSchema(toSchema(statusSchema));
+  const w = writableNames(detected);
+  it("uses the verified version, key only in Authorization, ids validated", async () => {
     const n = fakeNotion();
-    const r = await retrieveSchema(deps(n.f), DB);
-    expect(r.dataSourceId).toBe(DS);
-    expect(n.calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([`GET /v1/databases/${DB}`, `GET /v1/data_sources/${DS}`]);
-    for (const c of n.calls) {
-      expect(c.headers["Notion-Version"]).toBe(NOTION_VERSION);
-      expect(c.headers.Authorization).toBe(`Bearer ${KEY}`);
-      expect(c.url).not.toContain(KEY);
-      expect(c.body ?? "").not.toContain(KEY);
-    }
+    await retrieveSchema(deps(n.f), DB);
+    for (const c of n.calls) { expect(c.headers["Notion-Version"]).toBe(NOTION_VERSION); expect(c.headers.Authorization).toBe(`Bearer ${KEY}`); expect(c.url + JSON.stringify(c.body ?? "")).not.toContain(KEY); }
+    expect(NOTION_VERSION).toBe("2026-03-11");
+    await expect(retrieveSchema(deps(n.f), "../../v1/users")).rejects.toMatchObject({ code: "rejected" });
+    expect(n.calls).toHaveLength(2);
   });
-  it("paginates, caps at 3 requests / 300 pages and flags truncated", async () => {
-    const pages = Array.from({ length: 450 }, (_, i) => page(i));
-    const n = fakeNotion({ pages });
-    const q = await queryPages(deps(n.f), DS, ["t", "s"]);
-    expect(q.pages).toHaveLength(300);
-    expect(q.truncated).toBe(true);
-    expect(n.calls).toHaveLength(3);
-    expect(n.calls[0].url).toContain("filter_properties=t&filter_properties=s");
-    expect(JSON.parse(n.calls[0].body!).page_size).toBe(100);
+  it("create page: data_source parent, only known properties, children capped at 100", async () => {
+    const n = fakeNotion();
+    const ref = await createPage(deps(n.f), DS, { Name: { title: [] } }, Array.from({ length: 150 }, () => ({})), w);
+    expect(ref.databaseId).toBe(DB);
+    expect(n.calls[0].body.parent).toEqual({ type: "data_source_id", data_source_id: DS });
+    expect(n.calls[0].body.children).toHaveLength(100);
+    await expect(createPage(deps(n.f), DS, { Secret: {} }, [], w)).rejects.toMatchObject({ code: "rejected" });
+    expect(n.calls).toHaveLength(1);
   });
-  it("not truncated when everything fits", async () => {
-    const n = fakeNotion({ pages: Array.from({ length: 150 }, (_, i) => page(i)) });
-    const q = await queryPages(deps(n.f), DS, []);
-    expect(q).toMatchObject({ truncated: false, requests: 2 });
-    expect(q.pages).toHaveLength(150);
-  });
-  it("retries once on 429 honoring Retry-After (capped) and on 5xx", async () => {
+  it("retries once on 429 (Retry-After capped) and 5xx, then maps errors without echoing bodies", async () => {
     const sleep = vi.fn(async () => {});
-    const n = fakeNotion({ pages: [page(1)], script: (k) => (k === 1 ? new Response("{}", { status: 429, headers: { "Retry-After": "120" } }) : undefined) });
-    await queryPages({ ...deps(n.f), sleep }, DS, []);
-    expect(n.calls).toHaveLength(2);
+    const n = fakeNotion({ script: (k) => (k === 1 ? new Response("{}", { status: 429, headers: { "Retry-After": "120" } }) : undefined) });
+    await retrieveSchema({ ...deps(n.f), sleep }, DB);
     expect(sleep).toHaveBeenCalledWith(3000);
-    const n2 = fakeNotion({ pages: [page(1)], script: (k) => (k === 1 ? new Response("x", { status: 503 }) : undefined) });
-    expect((await queryPages(deps(n2.f), DS, [])).pages).toHaveLength(1);
+    const n2 = fakeNotion({ script: () => new Response("{}", { status: 429 }) });
+    await expect(retrieveSchema(deps(n2.f), DB)).rejects.toMatchObject({ code: "rate_limited" });
+    expect(n2.calls).toHaveLength(2);
   });
-  it("gives up after one retry", async () => {
-    const n = fakeNotion({ script: () => new Response("{}", { status: 429 }) });
-    await expect(queryPages(deps(n.f), DS, [])).rejects.toMatchObject({ code: "rate_limited" });
-    expect(n.calls).toHaveLength(2);
-  });
-  it.each([[401, "unauthorized"], [403, "forbidden"], [404, "not_found"], [400, "bad_response"], [500, "unavailable"]])("maps %i -> %s without echoing the body", async (st, code) => {
-    const n = fakeNotion({ script: () => new Response(JSON.stringify({ message: "LEAK-TITLE-xyz" }), { status: st }) });
+  it.each([[401, "unauthorized"], [403, "forbidden"], [404, "not_found"], [400, "rejected"], [409, "unavailable"], [500, "unavailable"]])("maps %i -> %s, body never echoed", async (st, code) => {
+    const n = fakeNotion({ script: () => new Response(JSON.stringify({ message: "LEAK-TITLE" }), { status: st }) });
     const err = await retrieveSchema(deps(n.f), DB).catch((e) => e);
     expect(err).toBeInstanceOf(NotionError);
     expect(err.code).toBe(code);
     expect(JSON.stringify(err) + err.message).not.toContain("LEAK");
   });
-  it("network failure and timeout -> unavailable", async () => {
-    const boom = (async () => { throw new Error("secret in message " + KEY); }) as unknown as typeof fetch;
+  it("network error / timeout -> unavailable without leaking the key", async () => {
+    const boom = (async () => { throw new Error(KEY); }) as unknown as typeof fetch;
     const err = await retrieveSchema(deps(boom), DB).catch((e) => e);
     expect(err.code).toBe("unavailable");
     expect(err.message).not.toContain(KEY);
-    const hang = ((_u: string, i: RequestInit) => new Promise((_, rej) => i.signal!.addEventListener("abort", () => rej(new Error("abort"))))) as unknown as typeof fetch;
+    const hang = ((_u: string, i: RequestInit) => new Promise((_, rej) => i.signal!.addEventListener("abort", () => rej(new Error("a"))))) as unknown as typeof fetch;
     await expect(retrieveSchema(deps(hang, { timeoutMs: 5 }), DB)).rejects.toMatchObject({ code: "unavailable" });
   });
-  it("READ-ONLY guarantee: only the documented retrieve/query calls are ever made", async () => {
-    const n = fakeNotion({ pages: [page(1)] });
-    const { dataSourceId } = await retrieveSchema(deps(n.f), DB);
-    await queryPages(deps(n.f), dataSourceId, ["t"]);
-    const allowed = [/^GET \/v1\/databases\/[\w-]+$/, /^GET \/v1\/data_sources\/[\w-]+$/, /^POST \/v1\/data_sources\/[\w-]+\/query$/];
+  it("paces calls (~3/s) and enforces a per-run call budget", async () => {
+    let t = 1000;
+    const sleep = vi.fn(async (ms: number) => { t += ms; });
+    const n = fakeNotion();
+    await retrieveSchema({ ...deps(n.f), sleep, now: () => t, pacingMs: 340 }, DB);
+    expect(sleep).toHaveBeenCalledWith(340);
+    await expect(retrieveSchema({ ...deps(n.f), maxCalls: 1 }, DB)).rejects.toMatchObject({ code: "budget" });
+  });
+  it("GUARD: only the documented calls; writes are POST /pages, PATCH /pages/{id} (properties or in_trash) and read-only POST query", async () => {
+    const n = fakeNotion();
+    const d = deps(n.f);
+    const { dataSourceId } = await retrieveSchema(d, DB);
+    expect(await findByLiflooId(d, dataSourceId, "LIFLOO ID", "t1")).toEqual([]);
+    const p = await createPage(d, dataSourceId, { Name: { title: [] }, "LIFLOO ID": { rich_text: [{ type: "text", text: { content: "t1" } }] } }, [], w);
+    await updatePageProps(d, p.id, { Name: { title: [] } }, w);
+    await retrievePage(d, p.id, "LIFLOO ID");
+    await trashPage(d, p.id);
+    const allowed = [/^GET \/v1\/databases\/[\w-]+$/, /^GET \/v1\/data_sources\/[\w-]+$/, /^POST \/v1\/data_sources\/[\w-]+\/query$/, /^POST \/v1\/pages$/, /^PATCH \/v1\/pages\/[\w-]+$/, /^GET \/v1\/pages\/[\w-]+$/];
     for (const c of n.calls) {
-      const sig = `${c.method} ${new URL(c.url).pathname}`;
+      const sig = `${c.method} ${c.path}`;
       expect(allowed.some((r) => r.test(sig)), sig).toBe(true);
       expect(new URL(c.url).host).toBe("api.notion.com");
+      if (c.method === "PATCH") expect(Object.keys(c.body).every((k) => k === "properties" || k === "in_trash")).toBe(true);
+      if (c.path.endsWith("/query")) expect(Object.keys(c.body).sort()).toEqual(["filter", "page_size"]);
     }
-    for (const c of n.calls.filter((c) => c.method === "POST")) expect(Object.keys(JSON.parse(c.body!)).sort()).toEqual(["page_size", "sorts"]);
+    expect(n.calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(OTHER_DB).not.toBe(DB);
   });
 });

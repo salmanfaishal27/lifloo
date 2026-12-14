@@ -9,7 +9,6 @@ import { useToast } from "@/components/providers/toast";
 import { Alert } from "@/components/ui/blocks";
 import { monthLabel } from "@/lib/domain";
 import { FinancialHealthWidget } from "@/components/features/finance/health/health-widget";
-import { WorkWidget } from "@/components/features/work/work-view";
 import { NetWorthCard } from "@/components/features/finance/net-worth-card";
 import {
   ActivityWidget, BriefingWidget, CalendarWidget, FinanceWidget, FocusModeWidget, FocusWidget, GoalsWidget, HabitsWidget,
@@ -32,18 +31,14 @@ const DEFS: Record<string, WidgetDef> = {
   focusmode: { title: "Focus Mode", sub: "Today's execution priorities", render: (c) => <FocusModeWidget ctx={c} /> },
   briefing: { title: "Daily Briefing", sub: "Execution targets & key metrics", render: () => <BriefingWidget /> },
   inbox: { title: "Inbox", sub: "Quick notes to process", render: () => <InboxWidget /> },
-  work: { title: "Work (Notion)", sub: "Next 5 open items by due date", optional: true, render: () => <WorkWidget /> },
   links: { title: "Favorite Links", sub: "Quick access", optional: true, render: () => <LinksWidget /> },
 };
-
-/** Widget baru yang belum ada di tata letak tersimpan (mis. Work) ditambahkan di akhir, aktif. */
-const withNew = (ws: { id: string; on: boolean }[]) => [...ws, ...Object.keys(DEFS).filter((id) => !ws.some((w) => w.id === id)).map((id) => ({ id, on: true }))];
 
 /** Contents of the Arrange Layout dialog; memakai useApp agar daftar ikut berubah setelah tiap aksi. */
 function LayoutEditor({ onClose }: { onClose: () => void }) {
   const { data, repos, refresh } = useApp();
   const toast = useToast();
-  const ws = withNew(data.workspace.widgets).filter((w) => w.id in DEFS);
+  const ws = data.workspace.widgets.filter((w) => w.id in DEFS);
   async function save(next: typeof ws) {
     saveLayout(next);
     await repos.workspace.update({ widgets: next });
@@ -103,7 +98,7 @@ export function OverviewView() {
   }, [date, focusRefs, data, repos, refresh, toast]);
 
   // Id widget yang sudah tidak ada (mis. quote/vision/values dari tata letak lama) diabaikan, tidak membuat crash.
-  const vis = withNew(data.workspace.widgets).filter((w) => w.on && w.id in DEFS);
+  const vis = data.workspace.widgets.filter((w) => w.on && w.id in DEFS);
   const list = focusMode ? vis.filter((w) => ["focus", "focusmode", "priority", "habits"].includes(w.id)) : vis;
   const openLayout = useLayoutDialog();
 

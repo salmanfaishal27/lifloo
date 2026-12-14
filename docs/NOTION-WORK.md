@@ -1,62 +1,88 @@
-# Notion "Work" list (read-only)
+# Notion export of work tasks (one-way: LIFLOO → Notion)
 
-Shows the owner's office task list from a Notion database inside LIFLOO: **Activities → Work** tab and an **Overview → Work (Notion)** widget.
+LIFLOO tasks are saved to **a Notion database you own for this purpose**. LIFLOO never reads your office Notion or any other Notion data: the only Notion data it ever reads is the schema of the configured database and the pages it created itself (to avoid duplicates and to verify ownership before archiving).
 
-## What it does / does not do
-- **Read-only.** The server makes only these Notion calls: `GET /v1/databases/{id}`, `GET /v1/data_sources/{id}`, `POST /v1/data_sources/{id}/query` (a read; it changes nothing). There is no write path; a test asserts that no other call is ever made. The integration should also only hold the *Read content* capability, so Notion itself would refuse writes.
-- **Not stored.** Titles, statuses and due dates are fetched per request, pass through the Cloudflare Worker, and live only (a) in the browser's React state and (b) in a ~60 s cache in the Worker isolate's memory (lost when the isolate recycles; not shared and not persistent). Nothing goes to Supabase, localStorage or logs.
-- **Not in backups, not in exports, not in the AI assistant context.** The backup job, Export, and `lib/ai/*` never read it.
-- **No two-way sync, no import** into LIFLOO tables. Edit tasks in Notion ("Open in Notion" link on each row).
-- The key is a Cloudflare **Secret**; it is sent only in the `Authorization` header from the Worker to `api.notion.com` and never reaches the browser.
+## What is sent, what is not
+| Sent (per task) | Where in Notion |
+|---|---|
+| Title | `Name` (title) |
+| Status (Not started / In progress / Done) | `Status` (mapped to the database's real option names) |
+| Due date (cleared if empty) | `Due` (date) |
+| Priority (only if an option with the same name exists) | `Priority` (select, optional) |
+| Task id | `LIFLOO ID` (text, required) |
+| Description (one paragraph, cut at ~1,900 chars) and subtasks (checklist) | page body, **written only when the page is first created** |
 
-## Owner steps
-1. Notion → <https://www.notion.so/profile/integrations> → **New integration** (type *Internal*). Under Capabilities keep **Read content** only (untick insert/update content, comments, user info).
-2. Copy the *Internal Integration Secret*.
-3. Open your work database in Notion → **•••** (top right) → **Connections** → add your integration. (Without this Notion answers "not found" — see troubleshooting.)
-4. Copy the database ID: open the database as a full page; the URL is `https://www.notion.so/<workspace>/<32-hex-id>?v=…` — the 32 hex characters before `?v=` are the ID (dashes optional). Use the *database* ID, not a view ID.
-5. Cloudflare dashboard → Workers & Pages → `lifloo` → Settings → Variables and Secrets → add two **Secret**-type entries: `NOTION_API_KEY` and `NOTION_DATABASE_ID`. (Secret type, not plaintext: `deploy.yml` deletes plaintext dashboard variables, and the repo is public so IDs are not committed.) CLI alternative: `npx wrangler secret put NOTION_API_KEY` and `… NOTION_DATABASE_ID`.
-6. Redeploy needed? Adding a secret in the dashboard creates a new Worker version that picks it up; if the Work tab still says "not connected", trigger a redeploy (re-run the Deploy workflow) once. Secrets survive later deploys. Same for `lifloo-staging` if wanted.
+Not sent: notes, goals, recurrence, inbox, finance, habits, anything else. Later edits to the description or subtasks are **not** pushed (safe replacement of page blocks would need deleting blocks, which could destroy text you wrote in Notion; skipped on purpose). Changing status, title, due or priority updates the properties.
 
-## How properties are chosen (auto-detection)
-From the database (data source) schema: **title** = the title property; **Status** = first property of type `status`, else a `select` named like status/state/progress; **Due** = a `date` property, preferring a name containing due/deadline/tenggat/target, else the first date; **Priority** = a `select` named like priority/urgency; **Assignee** = a `people` property. `GET /api/v1/work/status` returns the detected names/types (no page data) so you can check the guess.
+Not stored by this feature beyond the existing task data: Notion content is never read into LIFLOO. Backups/exports contain the existing task data plus one small mapping record (`notionMap`: task id → Notion page id, sync time, hash; ≤500 entries). The AI assistant never sees Notion data.
 
-Groups: with a Notion *status* property, Notion's own groups decide (group "Complete" → Done; a group named like "In progress" → In progress; the rest → To do). With a *select*, names such as Done/Complete/Selesai → Done and In progress/Doing/Review → In progress.
+## Which tasks are sent
+- Tasks whose **area** is `Work` (case-insensitive) are sent **automatically** when you create, edit, complete or delete them. The area list can be changed (`workNotion.areas`, below).
+- Any other task: press **Send to Notion** on it. From then on it is kept in sync like a Work task.
+- The Activities page shows this rule, a connection badge, **Sync now**, and per task: *Synced / Changed, not synced / Failed (retry) / Not synced*.
+- Auto-sync is best effort: if Notion is down or misconfigured, your task is still saved; it is marked not synced and you can press Sync/Retry.
+- **Deleting** a task archives (moves to Notion's trash) its page **only if** LIFLOO re-reads the page and confirms it is in the configured database and its `LIFLOO ID` equals the task id; otherwise the page is left alone. Notion keeps trashed pages, so you can restore them from Notion.
+- Recurring tasks: completing one creates the next task; it is synced like any other.
 
-**Fixing a wrong guess without code:** save `workNotion` in settings (validated, stored in the existing `app_settings` table — no migration), e.g. from the browser console while signed in:
+## Owner steps (about 5 minutes)
+1. In Notion create a database (full page) with **exactly these properties**:
+
+| Property | Type | Required |
+|---|---|---|
+| Name | Title (the default) | yes |
+| Status | Status (or Select) | yes |
+| Due | Date | yes |
+| Priority | Select (options High / Medium / Low) | optional |
+| LIFLOO ID | Text | yes |
+
+   Copy/paste: `Name · Status · Due · Priority · LIFLOO ID`. Status needs at least a "not started"-like, an "in progress"-like and a "done"-like option (Notion's default Status property has To-do / In progress / Complete). Names are detected automatically; see Overrides.
+2. <https://www.notion.so/profile/integrations> → **New integration** (Internal). Capabilities: **Read content, Insert content, Update content** (nothing else needed: no comments, no user info).
+3. Open the database → **•••** → **Connections** → add the integration. Share **only this database**.
+4. Copy the integration secret and the database ID (the 32 hex characters in the database URL before `?v=`).
+5. Cloudflare → Workers & Pages → `lifloo` → Settings → Variables and Secrets → add two **Secret**-type entries `NOTION_API_KEY` and `NOTION_DATABASE_ID` (Secret, not plaintext: `deploy.yml` deletes plaintext dashboard variables, and the repo is public). Redeploy once if the Activities page still says "not configured". Secrets survive later deploys.
+
+**Trade-off, stated plainly:** the token can read, create and edit pages in that one shared database (Notion's capabilities are not per-property). LIFLOO's code only writes the five properties above (plus the page body at creation, and `in_trash` for verified own pages), and has no code path that deletes permanently or touches other databases; the key lives only as a Cloudflare Secret and is sent only to `api.notion.com`. Because the database is dedicated, nothing else is exposed. Do not share anything else with this integration.
+
+### Overrides (optional; no migration)
+Stored in `app_settings.workNotion`, validated; set it while signed in, e.g. from the browser console:
 ```js
-fetch("/api/v1/settings",{method:"PATCH",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({workNotion:{statusProp:"Stage",dueProp:"Target date",priorityProp:"Urgency",doneValues:["Shipped","Cancelled"]}})}).then(r=>r.json()).then(console.log)
+fetch("/api/v1/settings",{method:"PATCH",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({workNotion:{areas:["Work","Office"],statusMap:{todo:"Backlog",doing:"Working",done:"Finished"},dueProp:"Deadline"}})}).then(r=>r.json()).then(console.log)
 ```
-All fields optional; names match case-insensitively; `doneValues` replaces done-detection. There is no settings screen for this yet.
+Keys: `areas` (≤10), `statusMap` (`todo|doing|done` → option name that must exist), `statusProp`, `dueProp`, `priorityProp`, `idProp`. There is no settings screen yet.
+
+Status mapping: Notion *status* property → its groups decide (group "Complete" → Done, "In progress" → In progress, "To-do" → Not started); *select* → names (done/selesai/complete/finished; progress/doing/sedang/berjalan; not started/to do/backlog/belum). Options that look cancelled (cancel/batal/dropped) are never chosen automatically. LIFLOO has no "Cancelled" status.
 
 ## API
-`GET /api/v1/work/status` → `{ configured, detected? }`. `GET /api/v1/work/tasks?includeDone=0|1[&fresh=1]` → `{ tasks[], fetchedAt, truncated, cached, doneCount }`, task = `{ id, title, status, statusGroup: todo|doing|done, due?: YYYY-MM-DD, priority?, url, editedAt }`, sorted by due date then priority (undated last). Owner session required (401), no-store, GET only (other methods 405). Missing secrets → 503 `work_not_configured` ("Notion is not configured…"). Notion errors map to safe messages (401/403 → 503, not found/not shared → 503, 429 → 429 + `Retry-After`, 5xx/network → 502); provider bodies are never forwarded or logged — logs only carry operation, HTTP status, duration, counts. `fresh=1` (Refresh button) bypasses the cache only if the cached data is older than 10 s.
+`GET /api/v1/work/notion/status` → `{ configured, schemaOk, missingProps[], lastSyncAt, areas, detected, tasks: { id: synced|stale|failed|pending } }` (schemaOk `null` + `problem` if Notion is unreachable; never calls Notion when not configured). `POST /api/v1/work/notion/sync` `{ taskIds?: uuid[≤50] }` → `{ results: [{ taskId, status: created|updated|unchanged|failed, message? }], remaining }`; without ids it syncs eligible/mapped tasks (max 50 per call). Both need the owner session; POST needs same origin; responses are no-store. Missing secrets → 503 "Notion is not configured".
 
-## Limits
-- At most **300 pages** per refresh (3 queries × 100), newest-edited first; if more exist the UI says so (`truncated`). Chosen to stay far below Cloudflare Error 1102 (CPU) and Notion's ~3 req/s limit. Total Notion requests per cold load: 2 (schema) + ≤3 (pages) = ≤5.
-- One 10 s timeout per request, one retry on 429 (honors `Retry-After`, capped at 3 s) and 5xx/network.
-- If the database has several data sources, the first is used.
-- Page titles over 300 characters are cut; relation/rollup/formula properties are ignored.
-- The cache is per Worker isolate, so different isolates may each call Notion once per minute.
+## Limits and behavior
+- ≤50 tasks per sync call and ≤40 Notion requests per run (Workers free plan allows 50 subrequests per request); remaining tasks say "Too many items for one run" → press Sync again. Requests are paced at ~3/s, 10 s timeout, one retry on 429 (Retry-After, capped 3 s) and 5xx/network. Auth/permission/not-found/rate-limit errors stop the run instead of repeating.
+- The database schema is cached ~60 s in the Worker isolate's memory (not persistent).
+- Unchanged tasks are skipped using a hash of the mirrored properties (no Notion call). A lost mapping is rebuilt by querying `LIFLOO ID` (no duplicates).
+- Logs contain only operation, HTTP status, duration; never titles, bodies or the key.
+- The "page is in the configured database" guard: pages are only ever updated if they were created by us or found by our `LIFLOO ID` query inside the configured data source; update responses are checked against the configured database id.
+- Only the first data source of the database is used.
 
 ## Troubleshooting
-| Symptom | Cause / fix |
+| Message | Fix |
 |---|---|
-| "Notion is not connected yet" | Secrets missing or ID not 32-hex. Re-check names, redeploy once. |
-| "Notion could not find the database…" | Notion returns *not found* for databases not shared with the integration. Share via **•••** → **Connections**; check you used the database ID. |
-| "…lacks permission" | Integration lacks *Read content*. |
-| "Notion rejected the key" | Wrong/rotated secret. |
-| Wrong status/due column | See `work/status` and the `workNotion` override. |
-| Empty list but Notion has items | Check sharing; items in the trash are skipped. |
+| Notion: not configured | Add both Secrets; redeploy once. |
+| "…could not find the database or page…Connections" | Notion answers *not found* for databases not shared with the integration. |
+| "…lacks permission…Read, Insert and Update" | Enable all three content capabilities on the integration. |
+| "database is missing: …" | Add the listed property with the listed type. |
+| "…has no option for…" | Add a done/in-progress/to-do option or set `statusMap`. |
+| Failed (retry) on a task | Press Retry; the message says why. |
 
-## Verified Notion API facts (read 2026-12-14 from Notion's official docs)
-- Base `https://api.notion.com`; header `Notion-Version` is **required** (missing → 400 `missing_version`) — <https://developers.notion.com/reference/versioning>. Versions listed, newest first: 2026-12-01, 2026-03-11, 2025-09-03, 2022-06-28 … — <https://developers.notion.com/reference/changes-by-version>. Notion states older versions stay supported.
-- **Data sources vs databases:** since 2025-09-03 a database is a container of data sources; querying is `POST /v1/data_sources/{id}/query` — <https://developers.notion.com/reference/query-a-data-source>. The old `POST /v1/databases/{id}/query` is marked deprecated (still documented for ≤2022-06-28) — <https://developers.notion.com/reference/post-database-query>. A data source id comes from the `data_sources[]` array of `GET /v1/databases/{id}` — <https://developers.notion.com/reference/retrieve-a-database>; its schema from `GET /v1/data_sources/{id}` — <https://developers.notion.com/reference/retrieve-a-data-source>.
-- **Version choice: `2025-09-03`** (the first version with data sources; the newer ones' differences — 2026-12-01 returns only the title property unless `filter_properties` is passed — are handled anyway because we always pass `filter_properties`). Query body keys used: `page_size`, `sorts` (`last_edited_time` descending), `start_cursor`; `filter_properties` is a repeated query-string parameter. Response: `results`, `next_cursor`, `has_more`. Needs *Read content*; 404 if the database isn't shared.
-- Schema `properties[name] = { id, name, type, <type>: config }`; `status` config has `options[]` and `groups[]` (`name`, `option_ids`); `select` has `options[]`. Page: `id`, `url`, `last_edited_time`, `in_trash`, `properties` (`title[].plain_text`, `status.name`, `select.name`, `date.start`).
-- Rate limits ~3 req/s per connection, 429 with integer `Retry-After`; errors `unauthorized` 401, `restricted_resource` 403, `object_not_found` 404, `rate_limited` 429, 5xx — <https://developers.notion.com/reference/request-limits>, <https://developers.notion.com/reference/status-codes>.
+## Verified Notion API facts (official docs, read 2026-12-14)
+- Header `Notion-Version` is required; I send **`2026-03-11`**, which is listed in the enums of Create page and Update page (those pages list `2026-03-11` and `2026-12-01`; `2025-09-03` is not listed there). Sources: <https://developers.notion.com/reference/versioning>, <https://developers.notion.com/reference/changes-by-version>, <https://developers.notion.com/reference/post-page>, <https://developers.notion.com/reference/patch-page>.
+- Databases contain data sources since 2025-09-03: `GET /v1/databases/{id}` → `data_sources[]`; `GET /v1/data_sources/{id}` → property schema (`status.options/groups`, `select.options`); `POST /v1/data_sources/{id}/query` with `filter`, `page_size`. <https://developers.notion.com/reference/retrieve-a-database>, <https://developers.notion.com/reference/retrieve-a-data-source>, <https://developers.notion.com/reference/query-a-data-source>.
+- Create: `POST /v1/pages` with `parent: { data_source_id }` (docs sample), `properties`, `children` (≤100 blocks); needs Insert content. Update: `PATCH /v1/pages/{id}` with `properties` or `in_trash`; needs Update content; "a page's parent cannot be changed". Read: Read content. 
+- Write shapes (verbatim from page-property-values): `{"Name":{"title":[{"type":"text","text":{"content":"…"}}]}}`, `{"Summary":{"rich_text":[{"type":"text","text":{"content":"…"}}]}}`, `{"Due date":{"date":{"start":"2026-09-15"}}}`, clear `{"date":null}`, `{"Status":{"status":{"name":"In progress"}}}`, `{"Priority":{"select":{"name":"High"}}}`. A page write never creates a status option (a select write can; so LIFLOO only writes existing option names). <https://developers.notion.com/reference/page-property-values>
+- Filter: `{"filter":{"property":"<name>","rich_text":{"equals":"<string>"}}}` (the `equals` operator is documented; the exact JSON is inferred). <https://developers.notion.com/reference/filter-data-source-entries>
+- Blocks: `paragraph` and `to_do` (`rich_text`, `checked`). <https://developers.notion.com/reference/block>. Capabilities: <https://developers.notion.com/reference/capabilities>. Limits/errors: <https://developers.notion.com/reference/request-limits>, <https://developers.notion.com/reference/status-codes>.
+- `archived` was removed in favor of `in_trash` in 2026-03-11 (changes-by-version), hence `in_trash: true` for trashing.
 
 ## NOT verified
-- **No real Notion call was made.** Everything is tested against a fake `fetch` built from the docs. Real response details (e.g. exact shape under `2025-09-03`, the `page_size` maximum of 100 — not stated in the pages read, whether `date.start` always matches the shapes assumed) are unconfirmed until the first real run.
-- Rendering at 375 px and in a real browser was not checked visually; the layout reuses existing list/chip classes and wraps (`flex-wrap`).
-- The `workNotion` override via the real settings table (the tests use the fake Supabase).
-- The Cloudflare secret/redeploy flow and `npm run build:cf` effects in production.
+- **No real Notion call has been made.** All tests use a fake `fetch` modeled on the docs. Unconfirmed against the live API: that `2026-03-11` accepts `parent.data_source_id` on create (docs sample uses `2026-12-01`), the parent object of a created/updated page containing `database_id` (the delete guard and update check depend on it; if it is absent, archiving is skipped and updates report "not in the configured database"), the `rich_text equals` filter JSON, the 2000-char text limit mapping, the `in_trash` write.
+- 375 px rendering and the Activities UI in a real browser.
+- Cloudflare secrets/redeploy flow, behavior against the Workers subrequest limit in production, and `workNotion` writes against the real `app_settings` table (tests use the fake Supabase).

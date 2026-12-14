@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Alert, Check, Empty, PageHead, Tabs } from "@/components/ui/blocks";
 import { Badge, PriorityBadge, TaskStatusBadge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
@@ -8,24 +8,23 @@ import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { dueLabel, isOverdue, recurLabel, subtaskProgress } from "@/lib/domain";
-import { WorkTab } from "@/components/features/work/work-view";
+import { NotionBar, NotionTaskControl, useNotion } from "@/components/features/work/notion";
 import { useTaskDialogs } from "./dialogs";
 import { useTaskActions } from "./use-task-actions";
 
 type Filter = "semua" | "Not started" | "In progress" | "Done";
 
 export function ActivitiesView() {
-  const { data, today, repos, refresh } = useApp();
+  const { data, today, repos, refresh, mode } = useApp();
   const dlg = useDialog();
   const toast = useToast();
   const { taskDialog } = useTaskDialogs();
   const { toggleDone, toggleSubtask } = useTaskActions();
   const unavailable = data.modules?.activities === false;
-  const [section, setSection] = useState<"tugas" | "work">("tugas");
-  useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "work") setSection("work"); }, []);
   const [tf, setTf] = useState<Filter>("semua");
   const [area, setArea] = useState("");
   const fmtKey = data.workspace.prefs.dateFormat;
+  const notion = useNotion(mode === "supabase", data.tasks.map((t) => `${t.id}${t.status}${t.title}${t.dueDate}${t.area}`).join("|"));
 
   const l = data.tasks
     .filter((t) => (tf === "semua" || t.status === tf) && (!area || t.area === area))
@@ -44,10 +43,10 @@ export function ActivitiesView() {
           <b>Activities database is not set up yet.</b> Tasks and inbox notes cannot be saved until the database update is applied. Nothing you add will be kept.
         </Alert>
       )}
-      <Tabs<"tugas" | "work" | "kalender" | "rutin"> label="Activities sections" value={section} onChange={(k) => { if (k === "tugas" || k === "work") setSection(k); }} tabs={[
-        { key: "tugas", label: "Tasks" }, { key: "work", label: "Work", chip: "Notion" }, { key: "kalender", label: "Calendar", chip: "Should", disabled: true }, { key: "rutin", label: "Routines & recurring", chip: "Should", disabled: true },
+      <Tabs<"tugas" | "kalender" | "rutin"> label="Activities sections" value="tugas" tabs={[
+        { key: "tugas", label: "Tasks" }, { key: "kalender", label: "Calendar", chip: "Should", disabled: true }, { key: "rutin", label: "Routines & recurring", chip: "Should", disabled: true },
       ]} />
-      {section === "work" ? <WorkTab /> : <>
+      <NotionBar n={notion} areas={(notion.status?.areas ?? ["Work"]).join(", ")} />
       {od.length > 0 && <Alert role="alert" icon="alert"><b>{od.length} overdue {od.length === 1 ? "task" : "tasks"}:</b> {od.map((t) => t.title).join("; ")}.</Alert>}
       <div className="fbar" style={{ alignItems: "center" }}>
         <div className="chips" role="group" aria-label="Status filter">
@@ -79,6 +78,7 @@ export function ActivitiesView() {
                     {!!t.subtasks?.length && <span>· {subtaskProgress(t).done}/{subtaskProgress(t).total} subtasks</span>}
                     {t.goalId && <span className="chip"><Icon name="target" size={11} /> {data.goals.find((g) => g.id === t.goalId)?.name}</span>}
                   </div>
+                  <div style={{ marginTop: 4 }}><NotionTaskControl n={notion} taskId={t.id} /></div>
                   {!!t.subtasks?.length && (
                     <ul className="sub" style={{ listStyle: "none", margin: "6px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 2 }} aria-label={`Subtasks of ${t.title}`}>
                       {t.subtasks.map((s) => (
@@ -103,7 +103,6 @@ export function ActivitiesView() {
           {!l.length && <Empty>{data.tasks.length ? "No tasks match this filter." : unavailable ? "Tasks are unavailable until the database update is applied." : "No tasks yet. Add your first task."}</Empty>}
         </div>
       </section>
-      </>}
     </>
   );
 }

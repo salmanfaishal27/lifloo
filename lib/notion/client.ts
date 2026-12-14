@@ -1,37 +1,43 @@
 /**
- * Klien Notion BACA-SAJA berbasis fetch (tanpa SDK). Hanya tiga panggilan yang ada di sini:
- *   GET  /v1/databases/{id}                      -> daftar data source milik database
- *   GET  /v1/data_sources/{id}                   -> skema properti
- *   POST /v1/data_sources/{id}/query             -> halaman (POST ini HANYA query/baca, tidak mengubah apa pun)
- * Versi API 2025-09-03 (lihat docs/NOTION-WORK.md untuk sumber). Kunci hanya di header Authorization.
- * Tidak pernah mencatat judul/isi respons; pesan galat tidak menyertakan isi respons Notion.
+ * Klien Notion berbasis fetch (tanpa SDK) untuk EKSPOR SATU ARAH LIFLOO -> database Notion milik pemilik.
+ * Panggilan yang BOLEH (dan satu-satunya yang ada di sini):
+ *   GET   /v1/databases/{id}                -> data source milik database
+ *   GET   /v1/data_sources/{id}             -> skema properti
+ *   POST  /v1/data_sources/{id}/query       -> cari baris dengan "LIFLOO ID" (dedupe); hanya filter equals, maks 5 hasil
+ *   POST  /v1/pages                         -> buat halaman di data source terkonfigurasi
+ *   PATCH /v1/pages/{id}                    -> ubah properti yang dikenal ATAU `in_trash:true` (hanya halaman buatan kita)
+ *   GET   /v1/pages/{id}                    -> verifikasi induk + LIFLOO ID sebelum menghapus
+ * Kunci hanya di header Authorization. Tidak pernah mencatat judul/isi; galat tidak menyertakan isi respons Notion.
  */
 export const NOTION_BASE = "https://api.notion.com";
-export const NOTION_VERSION = "2025-09-03";
+export const NOTION_VERSION = "2026-03-11";
 export const NOTION_TIMEOUT_MS = 10_000;
-export const NOTION_PAGE_SIZE = 100;
-export const NOTION_MAX_PAGES = 3;               // 3 x 100 = 300 halaman (batas keras; cegah Error 1102)
-export const NOTION_RETRY_CAP_MS = 3_000;        // Retry-After dibatasi agar Worker tidak menunggu lama
+export const NOTION_RETRY_CAP_MS = 3_000;
+export const NOTION_PACING_MS = 340;          // ~3 permintaan/detik
+export const NOTION_MAX_CALLS = 40;           // anggaran subrequest per proses (Workers gratis: 50 per request)
 
-export type NotionErrorCode = "unauthorized" | "forbidden" | "not_found" | "rate_limited" | "unavailable" | "bad_response";
+export type NotionErrorCode = "unauthorized" | "forbidden" | "not_found" | "rate_limited" | "unavailable" | "bad_response" | "rejected" | "budget";
 export class NotionError extends Error {
   constructor(public code: NotionErrorCode) { super(code); this.name = "NotionError"; }
 }
-
 export interface NotionEnv { NOTION_API_KEY?: string; NOTION_DATABASE_ID?: string }
 export interface NotionDeps {
   apiKey: string;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
   timeoutMs?: number;
-  /** Hanya status/durasi/jumlah; tidak pernah judul atau isi. */
+  pacingMs?: number;
+  maxCalls?: number;
+  /** Status bersama satu proses (pacing + anggaran). */
+  state?: { last: number; calls: number };
+  /** Hanya status/durasi; tidak pernah judul atau isi. */
   log?: (e: { op: string; status: number | "network" | "timeout"; ms: number; attempt: number }) => void;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Id Notion: 32 hex dengan/tanpa tanda hubung. Dinormalkan ke bentuk bertanda hubung. */
-export function normalizeNotionId(raw: string | undefined): string | null {
+export function normalizeNotionId(raw: string | undefined | null): string | null {
   const s = (raw ?? "").trim().replace(/-/g, "");
   if (!/^[0-9a-fA-F]{32}$/.test(s)) return null;
   const h = s.toLowerCase();
@@ -43,28 +49,40 @@ function mapStatus(status: number): NotionErrorCode {
   if (status === 403) return "forbidden";
   if (status === 404) return "not_found";
   if (status === 429) return "rate_limited";
-  if (status >= 500) return "unavailable";
+  if (status === 409 || status >= 500) return "unavailable";
+  if (status === 400 || status === 406) return "rejected";
   return "bad_response";
 }
 
-type Op = "retrieve_database" | "retrieve_data_source" | "query_data_source";
-const ALLOWED: Record<Op, { method: "GET" | "POST"; path: (id: string) => string }> = {
+type Op = "retrieve_database" | "retrieve_data_source" | "query_data_source" | "create_page" | "update_page" | "retrieve_page";
+const ALLOWED: Record<Op, { method: "GET" | "POST" | "PATCH"; path: (id: string) => string }> = {
   retrieve_database: { method: "GET", path: (id) => `/v1/databases/${id}` },
   retrieve_data_source: { method: "GET", path: (id) => `/v1/data_sources/${id}` },
   query_data_source: { method: "POST", path: (id) => `/v1/data_sources/${id}/query` },
+  create_page: { method: "POST", path: () => `/v1/pages` },
+  update_page: { method: "PATCH", path: (id) => `/v1/pages/${id}` },
+  retrieve_page: { method: "GET", path: (id) => `/v1/pages/${id}` },
 };
+const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-async function request(d: NotionDeps, op: Op, id: string, query = "", body?: unknown): Promise<unknown> {
+async function request(d: NotionDeps, op: Op, id: string, body?: unknown): Promise<unknown> {
   const spec = ALLOWED[op];
+  if (op !== "create_page" && !ID_RE.test(id)) throw new NotionError("rejected");   // tidak pernah menyusun path dari input bebas
   const f = d.fetchImpl ?? fetch;
   const sleep = d.sleep ?? defaultSleep;
+  const now = d.now ?? Date.now;
+  const st = d.state ?? (d.state = { last: 0, calls: 0 });
   for (let attempt = 1; attempt <= 2; attempt++) {
+    if (st.calls >= (d.maxCalls ?? NOTION_MAX_CALLS)) throw new NotionError("budget");
+    const wait = (d.pacingMs ?? 0) - (now() - st.last);
+    if (st.last && wait > 0) await sleep(wait);
+    st.calls++; st.last = now();
     const t0 = Date.now();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), d.timeoutMs ?? NOTION_TIMEOUT_MS);
     let res: Response;
     try {
-      res = await f(`${NOTION_BASE}${spec.path(id)}${query}`, {
+      res = await f(`${NOTION_BASE}${spec.path(id)}`, {
         method: spec.method,
         headers: {
           Authorization: `Bearer ${d.apiKey}`, "Notion-Version": NOTION_VERSION, Accept: "application/json",
@@ -73,11 +91,9 @@ async function request(d: NotionDeps, op: Op, id: string, query = "", body?: unk
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: ctrl.signal, redirect: "error", cache: "no-store",
       });
-    } catch (e) {
+    } catch {
       clearTimeout(timer);
-      const aborted = ctrl.signal.aborted;
-      d.log?.({ op, status: aborted ? "timeout" : "network", ms: Date.now() - t0, attempt });
-      void e;
+      d.log?.({ op, status: ctrl.signal.aborted ? "timeout" : "network", ms: Date.now() - t0, attempt });
       if (attempt === 1) { await sleep(300); continue; }
       throw new NotionError("unavailable");
     }
@@ -87,8 +103,7 @@ async function request(d: NotionDeps, op: Op, id: string, query = "", body?: unk
       try { return await res.json(); } catch { throw new NotionError("bad_response"); }
     }
     await res.body?.cancel().catch(() => {});   // isi galat dibuang, tidak dibaca
-    const retriable = res.status === 429 || res.status >= 500;
-    if (retriable && attempt === 1) {
+    if ((res.status === 429 || res.status >= 500) && attempt === 1) {
       const ra = Number(res.headers.get("retry-after"));
       await sleep(res.status === 429 && Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, NOTION_RETRY_CAP_MS) : 500);
       continue;
@@ -100,14 +115,17 @@ async function request(d: NotionDeps, op: Op, id: string, query = "", body?: unk
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
-export interface RawProperty { id: string; name: string; type: string; status?: { options?: { id: string; name: string }[]; groups?: { name: string; option_ids: string[] }[] }; select?: { options?: { name: string }[] } }
+export interface RawProperty {
+  id: string; name: string; type: string;
+  status?: { options?: { id: string; name: string }[]; groups?: { name: string; option_ids: string[] }[] };
+  select?: { options?: { name: string }[] };
+}
 export interface RawSchema { properties: RawProperty[] }
 
-/** Skema: database -> data source pertama -> properti. */
 export async function retrieveSchema(d: NotionDeps, databaseId: string): Promise<{ dataSourceId: string; schema: RawSchema }> {
   const db = obj(await request(d, "retrieve_database", databaseId));
-  const sources = Array.isArray(db?.data_sources) ? (db!.data_sources as unknown[]) : [];
-  const dsId = typeof obj(sources[0])?.id === "string" ? (obj(sources[0])!.id as string) : null;
+  const first = obj(Array.isArray(db?.data_sources) ? (db!.data_sources as unknown[])[0] : null);
+  const dsId = normalizeNotionId(typeof first?.id === "string" ? first.id : null);
   if (!dsId) throw new NotionError("bad_response");
   const ds = obj(await request(d, "retrieve_data_source", dsId));
   const props = obj(ds?.properties);
@@ -121,25 +139,53 @@ export async function retrieveSchema(d: NotionDeps, databaseId: string): Promise
   return { dataSourceId: dsId, schema: { properties } };
 }
 
-export interface QueryResult { pages: unknown[]; truncated: boolean; requests: number }
+/** Parent halaman -> id database (bentuk data_source_id membawa database_id; bentuk database_id langsung). */
+export function pageDatabaseId(page: unknown): string | null {
+  const parent = obj(obj(page)?.parent);
+  if (!parent) return null;
+  const raw = parent.database_id;
+  return typeof raw === "string" ? normalizeNotionId(raw) : null;
+}
+export interface PageRef { id: string; databaseId: string | null; inTrash: boolean; liflooId?: string; raw: Record<string, unknown> }
+function toRef(p: unknown, idProp?: string): PageRef | null {
+  const o = obj(p);
+  const id = normalizeNotionId(typeof o?.id === "string" ? o.id : null);
+  if (!o || o.object !== "page" || !id) return null;
+  const text = idProp ? obj(obj(o.properties)?.[idProp])?.rich_text : undefined;
+  const liflooId = Array.isArray(text) ? text.map((t) => (typeof obj(t)?.plain_text === "string" ? (obj(t)!.plain_text as string) : "")).join("") : undefined;
+  return { id, databaseId: pageDatabaseId(o), inTrash: o.in_trash === true, liflooId, raw: o };
+}
 
-/** Maksimal NOTION_MAX_PAGES permintaan; masih ada halaman -> truncated. Terbaru diedit dulu agar yang terpotong yang paling lama. */
-export async function queryPages(d: NotionDeps, dataSourceId: string, propertyIds: string[]): Promise<QueryResult> {
-  const qs = propertyIds.length ? "?" + propertyIds.map((p) => `filter_properties=${encodeURIComponent(p)}`).join("&") : "";
-  const pages: unknown[] = [];
-  let cursor: string | undefined;
-  let requests = 0;
-  for (let i = 0; i < NOTION_MAX_PAGES; i++) {
-    const r = obj(await request(d, "query_data_source", dataSourceId, qs, {
-      page_size: NOTION_PAGE_SIZE, sorts: [{ timestamp: "last_edited_time", direction: "descending" }], ...(cursor ? { start_cursor: cursor } : {}),
-    }));
-    requests++;
-    if (!r || !Array.isArray(r.results)) throw new NotionError("bad_response");
-    pages.push(...r.results);
-    if (r.has_more === true && typeof r.next_cursor === "string") {
-      cursor = r.next_cursor;
-      if (i === NOTION_MAX_PAGES - 1) return { pages, truncated: true, requests };
-    } else return { pages, truncated: false, requests };
-  }
-  return { pages, truncated: true, requests };
+/** Dedupe: halaman di data source ini yang LIFLOO ID-nya sama. */
+export async function findByLiflooId(d: NotionDeps, dataSourceId: string, idProp: string, taskId: string): Promise<PageRef[]> {
+  const r = obj(await request(d, "query_data_source", dataSourceId, { filter: { property: idProp, rich_text: { equals: taskId } }, page_size: 5 }));
+  if (!r || !Array.isArray(r.results)) throw new NotionError("bad_response");
+  return r.results.map((p) => toRef(p, idProp)).filter((p): p is PageRef => !!p && !p.inTrash);
+}
+
+export interface PageWrite { properties: Record<string, unknown> }
+/** Properti yang boleh ditulis dibatasi ke `writable` (nama properti terdeteksi); kunci lain ditolak sebelum jaringan. */
+function guardProps(props: Record<string, unknown>, writable: ReadonlySet<string>) {
+  for (const k of Object.keys(props)) if (!writable.has(k)) throw new NotionError("rejected");
+}
+export async function createPage(d: NotionDeps, dataSourceId: string, props: Record<string, unknown>, children: unknown[], writable: ReadonlySet<string>): Promise<PageRef> {
+  guardProps(props, writable);
+  const r = await request(d, "create_page", "", { parent: { type: "data_source_id", data_source_id: dataSourceId }, properties: props, ...(children.length ? { children: children.slice(0, 100) } : {}) });
+  const ref = toRef(r);
+  if (!ref) throw new NotionError("bad_response");
+  return ref;
+}
+export async function updatePageProps(d: NotionDeps, pageId: string, props: Record<string, unknown>, writable: ReadonlySet<string>): Promise<PageRef> {
+  guardProps(props, writable);
+  const ref = toRef(await request(d, "update_page", pageId, { properties: props }));
+  if (!ref) throw new NotionError("bad_response");
+  return ref;
+}
+export async function trashPage(d: NotionDeps, pageId: string): Promise<void> {
+  await request(d, "update_page", pageId, { in_trash: true });
+}
+export async function retrievePage(d: NotionDeps, pageId: string, idProp: string): Promise<PageRef> {
+  const ref = toRef(await request(d, "retrieve_page", pageId), idProp);
+  if (!ref) throw new NotionError("bad_response");
+  return ref;
 }
