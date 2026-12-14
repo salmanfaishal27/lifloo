@@ -44,12 +44,16 @@ Setelah itu workflow berjalan sendiri tiap Minggu. Cek sesekali tab Actions (Git
 
 ## Memulihkan data
 
-1. Dekripsi dengan CLI `age` standar (atau skrip LIFLOO):
-   ```
-   age -d -i lifloo-backup.agekey -o bundle.json.gz lifloo-2026-12-13.age
-   ```
-2. `bundle.json.gz` adalah gzip dari JSON `{ manifest, tables }`. Alat pemulihan LIFLOO yang ada (`scripts/restore`, lihat `docs/BACKUP-RESTORE.md`) bekerja dari bundel ini; jalankan dengan `--dry-run` dulu.
-3. Pulihkan ke proyek Supabase kosong/terpisah dulu bila ragu.
+Satu langkah dari `.age` ke proyek Supabase kosong: `npm run restore:age -- <berkas.age> --identity <kunci.agekey> --map-owner LAMA=BARU` (dry-run default; tambahkan `--apply --confirm-project <ref>` untuk menulis). Alat ini menolak target yang sama dengan produksi dan database yang tidak kosong, dan hanya mencetak jumlah baris.
+
+Drill lengkap (belum pernah dijalankan pada backup nyata; ulangi tiap kuartal dan setelah migrasi menambah tabel):
+1. Salinan bersih repo di luar OneDrive + `npm ci`; unduh satu `.age`; siapkan berkas kunci privat (di luar OneDrive).
+2. Buat proyek Supabase kedua sementara `lifloo-drill`; terapkan semua `supabase/migrations/*.sql` berurutan nama; tambah satu pengguna (Authentication → Add user), catat UUID-nya.
+3. PowerShell: `$env:SUPABASE_URL="https://<ref-drill>.supabase.co"`, lalu `$env:SUPABASE_SECRET_KEY = Read-Host ...` (Anda sendiri yang mengetik kunci secret).
+4. Dry-run, lalu `--apply --confirm-project <ref-drill>`; bandingkan jumlah baris (Bundel = Manifest = Target, total = angka `scripts/verify-backup.mjs`).
+5. Hapus proyek drill, berkas `.age`, dan salinan kunci dari folder kerja.
+
+Rincian dan catatan teknis: `docs/BACKUP-RESTORE.md` §6. Dekripsi manual tetap bisa: `age -d -i lifloo-backup.agekey -o bundle.json.gz lifloo-2026-12-13.age`, lalu `npm run restore -- bundle.json.gz` (dry-run default).
 
 ## Menaikkan versi kode backup
 
