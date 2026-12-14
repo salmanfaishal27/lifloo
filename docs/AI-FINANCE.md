@@ -73,3 +73,25 @@ Card on Finance › Summary. Press **Analyze** → a plain-text report with fixe
 - **Rough cost:** facts are ~2–6k tokens in, ≤ 2k out; far smaller than a full-context question. Estimate, not measured.
 
 Not tested: **no real Claude call**; browser/375 px rendering not checked; Cloudflare behaviour (Error 1102 headroom of the 3–6 page read, 30 s timeout on Workers) not measured; report quality and Indonesian wording unseen. Tests: `lib/ai/analysis.test.ts` (facts math, prompt structure, hostile note delimiting), `lib/ai/analysis-cache.test.ts`, `lib/api/ai.test.ts` (gating, rate limit, success and provider errors with a fake `fetch`).
+
+## Fix: truncated / low-quality report (2026-12-14)
+First real production report was cut off after one bullet (no "Data limits"), invented a meaning for a category ("pembayaran kartu kredit"), printed `IDR 55667520`, leaked `FINANCIAL_HEALTH`, and showed English headings over Indonesian text.
+
+**Cause (probable, not reproduced against a live call):** Haiku 5.5 thinks by default (adaptive) and thinking tokens count toward `max_tokens` ("a hard cap on total output ... thinking and response text combined"), and the client treated `stop_reason: max_tokens` as success.
+
+**Changes**
+- Request now sends `"thinking": {"type": "disabled"}` for both `/ai/ask` and `/ai/analyze` (still no temperature/top_p/top_k/tools). `output_config.effort` is left at its default (`medium`); `disabled` is valid at effort `high` or below.
+- `max_tokens`: analyze **3000** (about 300-350 Indonesian words is roughly 800-1,100 tokens; Indonesian tokenizes heavier than English, so ~3x margin; the cap costs nothing unless used and thinking no longer eats it), ask stays **1024** (about 150 words).
+- `stop_reason` `max_tokens` (and `model_context_window_exceeded`) -> HTTP 200 with `truncated: true` and the partial text. The old "some data rows were not read" flag is now `dataTruncated` (also on `/ai/ask`). A report missing any of the five section tokens (`missingSections`) is also `truncated: true`. `refusal` is still an error (422). Only thinking/no text -> `bad_response`.
+- Logs (status, ms, tokens, attempt) now include `stop_reason`; never content.
+- UI: amber "The report was cut off. Try again, or choose Summary only / Month." in the card (button becomes "Try again"; the flag is cached with the report); assistant panel shows "The answer was cut off. Try again, or ask a shorter question." Section tokens stay English for splitting; the card shows Kondisi umum / Perubahan / Perlu diwaspadai / Saran / Batas data.
+- Data block formatted by one helper (`lib/ai/format.ts`): `Rp 55.667.520`, `-Rp 2.211.142`, `37,3%`; prompt rules (both prompts): never explain/guess what a category/account is ("kategori ini"), never print raw keys such as FINANCIAL_HEALTH, rupiah/percent style incl. "Rp 55,7 juta", figures "from the provided data" and "kemungkinan" for inferred causes, ~300 words, report must end with Data limits, do not translate/rename the five tokens.
+
+**Verified API facts (docs read 2026-12-14)**
+- Haiku 5.5 default thinking is adaptive; disable with `thinking: {"type": "disabled"}`; `type: "enabled"` with `budget_tokens` and `between_tools` return 400. Thinking is billed as output tokens and counts toward `max_tokens`. https://platform.claude.com/docs/en/build-with-claude/thinking , .../extended-thinking , .../effort , .../thinking-steering-and-cost
+- `output_config.effort` values: `low`, `medium` (default), `high`, `xhigh`, `max`; `disabled` thinking is rejected at `xhigh`/`max`. https://platform.claude.com/docs/en/build-with-claude/effort
+- Thinking content block types: `thinking`, `redacted_thinking`; we keep only `type: "text"` blocks.
+- `stop_reason` values: `end_turn`, `max_tokens`, `stop_sequence`, `tool_use`, `pause_turn`, `refusal`, `model_context_window_exceeded`. https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons
+- The `2026-10-21` "no sampling params on any model" rule: the fetching helper only saw it via a model-extracted summary; it matches the migration page cited above. Not verified by a live call.
+
+**Not tested:** a real Claude call (the fix is verified only against the documented shape with a fake `fetch`: request body has `thinking` disabled and no temperature/tools; max_tokens/missing-section/thinking-block handling); whether the prompt really yields the requested style and whether 3000 tokens is enough in practice; 375 px rendering of the amber notices; Cloudflare runtime behaviour.

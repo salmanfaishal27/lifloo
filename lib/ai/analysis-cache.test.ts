@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANALYSIS_CACHE_KEY, clearAnalysis, loadAnalysis, parseCached, saveAnalysis, splitReport, type KvStorage } from "./analysis-cache";
+import { ANALYSIS_CACHE_KEY, ANALYSIS_SECTIONS, SECTION_TITLE_ID, missingSections, sectionTitle, clearAnalysis, loadAnalysis, parseCached, saveAnalysis, splitReport, type KvStorage } from "./analysis-cache";
 
 const mem = (): KvStorage & { m: Map<string, string> } => { const m = new Map<string, string>(); return { m, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) }; };
 const rec = { report: "Overall condition: ok", scope: "summary" as const, period: "month" as const, generatedAt: "2026-12-14T10:00:00.000Z" };
@@ -43,5 +43,23 @@ describe("splitReport", () => {
   });
   it("text without headings goes to intro", () => {
     expect(splitReport("just text")).toEqual({ intro: "just text", sections: [] });
+  });
+});
+
+describe("section titles and completeness", () => {
+  it("maps the five tokens to Indonesian titles", () => {
+    expect(ANALYSIS_SECTIONS.map(sectionTitle)).toEqual(["Kondisi umum", "Perubahan", "Perlu diwaspadai", "Saran", "Batas data"]);
+    expect(Object.keys(SECTION_TITLE_ID)).toEqual([...ANALYSIS_SECTIONS]);
+    expect(sectionTitle("Other")).toBe("Other");
+  });
+  it("missingSections finds absent tokens", () => {
+    const full = ANALYSIS_SECTIONS.map((t) => `${t}: x`).join("\n");
+    expect(missingSections(full)).toEqual([]);
+    expect(missingSections("Overall condition: a\nWhat changed: b\nSuggestions:\n- c")).toEqual(["Watch out for", "Data limits"]);
+  });
+  it("keeps the truncated flag through the cache", () => {
+    const s = mem();
+    saveAnalysis(s, { ...rec, truncated: true });
+    expect(loadAnalysis(s)?.truncated).toBe(true);
   });
 });

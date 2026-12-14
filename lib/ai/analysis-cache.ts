@@ -5,7 +5,13 @@ export const ANALYSIS_CACHE_KEY = "lifloo.ai.analysis.v1";
 export const ANALYSIS_CACHE_MAX_CHARS = 20_000;
 export const ANALYSIS_SECTIONS = ["Overall condition", "What changed", "Watch out for", "Suggestions", "Data limits"] as const;
 
-export interface CachedAnalysis { report: string; scope: "summary" | "with_notes"; period: "month" | "quarter"; generatedAt: string }
+/** Judul tampilan (UI) untuk token bagian; token Inggris tetap dipakai untuk pemecahan mesin. */
+export const SECTION_TITLE_ID: Record<(typeof ANALYSIS_SECTIONS)[number], string> = {
+  "Overall condition": "Kondisi umum", "What changed": "Perubahan", "Watch out for": "Perlu diwaspadai", "Suggestions": "Saran", "Data limits": "Batas data",
+};
+export const sectionTitle = (token: string): string => (SECTION_TITLE_ID as Record<string, string>)[token] ?? token;
+
+export interface CachedAnalysis { /** true bila laporan terpotong/tidak lengkap (tampilkan pemberitahuan). */ truncated?: boolean; report: string; scope: "summary" | "with_notes"; period: "month" | "quarter"; generatedAt: string }
 export interface KvStorage { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 
 export function parseCached(raw: string | null): CachedAnalysis | null {
@@ -17,7 +23,7 @@ export function parseCached(raw: string | null): CachedAnalysis | null {
     if (j.scope !== "summary" && j.scope !== "with_notes") return null;
     if (j.period !== "month" && j.period !== "quarter") return null;
     if (typeof j.generatedAt !== "string" || Number.isNaN(Date.parse(j.generatedAt))) return null;
-    return { report: j.report, scope: j.scope, period: j.period, generatedAt: j.generatedAt };
+    return { report: j.report, scope: j.scope, period: j.period, generatedAt: j.generatedAt, ...(j.truncated === true ? { truncated: true } : {}) };
   } catch { return null; }
 }
 export function loadAnalysis(s: KvStorage | null | undefined): CachedAnalysis | null {
@@ -48,4 +54,10 @@ export function splitReport(text: string): { intro: string; sections: { title: s
   }
   for (const s of sections) s.body = s.body.replace(/\*\*/g, "").trim();
   return { intro: intro.replace(/\*\*/g, "").trim(), sections };
+}
+
+/** Pemeriksaan deterministik: lima token bagian harus ada, berurutan. Mengembalikan token yang hilang. */
+export function missingSections(text: string): string[] {
+  const found = splitReport(text).sections.map((s) => s.title);
+  return ANALYSIS_SECTIONS.filter((t) => !found.includes(t));
 }

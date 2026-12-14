@@ -2,6 +2,8 @@
  * Klien REST Anthropic Messages API (POST /v1/messages). Kunci HANYA di header `x-api-key`, tidak pernah di URL/body.
  * Tidak mencatat prompt/jawaban; galat dipetakan ke kode aman (isi respons penyedia tidak pernah diteruskan).
  * Tanpa `temperature`: versi API 2026-10-21 menolak (400) parameter sampling. Tanpa tools: baca-saja.
+ * `thinking: {type:"disabled"}` dikirim dari prompt.ts: pada Haiku 5.5 thinking aktif secara default (adaptive) dan token thinking
+ * dihitung ke `max_tokens`, jadi tanpa ini jawaban bisa terpotong. Blok non-teks (thinking/redacted_thinking) diabaikan.
  */
 import type { ClaudeRequestBody } from "./prompt";
 
@@ -13,7 +15,7 @@ export const CLAUDE_TIMEOUT_MS = 15_000;
 export type ClaudeErrorCode = "timeout" | "provider_busy" | "provider_error" | "auth" | "billing" | "bad_request" | "blocked" | "bad_response" | "network";
 export type ClaudeTokens = { input?: number; output?: number };
 export type ClaudeResult =
-  | { ok: true; text: string; tokens?: ClaudeTokens }
+  | { ok: true; text: string; tokens?: ClaudeTokens; stopReason?: string; /** stop_reason === "max_tokens" (atau context window penuh): teks hanya sebagian. */ truncated: boolean }
   | { ok: false; code: ClaudeErrorCode };
 
 export interface ClaudeOptions {
@@ -24,7 +26,7 @@ export interface ClaudeOptions {
   timeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
   /** Hanya status, token, durasi. */
-  log?: (e: { status: number | string; ms: number; tokens?: ClaudeTokens; attempt: number }) => void;
+  log?: (e: { status: number | string; ms: number; tokens?: ClaudeTokens; attempt: number; stop_reason?: string }) => void;
 }
 
 export const validModelName = (m: string): boolean => /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(m);
@@ -41,7 +43,8 @@ function extract(json: unknown): ClaudeResult {
     .map((b) => (b && b.type === "text" && typeof b.text === "string" ? b.text : ""))
     .join("").trim();
   if (!text) return { ok: false, code: "bad_response" };
-  return { ok: true, text, tokens };
+  const stopReason = typeof j.stop_reason === "string" ? j.stop_reason.slice(0, 40) : undefined;
+  return { ok: true, text, tokens, stopReason, truncated: stopReason === "max_tokens" || stopReason === "model_context_window_exceeded" };
 }
 
 export async function callClaude(o: ClaudeOptions): Promise<ClaudeResult> {
@@ -78,7 +81,7 @@ export async function callClaude(o: ClaudeOptions): Promise<ClaudeResult> {
       else if (!res.ok) result = { ok: false, code: "bad_request" };
       else { let j: unknown = null; try { j = await res.json(); } catch { /* bad_response */ } result = extract(j); }
     } finally { clearTimeout(timer); }
-    o.log?.({ status: res.status, ms: Date.now() - started, tokens: result.ok ? result.tokens : undefined, attempt });
+    o.log?.({ status: res.status, ms: Date.now() - started, tokens: result.ok ? result.tokens : undefined, attempt, ...(result.ok ? (result.stopReason ? { stop_reason: result.stopReason } : {}) : result.code === "blocked" ? { stop_reason: "refusal" } : {}) });
     if (retry && attempt === 1) { await sleep(800); continue; }
     return result;
   }
