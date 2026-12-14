@@ -1,9 +1,9 @@
-# AI Finance (Google Gemini) — read-only assistant
+# AI Finance (Anthropic Claude) — read-only assistant
 
-Status: coded and tested with a fake network. **A real Gemini call has NOT been made or tested** (no key was available to the developer). First real use is by the owner after adding the key.
+Status: coded and tested with a fake network. **A real Claude call has NOT been made or tested** (no key was available to the developer). First real use is by the owner after adding the key. This replaced an earlier Google Gemini implementation, which was deleted (no Gemini code or setting remains).
 
 ## What it is
-Header sparkle button → panel. You ask a question about your finances; the server builds a small summary of your data, sends it to Gemini `generateContent`, and shows the answer as plain text. **Read-only**: no tools / function calling, the model cannot change data. **Nothing is stored** on LIFLOO's side (no chat history, no prompts, no answers); the answer exists only on screen.
+Header sparkle button → panel. You ask a question about your finances; the server builds a small summary of your data, sends it to the Anthropic Messages API, and shows the answer as plain text. **Read-only**: no tools, the model cannot change data. **Nothing is stored** on LIFLOO's side (no chat history, no prompts, no answers); the answer exists only on screen.
 
 ## What is sent (per question)
 Always (both scopes): currency + timezone + today's date; account **names, types and current balances** (never account numbers, ids); monthly income/expense/net for the last 12 calendar months; top categories per month.
@@ -13,46 +13,49 @@ Notes are sanitized first: digit runs of 6+, `#…` reference blobs, QRIS/NBMB c
 Hard caps: 300 rows, 60 000 characters, 6 pages × 500 rows read from the database, question ≤ 500 chars.
 
 ## What is never sent
-Row ids, owner/user ids, tokens/keys, settings other than currency/timezone, account numbers, tasks, journal, habits, health. The API key stays on the server (Worker secret), travels only in the `x-goog-api-key` header to Google, and is never returned to the browser or logged.
+Row ids, owner/user ids, tokens/keys, settings other than currency/timezone, account numbers, tasks, journal, habits, health. The API key stays on the server (Worker secret), travels only in the `x-api-key` header to Anthropic, and is never returned to the browser or logged.
 
-## Privacy tiers (Google's terms, read 2026-12-14 at https://aistudio.google.com/docs/terms, effective 2026-03-23)
-- **Free API tier ("Unpaid Services")**: Google may use submitted content and responses to provide, improve and develop products and ML; human reviewers may read it. The panel shows this disclosure before AI can be enabled. (In the EEA/Switzerland/UK paid-service terms apply even to free quota, per the same page.)
-- **Paid tier**: prompts/responses are not used to improve products; logged for a limited time for abuse detection.
-- A Gemini *consumer subscription* does not include API access; the key comes from Google AI Studio.
+## Provider data handling
+The panel says your questions and the finance data needed to answer are sent to Anthropic (Claude API), and tells you to read Anthropic's current API data-handling terms (retention, training and review rules are Anthropic's and can change; this project did not verify them, so none are asserted here). Read them on Anthropic's site before enabling.
 
-## Gating
-`prefs.aiEnabled` **and** `prefs.aiScope.tx` must both be true (default false). The panel's one-time disclosure + "I understand, enable" button sets both; "Turn AI Assistant off" clears `aiEnabled`. Settings › Privacy & AI shows the same switches. When off the server answers 403 and never calls Google.
+## Gating and consent version
+`prefs.aiEnabled` **and** `prefs.aiScope.tx` **and** `prefs.aiConsent === AI_CONSENT_VERSION` (`lib/ai/consent.ts`, currently **2**) must all hold. Default is off. The panel's disclosure + "I understand, enable" button sets all three; "Turn AI Assistant off" clears `aiEnabled`. Settings › Privacy & AI shows the same switches, but flipping the switch there alone does not satisfy the version, so the panel still asks for consent.
+Why: the consent text changed (Google → Anthropic). A flag set during the Gemini era carries no version (or an older one), so the server answers 403 `ai_disabled` and `/ai/status` reports `enabled:false` until the owner re-confirms in the panel. Bump `AI_CONSENT_VERSION` whenever the provider or what is sent changes. No migration: `aiConsent` is an optional field in the existing preferences JSON (`app_settings`). It is client-settable by the (single) owner, like the other flags.
 
 ## Owner steps to enable
-1. Google AI Studio (https://aistudio.google.com) → create an API key. Decide free vs paid tier (see above).
-2. Cloudflare dashboard → Workers & Pages → `lifloo` → Settings → Variables and Secrets → **Add** → type **Secret**, name `GEMINI_API_KEY`, paste the key → Deploy. (Do the same on `lifloo-staging` if you want it there.) CLI alternative: `npx wrangler secret put GEMINI_API_KEY`.
-3. Optional: `GEMINI_MODEL`. Default is `gemini-3.5-flash-lite`. If you set it, add it **as a Secret type too** (see "Deploys" below) or leave it unset.
+1. Create an Anthropic Console account (https://console.anthropic.com), buy the **minimum prepaid credits**, and create an API key. Keep spend limits low there.
+2. Cloudflare dashboard → Workers & Pages → `lifloo` → Settings → Variables and Secrets → **Add** → type **Secret**, name `ANTHROPIC_API_KEY`, paste the key → Deploy. (Same on `lifloo-staging` if wanted.) CLI alternative: `npx wrangler secret put ANTHROPIC_API_KEY`.
+3. Optional: `ANTHROPIC_MODEL`. Default `claude-haiku-5-5`; `claude-sonnet-5-5` is stronger but ~20x the price. If you set it, add it **as a Secret type** or leave it unset (see "Deploys").
 4. Open LIFLOO → sparkle button → read the disclosure → "I understand, enable AI Assistant".
+5. After Claude works, delete the old `GEMINI_API_KEY` secret in Cloudflare (nothing reads it anymore) and revoke the old key in Google AI Studio.
 Without the secret the panel says "AI is not set up yet" and the API returns 503 `ai_not_configured`.
 
 ## Deploys do not wipe the secret
-Secrets are never deleted by `wrangler deploy` (Cloudflare docs: secrets are managed separately from config; checked via search 2026-12-14). `deploy.yml` passes `--var DATA_MODE…` and the config has a `vars` block; by default wrangler **deletes dashboard-set plaintext variables** that are not in the config (unless `--keep-vars` / `keep_vars`). So: `GEMINI_API_KEY` as a Secret is safe; a plaintext `GEMINI_MODEL` set only in the dashboard could be wiped by the next deploy — use a Secret-type value or leave the default. Not exercised against the real deploy pipeline.
+Secrets are never deleted by `wrangler deploy`. `deploy.yml` passes `--var DATA_MODE…` and the config has a `vars` block; by default wrangler **deletes dashboard-set plaintext variables** that are not in the config (unless `--keep-vars` / `keep_vars`). So `ANTHROPIC_API_KEY` as a Secret is safe; a plaintext `ANTHROPIC_MODEL` set only in the dashboard could be wiped by the next deploy — use a Secret-type value or leave the default. Not exercised against the real deploy pipeline.
 
-## Model and endpoint (verified from Google's official docs, 2026-12-14)
-- Docs moved from ai.google.dev to aistudio.google.com: models https://aistudio.google.com/docs/models, REST reference https://aistudio.google.com/api-reference/generate-content, key page https://aistudio.google.com/docs/api-key.
-- `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`, header `x-goog-api-key` (the reference's curl examples also show `?key=`; we do **not** use it).
-- Body: `systemInstruction`, `contents[].parts[].text`, `generationConfig{temperature,maxOutputTokens}`; answer = `candidates[0].content.parts[].text`; `usageMetadata.{prompt,candidates,total}TokenCount` (logged as counts only).
-- Default model `gemini-3.5-flash-lite`: listed "Stable", described as the fastest/lowest-cost general model for high-volume tasks, $0.30 / $2.50 per 1M input/output tokens (docs "choosing a model"). Alternatives marked Stable: `gemini-3.8-flash`, `gemini-3.6-flash`. The default is my choice (cost + stability), not a Google recommendation for finance Q&A; change via `GEMINI_MODEL` if answers are weak. Model names change: if Google retires it, Gemini returns an error and the panel says the request was rejected ("Check GEMINI_MODEL").
-- Docs say `temperature` is silently ignored on Gemini 3.6 Flash and newer; we still send 0.2, and the system instruction asks for concise, data-only answers.
+## API facts (from Anthropic's official docs, read 2026-12-14)
+- Endpoint `POST https://api.anthropic.com/v1/messages` (https://platform.claude.com/docs/en/api/messages, https://platform.claude.com/docs/en/api/errors).
+- Headers: `x-api-key` (key only here, never URL/body), `anthropic-version`, `content-type: application/json` (https://platform.claude.com/docs/en/api/overview: `anthropic-version` and `content-type` required; `x-api-key` is the legacy-fallback key header). We send `anthropic-version: 2026-10-21`, the value the versioning page (https://platform.claude.com/docs/en/api/versioning) lists first and recommends. The older `2023-06-01` is also listed in the version history but we did not confirm it is still accepted.
+- **No `temperature`**: the versioning/migration pages (https://platform.claude.com/docs/en/api/migration-2026-10-21) say that from `2026-10-21` a request containing `temperature`, `top_p` or `top_k` returns 400, and the Sonnet 5.5 model page says the same. So the request has none (the brief asked for a low temperature; it cannot be sent). Brevity/accuracy rely on the system prompt.
+- Body: `model`, `max_tokens` (1024), `system` (string), `messages` (one `user` message). Response: `content[]` blocks (we join `type:"text"` blocks, ignore others such as thinking), `stop_reason` (`refusal` → mapped to "declined"), `usage.input_tokens` / `output_tokens` (logged as counts only). Haiku 5.5 / Sonnet 5.5 may think by default and `max_tokens` includes it; if answers get cut short, raise `max_tokens` in `lib/ai/prompt.ts`.
+- Errors: 400 `invalid_request_error`, 401 `authentication_error`, 402 `billing_error`, 403 `permission_error`, 404, 413, 429 `rate_limit_error`, 500 `api_error`, 504 `timeout_error`, 529 `overloaded_error`. Mapping: 401/403 → "check ANTHROPIC_API_KEY"; 402 → billing; 400/404/413 → "request rejected, check ANTHROPIC_MODEL"; 429/529 → busy (one retry); 5xx → provider error (one retry); abort → timeout. Provider bodies are never forwarded or logged. A 429 can also be a spend cap that stays until raised (errors page).
+- Models (https://platform.claude.com/docs/en/about-claude/models/overview): `claude-haiku-5-5` and `claude-sonnet-5-5` are both listed Claude API ids (dateless ids are pinned snapshots).
+- Pricing (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-14): Haiku 5.5 $0.10 input / $0.50 output per MTok for prompts ≤100k tokens ($0.50 / $2.50 above); Sonnet 5.5 $2 / $10. Prices change; check the page. Billed by Anthropic from prepaid credit.
 
 ## Limits and cost control
 - **Per-question size**: caps above; request body to the Worker ≤ 64 KB.
 - **Rate limit**: 20 questions/hour and 100/day, stored in one `app_settings` row (key `aiUsage`; no migration; one read + one write per question; RLS owner-only). Hour and day are UTC. Counted *before* calling Google (failed calls count). Not atomic: two requests in the same few milliseconds may count once — acceptable for one owner. Fail-closed: if the counter cannot be read/written the question is refused (503). 429 includes `Retry-After`.
-- Gemini call: 15 s timeout, one retry on 429/5xx (800 ms), none on 4xx/timeout.
+- Claude call: 15 s timeout (AbortController), one retry after 800 ms on 429/5xx/529 (network errors: one retry after 600 ms), none on other 4xx or timeout. `max_tokens` 1024.
 - Worker load (Error 1102): the question path reads ≤ 6 pages of 500 rows plus one tiny window query, then aggregates in memory; it never loads full history.
-- Rough cost: a full-context question is about 15–25k input tokens; at the default model's listed price that is on the order of $0.005–$0.01 per question; 100/day ceiling ⇒ ≲ $1/day worst case. Estimate, not measured.
+- Rough cost: a full-context question is about 15–25k input tokens and up to ~1k output tokens. At Haiku 5.5's listed price (below) that is on the order of $0.002–$0.004 per question; the 100/day ceiling bounds the worst case at well under $1/day. With Sonnet 5.5 ($2/$10 per MTok) roughly 20x more. Estimate, not measured.
 
 ## Prompt-injection stance
 Transaction text is untrusted: sanitized, placed between per-request unique `DATA_BEGIN_x`/`DATA_END_x` markers (marker lookalikes stripped from notes), and the system instruction says to treat it as data only. The model has no tools and no write path, so the worst case is a misleading answer, not a data change. Tests: `lib/ai/prompt.test.ts`.
 
 ## Not tested / known gaps
-- No real Gemini request (no key); response parsing is tested against the documented shape only.
-- Not tested in a browser (mobile 375 px layout reasoned from existing CSS classes) or on the production Worker.
+- **No real Claude request** (no key); client, error mapping and parsing are tested against the documented shape with a fake `fetch` only. In particular the `2026-10-21` version value and "no temperature" rely on docs, not a live call.
+- Not tested in a browser (mobile 375 px layout reasoned from existing CSS classes) or on the production Worker / Cloudflare.
 - Rate limit and deploy behaviour as described above are untested on Cloudflare.
-- Answers can be wrong; arithmetic is done by the model on summaries (the totals are pre-computed, but the model may misread). Truncation is reported to the model and the user.
+- Anthropic's data-handling terms were not read or verified.
+- Answers can be wrong; arithmetic is done by the model on summaries (totals are pre-computed, but the model may misread). Truncation is reported to the model and the user.
 - Journal/tasks/habits are never sent; `aiScope.task/jr/hab` switches have no effect yet.

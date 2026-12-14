@@ -10,19 +10,19 @@ export const AI_SYSTEM_INSTRUCTION = [
   "Be concise: at most about 150 words, plain text, short lines or a short list. No markdown tables, no HTML.",
 ].join("\n");
 
-export interface GeminiRequestBody {
-  systemInstruction: { parts: { text: string }[] };
-  contents: { role: "user"; parts: { text: string }[] }[];
-  generationConfig: { temperature: number; maxOutputTokens: number };
+export interface ClaudeRequestBody {
+  max_tokens: number;
+  system: string;
+  messages: { role: "user"; content: string }[];
 }
 
-/** `nonce` membuat penanda tidak dapat ditebak oleh isi catatan (sudah disanitasi juga). */
-export function buildGeminiRequest(ctx: ContextResult, question: string, nonce: string): GeminiRequestBody {
+/** `nonce` membuat penanda tidak dapat ditebak oleh isi catatan (sudah disanitasi juga). Tanpa temperature (ditolak API versi terbaru) dan tanpa tools. */
+export function buildClaudeRequest(ctx: ContextResult, question: string, nonce: string): ClaudeRequestBody {
   const tag = nonce.replace(/[^A-Za-z0-9]/g, "").slice(0, 16) || "x";
   const user = `DATA_BEGIN_${tag}\n${ctx.text}\nDATA_END_${tag}\n\nUser question (answer using only the data above):\n${question.trim()}`;
   return {
-    systemInstruction: { parts: [{ text: `${AI_SYSTEM_INSTRUCTION}\nThe data markers for this request are DATA_BEGIN_${tag} and DATA_END_${tag}.` }] },
-    contents: [{ role: "user", parts: [{ text: user }] }],
-    generationConfig: { temperature: 0.2, maxOutputTokens: 800 },
+    max_tokens: 1024,
+    system: `${AI_SYSTEM_INSTRUCTION}\nThe data markers for this request are DATA_BEGIN_${tag} and DATA_END_${tag}.`,
+    messages: [{ role: "user", content: user }],
   };
 }

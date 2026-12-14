@@ -74,7 +74,7 @@ const prefsV = object({
     if (!r.ok) { for (const [k, m] of Object.entries(r.fields)) f[`${p}.${k}`] = m; return undefined; }
     return r.value;
   },
-});
+}, { aiConsent: int(0, 1000) });
 const settingsPatch = patch({
   prefs: (v, p, f) => {
     const r = prefsV(v);
