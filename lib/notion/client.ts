@@ -16,7 +16,7 @@ export const NOTION_RETRY_CAP_MS = 3_000;
 export const NOTION_PACING_MS = 340;          // ~3 permintaan/detik
 export const NOTION_MAX_CALLS = 40;           // anggaran subrequest per proses (Workers gratis: 50 per request)
 
-export type NotionErrorCode = "unauthorized" | "forbidden" | "not_found" | "rate_limited" | "unavailable" | "bad_response" | "rejected" | "budget";
+export type NotionErrorCode = "unauthorized" | "forbidden" | "not_found" | "rate_limited" | "unavailable" | "network" | "timeout" | "bad_response" | "rejected" | "budget";
 export class NotionError extends Error {
   constructor(public code: NotionErrorCode) { super(code); this.name = "NotionError"; }
 }
@@ -93,9 +93,10 @@ async function request(d: NotionDeps, op: Op, id: string, body?: unknown): Promi
       });
     } catch {
       clearTimeout(timer);
-      d.log?.({ op, status: ctrl.signal.aborted ? "timeout" : "network", ms: Date.now() - t0, attempt });
+      const timedOut = ctrl.signal.aborted;
+      d.log?.({ op, status: timedOut ? "timeout" : "network", ms: Date.now() - t0, attempt });   // tidak mencatat pesan galat (bisa memuat nilai header)
       if (attempt === 1) { await sleep(300); continue; }
-      throw new NotionError("unavailable");
+      throw new NotionError(timedOut ? "timeout" : "network");
     }
     clearTimeout(timer);
     d.log?.({ op, status: res.status, ms: Date.now() - t0, attempt });

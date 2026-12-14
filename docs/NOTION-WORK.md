@@ -67,6 +67,11 @@ Status mapping: Notion *status* property → its groups decide (group "Complete"
 | Message | Fix |
 |---|---|
 | Notion: not configured | Add both Secrets; redeploy once. |
+| "NOTION_API_KEY does not look like a Notion token (length N)…" | The secret is not a full token (masked dots, spaces, line breaks or a truncated paste). Re-copy the token starting `ntn_` and paste it again as a Secret. No request was sent to Notion. The bar also shows the key length and whether it looks like a token (never its characters). |
+| "NOTION_DATABASE_ID does not look like a Notion database id" | Use the 32-character id from the database URL (dashes optional). |
+| "The request to Notion could not be sent…" | The key made the request fail before it left (invalid characters) or the network failed. Re-paste `NOTION_API_KEY`. |
+| "Notion did not answer in time" | Timeout; try again. |
+| "Notion is not reachable right now…" | Notion itself answered 409 or 5xx; try again later. |
 | "…could not find the database or page…Connections" | Notion answers *not found* for databases not shared with the integration. |
 | "…lacks permission…Read, Insert and Update" | Enable all three content capabilities on the integration. |
 | "database is missing: …" | Add the listed property with the listed type. |

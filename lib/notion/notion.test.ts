@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Task } from "../domain/types";
 import { NOTION_VERSION, NotionError, createPage, findByLiflooId, normalizeNotionId, retrievePage, retrieveSchema, trashPage, updatePageProps, type RawSchema } from "./client";
 import { buildMirror, detectSchema, isEligible, mapStatusName, pruneMap, readNotionMap, validateWorkSettings, writableNames } from "./work";
+import { describeNotionDatabaseId, describeNotionKey, secretProblem } from "./diagnostics";
+import { ERROR_MESSAGES } from "./sync";
 import { DB, DS, KEY, OTHER_DB, fakeNotion, selectSchema, statusSchema } from "./fixtures";
 
 const toSchema = (m: Record<string, unknown>): RawSchema => ({ properties: Object.entries(m).map(([name, v]) => ({ name, ...(v as object) })) as RawSchema["properties"] });
@@ -140,13 +142,23 @@ describe("client", () => {
     expect(err.code).toBe(code);
     expect(JSON.stringify(err) + err.message).not.toContain("LEAK");
   });
-  it("network error / timeout -> unavailable without leaking the key", async () => {
+  it("thrown fetch (network / invalid header TypeError) -> network, without leaking the key or logging it", async () => {
     const boom = (async () => { throw new Error(KEY); }) as unknown as typeof fetch;
-    const err = await retrieveSchema(deps(boom), DB).catch((e) => e);
-    expect(err.code).toBe("unavailable");
+    const log = vi.fn();
+    const err = await retrieveSchema(deps(boom, { log }), DB).catch((e) => e);
+    expect(err.code).toBe("network");
     expect(err.message).not.toContain(KEY);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(KEY);
+    const bad = (async () => { throw new TypeError(`Invalid header value ${KEY}`); }) as unknown as typeof fetch;
+    await expect(retrieveSchema(deps(bad), DB)).rejects.toMatchObject({ code: "network" });
+    await expect(retrieveSchema(deps(fetch, { apiKey: "ntn_\u2022\u2022\u2022\u2022" }), DB)).rejects.toMatchObject({ code: "network" });
+  });
+  it("503 / 409 stay unavailable (distinct from network and timeout)", async () => {
+    for (const st of [503, 409]) await expect(retrieveSchema(deps((async () => new Response("{}", { status: st })) as unknown as typeof fetch), DB)).rejects.toMatchObject({ code: "unavailable" });
+  });
+  it("timeout / abort -> timeout", async () => {
     const hang = ((_u: string, i: RequestInit) => new Promise((_, rej) => i.signal!.addEventListener("abort", () => rej(new Error("a"))))) as unknown as typeof fetch;
-    await expect(retrieveSchema(deps(hang, { timeoutMs: 5 }), DB)).rejects.toMatchObject({ code: "unavailable" });
+    await expect(retrieveSchema(deps(hang, { timeoutMs: 5 }), DB)).rejects.toMatchObject({ code: "timeout" });
   });
   it("paces calls (~3/s) and enforces a per-run call budget", async () => {
     let t = 1000;
@@ -175,5 +187,41 @@ describe("client", () => {
     }
     expect(n.calls.some((c) => c.method === "DELETE")).toBe(false);
     expect(OTHER_DB).not.toBe(DB);
+  });
+});
+
+describe("secret diagnostics (facts only)", () => {
+  const TOKEN = "ntn_" + "A1b2C3d4E5".repeat(4);
+  it("normal token", () => {
+    expect(describeNotionKey(TOKEN)).toEqual({ present: true, length: 44, hasWhitespaceInside: false, hasNonAscii: false, looksLikeNotionToken: true });
+    expect(describeNotionKey("secret_" + "x".repeat(30)).looksLikeNotionToken).toBe(true);
+  });
+  it("masked dots, inner whitespace, trailing whitespace, empty, too short", () => {
+    expect(describeNotionKey("\u2022".repeat(40))).toMatchObject({ present: true, length: 40, hasNonAscii: true, looksLikeNotionToken: false });
+    expect(describeNotionKey("ntn_abc def" + "x".repeat(20))).toMatchObject({ hasWhitespaceInside: true, looksLikeNotionToken: false });
+    expect(describeNotionKey(TOKEN + "\n  ")).toMatchObject({ length: 44, hasWhitespaceInside: false, looksLikeNotionToken: true });
+    expect(describeNotionKey("")).toMatchObject({ present: false, length: 0, looksLikeNotionToken: false });
+    expect(describeNotionKey(undefined).present).toBe(false);
+    expect(describeNotionKey("ntn_short")).toMatchObject({ present: true, looksLikeNotionToken: false });
+    expect(describeNotionKey("ntn_" + "*".repeat(30)).looksLikeNotionToken).toBe(false);
+  });
+  it("never returns characters of the key", () => {
+    expect(JSON.stringify(describeNotionKey(TOKEN))).not.toMatch(/ntn_|A1b2/);
+  });
+  it("database id: uuid with dashes, 32 hex, garbage, empty", () => {
+    expect(describeNotionDatabaseId("11111111-2222-3333-4444-555555555555")).toEqual({ present: true, normalizedOk: true });
+    expect(describeNotionDatabaseId("a".repeat(32))).toEqual({ present: true, normalizedOk: true });
+    expect(describeNotionDatabaseId("https://notion.so/x")).toEqual({ present: true, normalizedOk: false });
+    expect(describeNotionDatabaseId("")).toEqual({ present: false, normalizedOk: false });
+  });
+  it("secretProblem messages", () => {
+    expect(secretProblem(describeNotionKey("\u2022".repeat(12)), describeNotionDatabaseId(DB))).toMatch(/does not look like a Notion token \(length 12\)/);
+    expect(secretProblem(describeNotionKey(TOKEN), describeNotionDatabaseId("zzz"))).toMatch(/NOTION_DATABASE_ID/);
+    expect(secretProblem(describeNotionKey(TOKEN), describeNotionDatabaseId(DB))).toBeNull();
+  });
+  it("every error code has a message", () => {
+    for (const c of ["unauthorized", "forbidden", "not_found", "rate_limited", "unavailable", "network", "timeout", "bad_response", "rejected", "budget"] as const) expect(ERROR_MESSAGES[c]).toBeTruthy();
+    expect(ERROR_MESSAGES.network).toMatch(/ntn_ or secret_/);
+    expect(ERROR_MESSAGES.timeout).toBe("Notion did not answer in time. Try again.");
   });
 });
