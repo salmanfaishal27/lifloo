@@ -90,7 +90,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
         <section className="w" style={{ maxWidth: 640 }} aria-label="Privacy and AI permissions">
           <div className="wh"><div><h2>Privacy &amp; AI permissions</h2><p>Personal data is never sent to external services without consent</p></div></div>
           <div className="sw">
-            <div><b>Enable AI assistant</b><div className="sub">Phase 3. When off, no data is sent.</div></div>
+            <div><b>Enable AI assistant</b><div className="sub">Questions go to Google Gemini. When off, no data is sent.</div></div>
             <input type="checkbox" role="switch" aria-label="Enable AI assistant" checked={p.aiEnabled} onChange={(e) => setPref({ aiEnabled: e.target.checked })} />
           </div>
           {scopeRows.map(([k, l]) => (

@@ -1,3 +1,4 @@
+import { createSupabaseAiUsage } from "@/lib/adapters/supabase/ai-usage";
 import { createSupabaseActivities, createSupabaseLife, createSupabaseSlice } from "@/lib/adapters/supabase";
 import type { ApiContext, ApiDeps } from "@/lib/api/router";
 import { userIdFromClient } from "@/lib/auth/session";
@@ -16,7 +17,8 @@ async function getContext(): Promise<ApiContext | null> {
   const userId = await userIdFromClient(client);
   if (!userId) return null;
   const { settings, ...finance } = createSupabaseSlice(client);
-  return { userId, finance, settings, life: createSupabaseLife(client), activities: createSupabaseActivities(client) };
+  return { userId, finance, settings, life: createSupabaseLife(client), activities: createSupabaseActivities(client),
+    ai: { usage: createSupabaseAiUsage(client), env: () => ({ GEMINI_API_KEY: process.env.GEMINI_API_KEY, GEMINI_MODEL: process.env.GEMINI_MODEL }) } };
 }
 
 export const productionApiDeps: ApiDeps = { getContext };

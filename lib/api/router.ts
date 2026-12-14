@@ -14,6 +14,7 @@ import { isValidDate, todayInJakarta } from "../domain/time";
 import { lifeRoutes } from "./life";
 import { activitiesRoutes } from "./activities";
 import { debtRoutes } from "./debts";
+import { aiRoutes, type AiRuntime } from "./ai";
 import { windowStartFor } from "../domain/history";
 import { validateCategoryRules } from "../domain/category-rules";
 import { validateFocusRefs, validateLinks, validateTop3 } from "../domain/workspace-settings";
@@ -28,6 +29,8 @@ export interface ApiContext {
   life: LifeRepositories;
   /** Activities: tugas (+subtugas, berulang) dan inbox. */
   activities: ActivitiesRepositories;
+  /** Asisten AI (opsional; tanpa ini /ai/ask = 503). */
+  ai?: AiRuntime;
 }
 export interface ApiDeps {
   /** null = tidak ada sesi valid (401). Melempar = layanan tidak tersedia (503). */
@@ -221,6 +224,7 @@ const routes: Route[] = [
   { method: "POST", re: /^setup\/defaults$/, handle: async (c) => ok(await ensureFinanceDefaults(c.finance), 201) },
 
   ...debtRoutes,
+  ...aiRoutes,
   ...lifeRoutes,
   ...activitiesRoutes,
 ];
