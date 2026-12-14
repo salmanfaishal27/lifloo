@@ -10,6 +10,7 @@ import { useTaskDialogs } from "@/components/features/activities/dialogs";
 import { useJournalDialogs } from "@/components/features/journal/dialogs";
 import { deriveReminders, DAY_NAMES, dayOfWeek, dueLabel, rp } from "@/lib/domain";
 import { signOutAndRedirect } from "@/lib/auth/client";
+import { AiPanel } from "@/components/features/ai/ai-panel";
 import { NAV } from "./nav";
 
 type Pop = null | "qc" | "bell" | "user";
@@ -74,16 +75,7 @@ export function Header() {
   function aiDialog() {
     dlg.open({
       title: "AI Assistant", nofoot: true,
-      render: (f) => (
-        <>
-          <div className="al inf"><Icon name="lock" size={16} /><div><b>Off (Phase 3, optional).</b> No data is sent to any service.</div></div>
-          <p style={{ color: "#d9d1e4" }}>When enabled, the AI reads only the data categories you allow, states the period and source of every insight, and never changes data without your confirmation.</p>
-          <div className="df" style={{ marginTop: 12 }}>
-            <button type="button" className="btn" onClick={f.close}>Close</button>
-            <button type="button" className="btn pri" onClick={() => { f.close(); router.push("/settings?tab=priv"); }}>Manage permissions in Settings</button>
-          </div>
-        </>
-      ),
+      render: (f) => <AiPanel onClose={f.close} />,
     });
   }
 
