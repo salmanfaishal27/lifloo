@@ -13,6 +13,7 @@ import { RECATEGORIZE_MAX, TX_PAGE_MAX, type FinanceRepositories, type TxPageQue
 import { isValidDate, todayInJakarta } from "../domain/time";
 import { lifeRoutes } from "./life";
 import { activitiesRoutes } from "./activities";
+import { debtRoutes } from "./debts";
 import { windowStartFor } from "../domain/history";
 import { validateCategoryRules } from "../domain/category-rules";
 import { validateFocusRefs, validateLinks, validateTop3 } from "../domain/workspace-settings";
@@ -45,7 +46,7 @@ const accountPatch = patch({ ...accountShape, archived: bool });
 const txShape = {
   date, amount: int(1, MAX), accountId: uuid, category: str({ max: 80 }), subcategory: str({ max: 80 }), note: str({ max: 500 }),
 };
-const txCreateV = object({ ...txShape, kind: oneOf("income", "expense", "transfer") }, { toAccountId: uuid, opId: uuid });
+const txCreateV = object({ ...txShape, kind: oneOf("income", "expense", "transfer") }, { toAccountId: uuid, opId: uuid, debtId: uuid, savingsGoalId: uuid });
 const txPatchV = patch({ ...txShape, kind: oneOf("income", "expense") });
 
 const recategorizeV = object({ category: name80, ids: arr(uuid, RECATEGORIZE_MAX) }, { subcategory: name80 });
@@ -105,6 +106,8 @@ const seg = (s: string): string => decodeURIComponent(s);
 /** Validasi silang untuk transaksi baru (di luar validator per-kolom). */
 function checkTx(t: Transaction): Fields | null {
   const f: Fields = {};
+  if (t.debtId && t.kind !== "expense") f.debtId = "Only an expense can be a debt payment.";
+  if (t.savingsGoalId && t.kind !== "transfer") f.savingsGoalId = "Only a transfer can be a savings contribution.";
   if (t.kind === "transfer") {
     if (!t.toAccountId) f.toAccountId = "Select a destination account.";
     else if (t.toAccountId === t.accountId) f.toAccountId = "Destination account must differ from the source account.";
@@ -217,6 +220,7 @@ const routes: Route[] = [
   // Hanya pemilik (sesi + RLS); idempoten; membuat yang belum ada saja.
   { method: "POST", re: /^setup\/defaults$/, handle: async (c) => ok(await ensureFinanceDefaults(c.finance), 201) },
 
+  ...debtRoutes,
   ...lifeRoutes,
   ...activitiesRoutes,
 ];

@@ -14,7 +14,7 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import {
   accountBalance, budgetPercent, budgetStatus, goalProgress, rp,
-  monthLabel, spentInCategory, sumByKind, totalBalance,
+  monthLabel, savingsProgress, spentInCategory, sumByKind, totalBalance, totalOutstandingDebt,
 } from "@/lib/domain";
 import { userMessage } from "@/lib/repositories/errors";
 import { PURPOSE_LABELS, useFinanceDialogs } from "./dialogs";
@@ -22,8 +22,10 @@ import { SetupPanel } from "./setup-panel";
 import { TransactionsTab } from "./transactions-tab";
 import { NetWorthCard } from "./net-worth-card";
 import { CleanupTab } from "./cleanup-tab";
+import { DebtsTab } from "./debts-tab";
+import { SavingsTab } from "./savings-tab";
 
-export type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori" | "cleanup" | "health";
+export type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori" | "debts" | "savings" | "cleanup" | "health";
 const range = (m: string) => [`${m}-01`, `${m}-31`] as const;
 
 function WeekBars({ month }: { month: string }) {
@@ -52,6 +54,25 @@ function WeekBars({ month }: { month: string }) {
   );
 }
 
+function SavingsDebtSummary({ onOpen, legacyGoal }: { onOpen: (t: FTab) => void; legacyGoal: { name: string; label: string; pct: number } | null }) {
+  const { data } = useApp();
+  const owed = totalOutstandingDebt(data.debts);
+  const first = data.savings[0];
+  const sp = first ? savingsProgress(first) : null;
+  return (
+    <>
+      {sp && first ? <Metric label={`${first.name}: ${rp(sp.saved)} of ${rp(first.targetAmount)}`} value={`${sp.pct}%`} pct={sp.pct} />
+        : legacyGoal ? <Metric label={`${legacyGoal.name}: ${legacyGoal.label}`} value={`${legacyGoal.pct}%`} pct={legacyGoal.pct} />
+        : <p className="sub">No savings goal yet.</p>}
+      <p style={{ display: "flex", justifyContent: "space-between", gap: 8, margin: "10px 0" }}><span>Debts still owed ({data.debts.length})</span><b>{rp(owed)}</b></p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" className="btn sm" onClick={() => onOpen("savings")}>Savings goals <Icon name="chr" size={14} /></button>
+        <button type="button" className="btn sm" onClick={() => onOpen("debts")}>Debts <Icon name="chr" size={14} /></button>
+      </div>
+    </>
+  );
+}
+
 export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: { initialTab?: FTab; initialCategory?: string }) {
   const { data, repos, refresh, fmt, month: MONTH } = useApp();
   const fh = useFinancialHealth();
@@ -71,7 +92,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
       </PageHead>
       <Tabs<FTab> value={tab} onChange={setTab} tabs={[
         { key: "ringkasan", label: "Summary" }, { key: "akun", label: "Accounts" }, { key: "transaksi", label: "Transactions" },
-        { key: "anggaran", label: "Budgets" }, { key: "kategori", label: "Categories" }, { key: "cleanup", label: "Clean-up" },
+        { key: "anggaran", label: "Budgets" }, { key: "kategori", label: "Categories" }, { key: "debts", label: "Debts" }, { key: "savings", label: "Savings" }, { key: "cleanup", label: "Clean-up" },
         { key: "health", label: "Financial Health", adornment: (
           <>
             <span className={`bdg b-${fh.report.overall.key === "healthy" ? "ok" : fh.report.overall.key === "attention" ? "wn" : fh.report.overall.key === "risk" ? "er" : "in"}`} style={{ padding: "0 6px" }}>
@@ -127,12 +148,8 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
         <div className="cols">
           <Widget title="Net worth" sub="All active accounts, about the last 5 months"><NetWorthCard /></Widget>
           <Widget title="Weekly cash flow" sub={`Period 1–31 ${monthLabel(MONTH)}. Transfers between accounts are not counted.`}><WeekBars month={MONTH} /></Widget>
-          <Widget title="Savings & debt" sub="Savings targets and installments (Should)">
-            {g1 && p ? (
-              <Metric label={`${g1.name}: ${p.label}`} value={`${p.pct}%`} pct={p.pct} />
-            ) : (
-              <p className="sub">No savings goal linked to an account yet. Create one in Goals and link it to an account to track it here.</p>
-            )}
+          <Widget title="Savings & debt" sub="Savings goals and loans you owe">
+            <SavingsDebtSummary onOpen={setTab} legacyGoal={g1 && p ? { name: g1.name, label: p.label, pct: p.pct } : null} />
           </Widget>
         </div>
       </>
@@ -172,6 +189,8 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
   }
 
   if (tab === "cleanup") return <>{head}<CleanupTab /></>;
+  if (tab === "debts") return <>{head}<DebtsTab /></>;
+  if (tab === "savings") return <>{head}<SavingsTab /></>;
 
   if (tab === "transaksi") return <TransactionsTab f={f} setF={setF} head={head} />;
 

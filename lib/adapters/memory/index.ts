@@ -4,7 +4,7 @@
  * Dipakai juga sebagai adapter uji (DATA-ARCHITECTURE §4.3).
  */
 import type {
-  BackupRecord, Budget, Category, HealthData, Snapshot, Workspace,
+  BackupRecord, Budget, Category, HealthData, Snapshot, Transaction, Workspace,
 } from "../../domain/types";
 import { historyMeta, matchesTxFilter, rebaseAccounts, sortNewestFirst, netEffect } from "../../domain/history";
 import type {
@@ -13,6 +13,7 @@ import type {
 import { RECATEGORIZE_MAX } from "../../repositories";
 import { createSeed } from "./seed";
 import { createMemoryDismissals } from "./dismissals";
+import { createMemoryDebts, createMemorySavings } from "./debts";
 import { createMemoryBillPayments, createMemoryInbox, createMemoryTasks } from "./activities";
 
 import { InvalidInputError, NotFoundError } from "../../repositories/errors";
@@ -53,8 +54,23 @@ export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { 
   let backupCounter = 1000;
   const accounts = memoryCrud(seed.accounts, "a");
   const txCrud = memoryCrud(seed.transactions, "t");
+  const debtsRaw = seed.debts, savingsRaw = seed.savings;
+  /** Aturan constraint database: debtId hanya pada expense; savingsGoalId hanya pada transfer ke akun tertaut. */
+  async function checkLinks(t: Partial<Transaction>, kind: Transaction["kind"]): Promise<void> {
+    if (t.debtId !== undefined) {
+      if (kind !== "expense") throw new InvalidInputError("Only an expense can be a debt payment.");
+      if (!(await debts.list()).some((d) => d.id === t.debtId)) throw new InvalidInputError("The debt was not found.");
+    }
+    if (t.savingsGoalId !== undefined) {
+      if (kind !== "transfer") throw new InvalidInputError("Only a transfer can be a savings contribution.");
+      const g = (await savings.list()).find((x) => x.id === t.savingsGoalId);
+      if (!g) throw new InvalidInputError("The savings goal was not found.");
+      if (!g.accountId || g.accountId !== t.toAccountId) throw new InvalidInputError("A contribution must go into the account linked to the savings goal.");
+    }
+  }
   const transactions: TransactionRepository = {
     ...txCrud,
+    async create(input) { await checkLinks(input, input.kind); return txCrud.create(input); },
     async window(from) {
       const [accs, all] = await Promise.all([accounts.list(), txCrud.list()]);
       const inWin = all.filter((t) => t.date >= from);
@@ -86,11 +102,15 @@ export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { 
   };
 
   const billCrud = memoryCrud(seed.bills, "c");
+  const debts = createMemoryDebts(debtsRaw, txCrud);
+  const savings = createMemorySavings(savingsRaw, txCrud, accounts);
   const tasks = createMemoryTasks(seed.tasks, deps);
   return {
     dismissals: createMemoryDismissals(),
     accounts,
     transactions,
+    debts,
+    savings,
     bills: { ...billCrud, ...createMemoryBillPayments(billCrud, txCrud, deps) },
     tasks,
     inbox: createMemoryInbox(seed.inbox, tasks),

@@ -95,4 +95,22 @@ describe("computeNetWorth", () => {
     const none = computeNetWorth({ accounts: [], transactions: [], today: TODAY });
     expect(none).toMatchObject({ accountsTotal: 0, accountCount: 0, assetsTotal: 0, assetCount: 0 });
   });
+  it("debts: outstanding debt is subtracted from net worth with its own line; paid, overpaid and settled debts count 0; no debts = unchanged", () => {
+    const base = computeNetWorth({ accounts, transactions: all, today: TODAY });
+    expect(base.debtsTotal).toBe(0);
+    expect(base.netWorth).toBe(base.accountsTotal);
+    const debts = [
+      { id: "d1", name: "A", principal: 10_000_000, paid: 3_400_000, settled: false },
+      { id: "d2", name: "B", principal: 1_000_000, paid: 1_500_000, settled: false }, // overpaid -> 0, not negative
+      { id: "d3", name: "C", principal: 5_000_000, paid: 0, settled: true }, // marked paid off -> 0
+      { id: "d4", name: "D", principal: 2_000_000, paid: 0, settled: false },
+    ];
+    const nw = computeNetWorth({ accounts, transactions: all, today: TODAY, debts });
+    expect(nw.debtsTotal).toBe(6_600_000 + 2_000_000);
+    expect(nw.debtCount).toBe(2);
+    expect(nw.accountsTotal).toBe(base.accountsTotal); // accounts line itself is untouched
+    expect(nw.netWorth).toBe(base.accountsTotal - 8_600_000);
+    expect(nw.netWorthWithAssets).toBe(base.accountsTotal + nw.assetsTotal - 8_600_000);
+    expect(nw.trend).toEqual(base.trend); // trend stays "accounts only"
+  });
 });
