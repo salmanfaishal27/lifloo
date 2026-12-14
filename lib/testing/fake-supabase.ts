@@ -60,6 +60,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       recur_freq: "none", recur_interval: 1, recur_days: null, recur_until: null, recur_source_id: null }),
     task_subtasks: () => ({ done: false, sort_order: 0 }),
     inbox_items: () => ({ done: false, processed_task_id: null }),
+    agenda_items: () => ({ item_time: null, done: false }),
   };
   const todayStr = opts.today ?? "2026-12-13";
   /** id penerus tagihan (di database: md5 turunan); di fake cukup id valid yang deterministik. */

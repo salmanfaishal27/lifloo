@@ -29,12 +29,12 @@ export interface WidgetCtx {
 
 /**
  * Catatan jujur di empty state (hanya mode supabase): Tugas/Inbox bila tabel Activities belum ada (migrasi belum diterapkan),
- * Agenda selalu (belum tersambung). Top 3, Links, Focus tersimpan di database -> tanpa catatan.
+ * Agenda bila tabelnya tak tersedia. Top 3, Links, Focus tersimpan di database -> tanpa catatan.
  */
 export function NotSaved({ what = "Tasks" }: { what?: string }) {
   const { mode, data } = useApp();
   if (mode !== "supabase") return null;
-  if (what === "Agenda") return <>Agenda is not saved to the database yet.</>;
+  if (what === "Agenda" && data.modules?.agenda === false) return <>The agenda database is not available.</>;
   if ((what === "Tasks" || what === "Inbox") && data.modules?.activities === false) return <>The Activities database is not set up yet.</>;
   return null;
 }

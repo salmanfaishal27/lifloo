@@ -11,7 +11,7 @@ import { userMessage } from "@/lib/repositories/errors";
 
 type ScopeKey = "all" | "finance" | "range";
 const SCOPES: { key: ScopeKey; label: string; hint: string }[] = [
-  { key: "all", label: "All data", hint: "Every connected module: finance, tasks, inbox, habits, goals, journal, assets, health." },
+  { key: "all", label: "All data", hint: "Every connected module: finance, tasks, inbox, agenda (about the last 2 years and next year), habits, goals, journal, assets, health." },
   { key: "finance", label: "Finance only", hint: "Transactions (full history), accounts, categories, budgets, bills." },
   { key: "range", label: "Transactions by date range", hint: "Only transactions between two dates." },
 ];
@@ -115,7 +115,7 @@ export function ExportPanel({ connected }: { connected: boolean }) {
           {busy && <p className="sub" role="status" aria-live="polite" style={{ marginTop: 8 }}>{progress}</p>}
           {error && <Alert kind="er" role="alert" style={{ marginTop: 10 }}><div><b>Export failed.</b> {error}</div></Alert>}
           {done && <Alert kind="ok" icon="check" role="status" style={{ marginTop: 10 }}><div>{done}</div></Alert>}
-          <p className="sub" style={{ marginTop: 10 }}>Large histories load in pages of 500 transactions, one at a time, so a full export can take a little while. Not exported: Agenda, Knowledge and Growth (not connected to the database yet).</p>
+          <p className="sub" style={{ marginTop: 10 }}>Large histories load in pages of 500 transactions, one at a time, so a full export can take a little while. Not exported: Knowledge and Growth (not connected to the database yet).</p>
         </>
       )}
     </Widget>

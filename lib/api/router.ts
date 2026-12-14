@@ -13,6 +13,7 @@ import { RECATEGORIZE_MAX, TX_PAGE_MAX, type FinanceRepositories, type TxPageQue
 import { isValidDate, todayInJakarta } from "../domain/time";
 import { lifeRoutes } from "./life";
 import { activitiesRoutes } from "./activities";
+import { agendaRoutes } from "./agenda";
 import { debtRoutes } from "./debts";
 import { aiRoutes, type AiRuntime } from "./ai";
 import { workRoutes } from "./work";
@@ -234,6 +235,7 @@ const routes: Route[] = [
   ...workRoutes,
   ...lifeRoutes,
   ...activitiesRoutes,
+  ...agendaRoutes,
 ];
 
 const PREFIX = "/api/v1/";

@@ -23,7 +23,7 @@ export function createSupabaseSlice(client: SupabaseClient, deps?: SupabaseFinan
 
 /**
  * Seluruh `Repositories` di server: slice 1 (Finance, Settings) + slice 2 (Habits, Goals, Journal, Health, Assets)
- * + Activities (Tugas/Inbox) + Top 3/Links/Focus dari database; modul lain (Agenda, Knowledge, Growth) KOSONG dan menolak tulis
+ * + Activities (Tugas/Inbox/Agenda) + Top 3/Links/Focus dari database; modul lain (Knowledge, Growth) KOSONG dan menolak tulis
  * (NotConnectedError) — tidak pernah data contoh.
  * Dipakai memuat snapshot awal di layout server.
  */

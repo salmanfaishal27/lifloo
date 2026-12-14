@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isValidDate } from "../../domain/time";
 import { isUuid } from "../../uuid";
 import {
-  ACTIVITIES_UNAVAILABLE_MESSAGE, RECATEGORIZE_UNAVAILABLE_MESSAGE, ConflictError, DataIntegrityError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnavailableError,
+  ACTIVITIES_UNAVAILABLE_MESSAGE, AGENDA_UNAVAILABLE_MESSAGE, RECATEGORIZE_UNAVAILABLE_MESSAGE, ConflictError, DataIntegrityError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnavailableError,
 } from "../../repositories/errors";
 
 export interface PgError { code?: string | null; message?: string | null }
@@ -25,9 +25,10 @@ export const isMissingFunction = (err: PgError | null | undefined): boolean => e
 export function toRepoError(err: PgError, ctx: string): RepoError {
   const code = err.code ?? "";
   if (ctx === "rpc.recategorize_transactions" && isMissingFunction(err)) return new NotConnectedError(RECATEGORIZE_UNAVAILABLE_MESSAGE);
-  if (code !== "23505" && code !== "23503" && code !== "23514" && code !== "P0002" && code !== "55006" && !(isMissingTable(err) && /^(tasks|task_subtasks|inbox|activities|rpc\.)/.test(ctx))) {
+  if (code !== "23505" && code !== "23503" && code !== "23514" && code !== "P0002" && code !== "55006" && !(isMissingTable(err) && /^(tasks|task_subtasks|inbox|agenda_items|activities|rpc\.)/.test(ctx))) {
     console.error(`[db] ${ctx} failed (code ${code || "unknown"})`);
   }
+  if (isMissingTable(err) && /^agenda_items/.test(ctx)) return new NotConnectedError(AGENDA_UNAVAILABLE_MESSAGE);
   if (isMissingTable(err) && /^(tasks|task_subtasks|inbox|activities|rpc\.(complete_task|process_inbox_item))/.test(ctx)) return new NotConnectedError(ACTIVITIES_UNAVAILABLE_MESSAGE);
   switch (code) {
     case "55006": return new ConflictError("The next period of this bill was already paid or changed. Undo or tidy that first.");

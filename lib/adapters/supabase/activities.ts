@@ -1,5 +1,5 @@
 /**
- * Adapter Supabase (SERVER) untuk Activities: tugas (+ subtugas, berulang) dan Inbox. Klien per-request (sesi pengguna, RLS owner-only).
+ * Adapter Supabase (SERVER) untuk Activities: tugas (+ subtugas, berulang), Inbox, dan Agenda (agenda.ts). Klien per-request (sesi pengguna, RLS owner-only).
  *  - Enum UI <-> DB: status "Not started"/"In progress"/"Done" <-> not_started/in_progress/done; prioritas High/Medium/Low <-> high/medium/low.
  *  - Hapus = ARSIP (archived_at); tabel tak punya hak DELETE.
  *  - SELESAI selalu lewat RPC `complete_task` (penerus tugas berulang dibuat atomik, tepat satu). `update({status:"Done"})`
@@ -16,6 +16,7 @@ import type { InboxItem, Priority, Recurrence, Subtask, Task, TaskStatus } from 
 import { SUBTASK_MAX, TASK_ACTIVE_LIMIT, TASK_DONE_LIMIT, TASK_DONE_WINDOW_DAYS, type Repositories } from "../../repositories";
 import { ConflictError, InvalidInputError, NotConnectedError, NotFoundError } from "../../repositories/errors";
 import { assertRecurrence } from "../../repositories/task-rules";
+import { createSupabaseAgenda } from "./agenda";
 import { isUuid, newUuid } from "../../uuid";
 import {
   archiveRow, assertDate, assertText, asStr, fetchAll, insertIdempotent, isMissingTable, jakartaIso, jakartaParts, toRepoError, updateRow,
@@ -31,7 +32,7 @@ const INBOX_LIMIT = 200;
 const INBOX_DONE_DAYS = 14;
 
 export interface ActivitiesDeps { today?: () => string; newId?: () => string }
-export type ActivitiesRepositories = Pick<Repositories, "tasks" | "inbox">;
+export type ActivitiesRepositories = Pick<Repositories, "tasks" | "inbox" | "agenda">;
 
 function subtaskOf(r: Row): Subtask {
   return { id: asStr(r.id), title: asStr(r.title), done: r.done === true };
@@ -308,5 +309,5 @@ export function createSupabaseActivities(db: SupabaseClient, deps: ActivitiesDep
       return getTask(taskId);
     },
   };
-  return { tasks, inbox };
+  return { tasks, inbox, ...createSupabaseAgenda(db, { today }) };
 }

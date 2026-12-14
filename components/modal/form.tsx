@@ -50,7 +50,7 @@ function aria(name: string, hint: unknown, err?: string) {
   return { id: `f_${name}`, name, "aria-invalid": err ? true : undefined, "aria-describedby": d || undefined } as const;
 }
 
-export function TextField({ type = "text", num, ...p }: BaseProps & { type?: "text" | "date" | "email" | "password" | "search"; num?: boolean }) {
+export function TextField({ type = "text", num, ...p }: BaseProps & { type?: "text" | "date" | "time" | "email" | "password" | "search"; num?: boolean }) {
   const f = useForm();
   const err = f.errors[p.name];
   return (

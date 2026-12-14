@@ -6,7 +6,7 @@ import { useApp } from "@/components/providers/app-provider";
 
 /**
  * Modul yang BELUM tersambung database saat DATA_MODE=supabase (kosong, tulis ditolak): Knowledge dan Growth
- * (Notion menyusul) dan Agenda. Finance, Settings, Habits, Goals, Journal, Health, Commitments, Assets, Activities
+ * (Notion menyusul). Finance, Agenda (kalender; banner bila tabelnya tak tersedia), Settings, Habits, Goals, Journal, Health, Commitments, Assets, Activities
  * (tugas/inbox), Top 3/Links/Focus, Insights tersimpan / dihitung dari database. Activities menampilkan banner
  * "belum disiapkan" bila tabelnya belum ada (migrasi belum diterapkan).
  */
@@ -41,10 +41,10 @@ export function DataModeNotice() {
       </Alert>
     );
   }
-  if (mode === "supabase" && matches(path, ["/overview"])) {
+  if (mode === "supabase" && data.modules?.agenda === false && matches(path, ["/overview"])) {
     return (
-      <Alert kind="inf" icon="info" style={{ margin: "0 0 12px" }}>
-        <b>Agenda is not connected yet.</b> Calendar events are empty and cannot be saved for now. Tasks, inbox, Top 3, links, finance, habits, goals, journal, health and bills show your saved data.
+      <Alert kind="wn" icon="alert" role="alert" style={{ margin: "0 0 12px" }}>
+        <b>The agenda database is not available.</b> Calendar events appear empty and cannot be saved right now. Everything else shows your saved data.
       </Alert>
     );
   }

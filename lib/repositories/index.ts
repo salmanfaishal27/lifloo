@@ -144,8 +144,13 @@ export interface InboxRepository extends CrudRepository<InboxItem> {
   /** Ubah catatan inbox menjadi tugas (atomik, RPC `process_inbox_item`); ulangan mengembalikan tugas yang sama. */
   process(id: string, o?: { priority?: Task["priority"]; dueDate?: string; area?: string; opId?: string }): Promise<Task>;
 }
-export interface AgendaRepository {
+export interface AgendaRepository extends CrudRepository<AgendaItem> {
+  /** Jendela default (hari ini −31 s/d +92 hari), maks. AGENDA_MAX_ROWS baris, urut tanggal+jam. */
   list(): Promise<AgendaItem[]>;
+  /** Agenda bertanggal `from`..`to` (inklusif, maks. AGENDA_MAX_SPAN_DAYS hari, maks. AGENDA_MAX_ROWS baris). */
+  range(from: string, to: string): Promise<AgendaItem[]>;
+  /** false = tabel agenda belum ada di database; diketahui setelah `list()`/`range()` pertama. */
+  available?(): boolean;
 }
 
 /* Habit, Goals → Google Sheets (usulan) */
@@ -243,10 +248,11 @@ export async function loadSnapshot(r: Repositories, opts: SnapshotOptions = {}):
   const accounts = w ? w.accounts : accountsAll!;
   const transactions = w ? w.transactions : transactionsAll!;
   const activities = r.tasks.available ? r.tasks.available() : true;
+  const agendaOk = r.agenda.available ? r.agenda.available() : true;
   const debtsOk = debtsRes.ok && savingsRes.ok;
   return {
     accounts, transactions, categories, budgets, bills, debts: debtsRes.ok ? debtsRes.value : [], savings: savingsRes.ok ? savingsRes.value : [], tasks, inbox, agenda, habits, checkins, goals, journal, notes, assets, health, skills, applications, workspace,
-    ...(activities && debtsOk ? {} : { modules: { activities, ...(debtsOk ? {} : { debts: false }) } }),
+    ...(activities && debtsOk && agendaOk ? {} : { modules: { activities, ...(debtsOk ? {} : { debts: false }), ...(agendaOk ? {} : { agenda: false }) } }),
     ...(w ? { history: w.history } : {}),
   };
 }

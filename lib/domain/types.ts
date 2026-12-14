@@ -147,9 +147,12 @@ export interface InboxItem {
 export interface AgendaItem {
   id: string;
   date: string;
+  /** HH:MM; kosong = tanpa jam. */
   time: string;
   title: string;
   done: boolean;
+  /** Kunci idempotensi saat membuat (dipakai sebagai id baris). */
+  opId?: string;
 }
 
 /* ---------- Habit ---------- */
@@ -319,7 +322,7 @@ export interface Snapshot {
   /** Hanya ada bila snapshot dimuat dengan jendela (mode supabase). Tanpa ini `transactions` = seluruh riwayat. */
   history?: HistoryMeta;
   /** Ketersediaan modul database. `activities:false` = tabel tugas/inbox belum dibuat (migrasi belum diterapkan): data kosong, tulis ditolak. */
-  modules?: { activities: boolean; debts?: boolean };
+  modules?: { activities: boolean; debts?: boolean; agenda?: boolean };
   accounts: Account[];
   transactions: Transaction[];
   categories: Category[];

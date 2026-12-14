@@ -994,6 +994,44 @@ console.log("== migrasi 14: recategorize_transactions (PHASE 6 Batch 1) ==");
   eq("diterapkan lagi setelah rollback: fungsi ada", (await q("select count(*)::int n from pg_proc where proname='recategorize_transactions'"))[0].n, 1);
 }
 
+console.log("== Agenda (Phase 10 batch 1): agenda_items dipakai aplikasi tanpa migrasi baru ==");
+{
+  const AG1 = "cccccccc-0000-4000-8000-000000000001";
+  eq("agenda_items: RLS aktif", (await q("select relrowsecurity r from pg_class where oid = 'public.agenda_items'::regclass"))[0].r, true);
+  eq("agenda_items: authenticated select/insert/update ya, delete TIDAK",
+    (await q("select has_table_privilege('authenticated','public.agenda_items','select') s, has_table_privilege('authenticated','public.agenda_items','insert') i, has_table_privilege('authenticated','public.agenda_items','update') u, has_table_privilege('authenticated','public.agenda_items','delete') d"))[0],
+    { s: true, i: true, u: true, d: false });
+  eq("agenda_items: anon tanpa hak; service_role boleh (backup/restore)",
+    (await q("select has_table_privilege('anon','public.agenda_items','select') a, has_table_privilege('service_role','public.agenda_items','insert') sr"))[0], { a: false, sr: true });
+  await as("authenticated", OWNER, async () => {
+    // opId dipakai sebagai id baris; owner_id TIDAK dikirim (default auth.uid()).
+    const r = (await q("insert into public.agenda_items(id,item_date,item_time,title) values ($1,'2026-12-20','09:30','Dentist') returning owner_id, done, archived_at, item_time::text t", [AG1]))[0];
+    eq("insert tanpa owner_id -> milik pemanggil, done=false, aktif", [r.owner_id, r.done, r.archived_at, r.t], [OWNER, false, null, "09:30:00"]);
+    await expectErr("opId yang sama (id sama) = duplikat 23505 (adapter lalu membaca baris yang ada)", "23505", () => q("insert into public.agenda_items(id,item_date,title) values ($1,'2026-12-20','Dentist')", [AG1]));
+    eq("jam kosong disimpan NULL; 00:00 adalah jam sah (bukan kosong)",
+      (await q("insert into public.agenda_items(item_date,item_time,title) values ('2026-12-21',null,'All day'),('2026-12-21','00:00','Midnight') returning item_time::text t")).map((x) => x.t), [null, "00:00:00"]);
+    await expectErr("judul kosong ditolak (check)", "23514", () => q("insert into public.agenda_items(item_date,title) values ('2026-12-20','   ')"));
+    await expectErr("tanggal wajib (not null)", "23502", () => q("insert into public.agenda_items(title) values ('x')"));
+    await expectErr("tak bisa INSERT atas nama owner lain (RLS)", "42501", () => q("insert into public.agenda_items(owner_id,item_date,title) values ($1,'2026-12-20','Intruder')", [OTHER]));
+    await expectErr("DELETE ditolak (hapus = arsip)", "42501", () => q("delete from public.agenda_items where id = $1", [AG1]));
+    const u = (await q("update public.agenda_items set done = true, title = 'Dentist 2', item_time = null where id = $1 returning done, title, item_time::text t", [AG1]))[0];
+    eq("update done/title/jam (jam dikosongkan)", u, { done: true, title: "Dentist 2", t: null });
+    eq("arsip = set archived_at (baris tetap ada, disaring aplikasi)", (await q("update public.agenda_items set archived_at = now() where id = $1 returning 1 x", [AG1])).length, 1);
+    eq("daftar aktif (archived_at is null) tak memuat yang diarsipkan", (await q(`select count(*)::int n from public.agenda_items where archived_at is null and id = '${AG1}'`))[0].n, 0);
+  });
+  await as("authenticated", OTHER, async () => {
+    eq("owner lain tak melihat agenda pemilik", (await q("select count(*)::int n from public.agenda_items where owner_id = $1", [OWNER]))[0].n, 0);
+    eq("owner lain tak bisa mengubah agenda pemilik", (await q("update public.agenda_items set title = 'Hacked' where id = $1 returning 1 x", [AG1])).length, 0);
+    eq("owner lain tak bisa mengarsipkan agenda pemilik", (await q("update public.agenda_items set archived_at = now() where owner_id = $1 returning 1 x", [OWNER])).length, 0);
+    await expectErr("owner lain tak bisa menimpa id milik pemilik (RLS/unique)", "*", () => q("insert into public.agenda_items(id,item_date,title) values ($1,'2026-12-20','steal')", [AG1]));
+  });
+  await as("anon", null, async () => {
+    await expectErr("anon tak bisa SELECT agenda_items", "42501", () => q("select 1 from public.agenda_items"));
+    await expectErr("anon tak bisa INSERT agenda_items", "42501", () => q("insert into public.agenda_items(owner_id,item_date,title) values ($1,'2026-12-20','x')", [OWNER]));
+  });
+  eq("judul pemilik tak berubah oleh owner lain", (await q("select title from public.agenda_items where id = $1", [AG1]))[0].title, "Dentist 2");
+}
+
 console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat supabase/README.md 'Staging test checklist') ==");
 console.log("  - klaim JWT nyata (request.jwt.claims JSON), peran supabase_admin/authenticator, PostgREST, default ACL Supabase");
 console.log("  - hook Before User Created terpasang di Auth, alur OAuth Google; concurrency dua koneksi pada advisory lock record_transfer");

@@ -10,7 +10,7 @@ export type ExportFormat = "xlsx" | "csv";
 export interface ExportFile { filename: string; mime: string; bytes: Uint8Array }
 
 /** Modul yang di versi ini belum tersambung ke database; diekspor TIDAK, dan dinyatakan di sheet Summary. */
-export const NOT_CONNECTED = ["Agenda", "Knowledge", "Growth"] as const;
+export const NOT_CONNECTED = ["Knowledge", "Growth"] as const;
 
 const enc = new TextEncoder();
 const iso = (d: Date) => d.toISOString();
@@ -33,6 +33,7 @@ export function buildTables(data: ExportData, scope: ExportScope): Table[] {
     D.goalsTable(data.goals ?? [], data.accounts), D.milestonesTable(data.goals ?? []), D.goalLogTable(data.goals ?? []),
     D.journalTable(data.journal ?? []), D.assetsTable(data.assets ?? []),
   );
+  if (data.agendaAvailable !== false && data.agenda) t.push(D.agendaTable(data.agenda));
   if (data.health) t.push(D.healthTable(data.health));
   return t;
 }
@@ -56,6 +57,8 @@ export function buildSummary(data: ExportData, scope: ExportScope, tables: reado
   for (const t of tables) kv(`Rows: ${t.title}`, t.rows.length);
   if (scope.kind === "all") {
     for (const m of NOT_CONNECTED) kv(`Not exported: ${m}`, "module not connected to the database in this version");
+    if (data.agendaAvailable === false) kv("Not exported: Agenda", "the agenda table is not available in the database");
+    else if (data.agendaRange) kv("Agenda: events exported from/to", `${data.agendaRange.from} to ${data.agendaRange.to} (events outside this period are not included)${data.agendaTruncated ? "; WARNING: a period held 500+ events, so some may be missing" : ""}`);
     if (data.activitiesAvailable === false) kv("Not exported: Tasks, Subtasks, Inbox", "Activities tables are not set up in the database");
   }
   rows.push(["", "", "", "", "", "", ""]);
