@@ -4,13 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import { useApp } from "@/components/providers/app-provider";
 import { Icon } from "@/components/ui/icon";
 import { createCaller } from "@/lib/adapters/http/call";
+import { AI_CONSENT_VERSION, aiConsented } from "@/lib/ai/consent";
 import { userMessage } from "@/lib/repositories/errors";
 
 type Status = { configured: boolean; enabled: boolean; model: string; limits: { perHour: number; perDay: number } };
 type Scope = "with_notes" | "summary";
 const EXAMPLES = ["How much did I spend on food last month?", "Which category grew the most compared with the previous month?", "Berapa total pemasukan dan pengeluaran saya bulan ini?"];
 
-export const AI_DISCLOSURE = "Your questions and the finance data needed to answer are sent to Google Gemini; on the free API tier Google may use data to improve products.";
+export const AI_DISCLOSURE = "Your questions and the finance data needed to answer are sent to Anthropic (Claude API) so it can write the answer. The assistant is read-only and nothing is stored on LIFLOO's side. Transaction notes are cleaned before sending. Anthropic handles API data under its own terms: see Anthropic's current API data-handling terms before you enable this.";
 
 /** Panel Asisten AI (dibuka dari tombol header). Tanpa riwayat: jawaban hanya ada di layar ini. */
 export function AiPanel({ onClose }: { onClose: () => void }) {
@@ -25,12 +26,12 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   const [answer, setAnswer] = useState<{ text: string; scope: Scope; truncated: boolean } | null>(null);
   const [err, setErr] = useState("");
 
-  useEffect(() => { api.call<Status>("GET", "/ai/status").then(setStatus, (e) => setLoadErr(userMessage(e))); }, [api, prefs.aiEnabled, prefs.aiScope.tx]);
+  useEffect(() => { api.call<Status>("GET", "/ai/status").then(setStatus, (e) => setLoadErr(userMessage(e))); }, [api, prefs.aiEnabled, prefs.aiScope.tx, prefs.aiConsent]);
 
   async function setEnabled(on: boolean) {
     setErr("");
     try {
-      await repos.workspace.update({ prefs: { ...prefs, aiEnabled: on, aiScope: { ...prefs.aiScope, tx: on ? true : prefs.aiScope.tx } } });
+      await repos.workspace.update({ prefs: { ...prefs, aiEnabled: on, aiScope: { ...prefs.aiScope, tx: on ? true : prefs.aiScope.tx }, ...(on ? { aiConsent: AI_CONSENT_VERSION } : {}) } });
       await refresh();
     } catch (e) { setErr(userMessage(e)); }
   }
@@ -46,12 +47,13 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
 
   if (loadErr) return <div className="al" role="alert"><Icon name="alert" size={16} /><div>{loadErr}</div></div>;
   if (!status) return <p role="status" style={{ color: "#d9d1e4" }}>Loading…</p>;
-  const on = prefs.aiEnabled && prefs.aiScope.tx;
+  const on = aiConsented(prefs);
+  const reconsent = prefs.aiEnabled && prefs.aiScope.tx && !on;
 
   if (!status.configured) {
     return (
       <>
-        <div className="al wn" role="status"><Icon name="alert" size={16} /><div><b>AI is not set up yet.</b> The owner needs to add the <code>GEMINI_API_KEY</code> secret to the Worker (see docs/AI-FINANCE.md). Nothing is sent anywhere until then.</div></div>
+        <div className="al wn" role="status"><Icon name="alert" size={16} /><div><b>AI is not set up yet.</b> The owner needs to add the <code>ANTHROPIC_API_KEY</code> secret to the Worker (see docs/AI-FINANCE.md). Nothing is sent anywhere until then.</div></div>
         <div className="df" style={{ marginTop: 12 }}><button type="button" className="btn" onClick={onClose}>Close</button></div>
       </>
     );
@@ -59,9 +61,9 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   if (!on) {
     return (
       <>
-        <div className="al inf"><Icon name="lock" size={16} /><div><b>Off.</b> No data is sent to any service.</div></div>
+        <div className="al inf"><Icon name="lock" size={16} /><div><b>Off.</b> No data is sent to any service.{reconsent ? " The AI provider changed, so please read the notice below and confirm again before anything is sent." : ""}</div></div>
         <p style={{ color: "#d9d1e4", margin: "10px 0" }}>{AI_DISCLOSURE}</p>
-        <p style={{ color: "#d9d1e4", margin: "10px 0" }}>The assistant is read-only: it cannot change your data. Nothing is stored on LIFLOO&apos;s side (no chat history). Transaction notes are cleaned (long numbers, emails and phone numbers removed) before sending, and you can choose &quot;Summary only&quot; to leave notes out.</p>
+        <p style={{ color: "#d9d1e4", margin: "10px 0" }}>Cleaning removes long numbers, emails and phone numbers from transaction notes, and you can choose &quot;Summary only&quot; to leave notes out.</p>
         {err && <div className="al" role="alert"><Icon name="alert" size={16} /><div>{err}</div></div>}
         <div className="df" style={{ marginTop: 12 }}>
           <button type="button" className="btn" onClick={onClose}>Close</button>
@@ -92,7 +94,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
       {answer && (
         <div style={{ marginTop: 12 }} role="status" aria-live="polite">
           <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#f3eef9" }}>{answer.text}</p>
-          <p className="hint" style={{ marginTop: 8 }}>Generated by Gemini from your data; may contain mistakes.{answer.truncated ? " Only the most relevant rows fit, so older data may be missing." : ""}</p>
+          <p className="hint" style={{ marginTop: 8 }}>Generated by Claude (Anthropic) from your data; may contain mistakes.{answer.truncated ? " Only the most relevant rows fit, so older data may be missing." : ""}</p>
         </div>
       )}
       <p className="hint" style={{ marginTop: 12 }}>{AI_DISCLOSURE} Nothing is saved on LIFLOO&apos;s side: no chat history.</p>

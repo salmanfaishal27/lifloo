@@ -119,7 +119,7 @@ export function InsightsView() {
       )}
       {!Object.values(src).some(Boolean) ? <Empty>Select at least one data source.</Empty> : <div className="g">{sections}</div>}
       <div style={{ marginTop: 16 }} />
-      <Widget title="AI Assistant" sub="Optional · Google Gemini · opt-in" right={<Badge kind="mu" icon="lock">Opt-in</Badge>}>
+      <Widget title="AI Assistant" sub="Optional · Anthropic Claude · opt-in" right={<Badge kind="mu" icon="lock">Opt-in</Badge>}>
         <p style={{ color: "#d9d1e4" }}>Open the sparkle button in the header to ask questions about your finances. It is read-only: the AI <b>cannot create, change, or delete data</b>. Core features work without AI.</p>
         <Link prefetch={false} href="/settings?tab=priv" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Manage AI permissions in Settings</Link>
       </Widget>

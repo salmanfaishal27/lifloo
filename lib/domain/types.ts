@@ -257,6 +257,8 @@ export interface Preferences {
   backupSchedule: "harian" | "mingguan" | "mati";
   aiEnabled: boolean;
   aiScope: { tx: boolean; task: boolean; jr: boolean; hab: boolean };
+  /** Versi teks persetujuan data-AI yang disetujui (lihat lib/ai/consent.ts). Kosong/berbeda = harus setuju ulang. */
+  aiConsent?: number;
 }
 export interface WidgetPref {
   id: string;

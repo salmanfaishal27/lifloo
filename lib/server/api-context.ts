@@ -18,7 +18,7 @@ async function getContext(): Promise<ApiContext | null> {
   if (!userId) return null;
   const { settings, ...finance } = createSupabaseSlice(client);
   return { userId, finance, settings, life: createSupabaseLife(client), activities: createSupabaseActivities(client),
-    ai: { usage: createSupabaseAiUsage(client), env: () => ({ GEMINI_API_KEY: process.env.GEMINI_API_KEY, GEMINI_MODEL: process.env.GEMINI_MODEL }) } };
+    ai: { usage: createSupabaseAiUsage(client), env: () => ({ ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL }) } };
 }
 
 export const productionApiDeps: ApiDeps = { getContext };

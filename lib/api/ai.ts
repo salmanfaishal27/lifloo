@@ -1,14 +1,15 @@
 /**
- * Route /api/v1/ai: asisten keuangan BACA-SAJA berbasis Gemini.
+ * Route /api/v1/ai: asisten keuangan BACA-SAJA berbasis Claude (Anthropic).
  *  GET  /ai/status -> { configured, enabled, model, limits }  (tanpa kunci; tanpa memanggil penyedia)
  *  POST /ai/ask    -> { answer, scope, usage }
  * Urutan: sesi/origin (router) -> validasi -> aiEnabled & izin transaksi (403) -> kunci ada (503) -> batas pemakaian (429)
- *  -> kumpulkan data berbatas -> Gemini -> jawaban. Tidak ada riwayat percakapan yang disimpan; prompt/jawaban tidak dicatat.
+ *  -> kumpulkan data berbatas -> Claude -> jawaban. Tidak ada riwayat percakapan yang disimpan; prompt/jawaban tidak dicatat.
  */
 import { buildContext, AI_MAX_PAGES, AI_MONTHS, AI_PAGE_SIZE, monthsBack, type AiScope } from "../ai/context";
-import { callGemini, GEMINI_DEFAULT_MODEL, validModelName, type GeminiErrorCode } from "../ai/gemini";
-import { buildGeminiRequest } from "../ai/prompt";
+import { callClaude, CLAUDE_DEFAULT_MODEL, validModelName, type ClaudeErrorCode } from "../ai/claude";
+import { buildClaudeRequest } from "../ai/prompt";
 import { AI_LIMIT_DAY, AI_LIMIT_HOUR, takeQuestion, type AiUsageStore } from "../ai/usage";
+import { AI_CONSENT_VERSION, aiConsented } from "../ai/consent";
 import { todayInJakarta } from "../domain/time";
 import type { Transaction } from "../domain/types";
 import { fail, json } from "./http";
@@ -17,7 +18,7 @@ import { object, oneOf, str } from "./validate";
 
 export interface AiRuntime {
   usage: AiUsageStore;
-  env(): { GEMINI_API_KEY?: string; GEMINI_MODEL?: string };
+  env(): { ANTHROPIC_API_KEY?: string; ANTHROPIC_MODEL?: string };
   fetchImpl?: typeof fetch;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
@@ -28,12 +29,13 @@ export interface AiRuntime {
 const ok = (data: unknown) => json(200, { data });
 const askV = object({ question: str({ min: 1, max: 500 }) }, { scope: oneOf("summary", "with_notes") });
 
-const MESSAGES: Record<GeminiErrorCode, [number, string]> = {
+const MESSAGES: Record<ClaudeErrorCode, [number, string]> = {
   timeout: [504, "The AI took too long to answer. Try again."],
   provider_busy: [503, "The AI service is busy right now. Try again in a minute."],
   provider_error: [502, "The AI service had a problem. Try again later."],
-  auth: [503, "AI is not configured correctly (the key was rejected). Check GEMINI_API_KEY."],
-  bad_request: [502, "The AI request was rejected. Check GEMINI_MODEL."],
+  billing: [503, "The Anthropic account has no available credit or hit its spending limit. Check billing in the Anthropic Console."],
+  auth: [503, "AI is not configured correctly (the key was rejected). Check ANTHROPIC_API_KEY."],
+  bad_request: [502, "The AI request was rejected. Check ANTHROPIC_MODEL."],
   blocked: [422, "The AI declined to answer this question. Try rephrasing it."],
   bad_response: [502, "The AI returned an unreadable answer. Try again."],
   network: [502, "Could not reach the AI service. Try again later."],
@@ -43,8 +45,8 @@ function resolve(c: ApiContext) {
   const ai = c.ai;
   if (!ai) return null;
   const env = ai.env();
-  const key = env.GEMINI_API_KEY?.trim();
-  const model = env.GEMINI_MODEL?.trim() || GEMINI_DEFAULT_MODEL;
+  const key = env.ANTHROPIC_API_KEY?.trim();
+  const model = env.ANTHROPIC_MODEL?.trim() || CLAUDE_DEFAULT_MODEL;
   return { ai, key: key || undefined, model };
 }
 
@@ -70,19 +72,19 @@ export const aiRoutes: Route[] = [
     const r = resolve(c);
     const settings = await c.settings.get();
     return ok({
-      configured: !!r?.key, enabled: !!settings.prefs?.aiEnabled && !!settings.prefs?.aiScope?.tx,
-      model: r && validModelName(r.model) ? r.model : GEMINI_DEFAULT_MODEL, limits: { perHour: AI_LIMIT_HOUR, perDay: AI_LIMIT_DAY },
+      configured: !!r?.key, enabled: aiConsented(settings.prefs), consentVersion: AI_CONSENT_VERSION,
+      model: r && validModelName(r.model) ? r.model : CLAUDE_DEFAULT_MODEL, limits: { perHour: AI_LIMIT_HOUR, perDay: AI_LIMIT_DAY },
     });
   } },
   { method: "POST", re: /^ai\/ask$/, body: askV, handle: async (c, a) => {
     const { question, scope = "with_notes" } = a.body as { question: string; scope?: AiScope };
     const settings = await c.settings.get();
-    if (!settings.prefs?.aiEnabled || !settings.prefs.aiScope?.tx) {
-      return fail(403, "ai_disabled", "AI is turned off. Enable it in the AI Assistant panel first.");
+    if (!aiConsented(settings.prefs)) {
+      return fail(403, "ai_disabled", "AI is turned off, or its data-sharing terms changed. Open the AI Assistant panel and confirm first.");
     }
     const r = resolve(c);
-    if (!r || !r.key) return fail(503, "ai_not_configured", "AI is not configured. The owner needs to add the GEMINI_API_KEY secret.");
-    if (!validModelName(r.model)) return fail(503, "ai_not_configured", "AI is not configured correctly (invalid GEMINI_MODEL).");
+    if (!r || !r.key) return fail(503, "ai_not_configured", "AI is not configured. The owner needs to add the ANTHROPIC_API_KEY secret.");
+    if (!validModelName(r.model)) return fail(503, "ai_not_configured", "AI is not configured correctly (invalid ANTHROPIC_MODEL).");
     const now = (r.ai.now ?? (() => new Date()))();
     let gate;
     try { gate = await takeQuestion(r.ai.usage, now); } catch {
@@ -91,12 +93,12 @@ export const aiRoutes: Route[] = [
     if (!gate.ok) {
       return fail(429, "ai_limit", gate.scope === "hour" ? `You reached ${AI_LIMIT_HOUR} questions this hour. Try again later.` : `You reached ${AI_LIMIT_DAY} questions today. Try again tomorrow.`, undefined, { "Retry-After": String(gate.retryAfterSec) });
     }
-    const ctx = await gather(c, todayInJakarta(now), scope, question, settings.prefs.timezone || "Asia/Jakarta");
+    const ctx = await gather(c, todayInJakarta(now), scope, question, settings.prefs!.timezone || "Asia/Jakarta");
     const nonce = (r.ai.nonce ?? (() => crypto.randomUUID()))();
-    const body = buildGeminiRequest(ctx, question, nonce);
-    const res = await callGemini({
+    const body = buildClaudeRequest(ctx, question, nonce);
+    const res = await callClaude({
       apiKey: r.key, model: r.model, body, fetchImpl: r.ai.fetchImpl, sleep: r.ai.sleep, timeoutMs: r.ai.timeoutMs,
-      log: (e) => console.log(JSON.stringify({ ai: "gemini", ...e })),   // hanya status/token/durasi
+      log: (e) => console.log(JSON.stringify({ ai: "claude", ...e })),   // hanya status/token/durasi
     });
     if (!res.ok) { const [st, msg] = MESSAGES[res.code]; return fail(st, `ai_${res.code}`, msg); }
     return ok({ answer: res.text, scope, rows: ctx.rows, truncated: ctx.truncated, remaining: { hour: gate.remainingHour, day: gate.remainingDay } });
