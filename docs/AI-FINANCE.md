@@ -59,3 +59,17 @@ Transaction text is untrusted: sanitized, placed between per-request unique `DAT
 - Anthropic's data-handling terms were not read or verified.
 - Answers can be wrong; arithmetic is done by the model on summaries (totals are pre-computed, but the model may misread). Truncation is reported to the model and the user.
 - Journal/tasks/habits are never sent; `aiScope.task/jr/hab` switches have no effect yet.
+
+## Finance "AI analysis" card (`POST /api/v1/ai/analyze`)
+Card on Finance › Summary. Press **Analyze** → a plain-text report with fixed headings: *Overall condition, What changed, Watch out for, Suggestions (3–5), Data limits*. Same trust rules as the assistant: read-only, no tools, no `temperature`, same gates (`aiEnabled` + `aiScope.tx` + `aiConsent === 2`), key only on the server. If AI is off/outdated the button opens the existing AI panel (consent flow) instead of calling; if the key is missing the card says so.
+
+**Quota cost:** one analysis = **one** request from the same 20/hour, 100/day counter (`takeQuestion`, counted before the Claude call; failed calls count). Response carries `remaining` and the card shows it.
+
+**Numbers are computed by code, not by the model** (`lib/ai/analysis.ts`): current vs comparison period income/expense/net/savings rate, 6- (month) or 12-month (quarter) trend table, top 8 expense categories with amount and % change, current-month budget use, unpaid bills (overdue flagged), outstanding debts, net worth after debts (`computeNetWorth`), active account balances, and the existing Financial Health results (`buildFinancialHealth` with the owner's thresholds). The prompt tells the model not to do arithmetic. With **Notes included**, the 10 largest current-period expenses are added with sanitized notes (same sanitizer as the assistant); **Summary only** sends none.
+- **Period:** `month` (default) = this month to date vs the previous full month, trend 6 months; `quarter` = last 3 months (incl. this month to date) vs the 3 before, trend 12 months. Reads 6 / 12 calendar months of transactions (max 3 / 6 pages × 500 rows) + categories, budgets, bills, debts; one tiny window query for balances. Facts capped at 30 000 characters. No per-row dump of old months.
+- **Language:** the report is written in **Indonesian** (constant `AI_REPORT_LANGUAGE` in `lib/ai/analysis.ts`); the five headings stay English so the UI can split them. UI text stays English.
+- **Output size:** `max_tokens` **2048** for this route only (assistant stays 1024); Claude timeout 30 s for this route (assistant 15 s); still no `temperature`. The system instruction asks for ≤ ~350 words.
+- **Storage:** the latest report is kept **only in this browser** (`localStorage` key `lifloo.ai.analysis.v1`, with timestamp, scope and period); nothing is stored server-side; the **Clear** button removes it. Rendering is React text (`whiteSpace: pre-wrap`), never HTML.
+- **Rough cost:** facts are ~2–6k tokens in, ≤ 2k out; far smaller than a full-context question. Estimate, not measured.
+
+Not tested: **no real Claude call**; browser/375 px rendering not checked; Cloudflare behaviour (Error 1102 headroom of the 3–6 page read, 30 s timeout on Workers) not measured; report quality and Indonesian wording unseen. Tests: `lib/ai/analysis.test.ts` (facts math, prompt structure, hostile note delimiting), `lib/ai/analysis-cache.test.ts`, `lib/api/ai.test.ts` (gating, rate limit, success and provider errors with a fake `fetch`).
