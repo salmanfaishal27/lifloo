@@ -9,6 +9,7 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { dueLabel, isOverdue, recurLabel, subtaskProgress } from "@/lib/domain";
 import { NotionBar, NotionTaskControl, useNotion } from "@/components/features/work/notion";
+import { CalendarTab } from "./calendar-tab";
 import { useTaskDialogs } from "./dialogs";
 import { useTaskActions } from "./use-task-actions";
 
@@ -21,6 +22,7 @@ export function ActivitiesView() {
   const { taskDialog } = useTaskDialogs();
   const { toggleDone, toggleSubtask } = useTaskActions();
   const unavailable = data.modules?.activities === false;
+  const [tab, setTab] = useState<"tugas" | "kalender" | "rutin">("tugas");
   const [tf, setTf] = useState<Filter>("semua");
   const [area, setArea] = useState("");
   const fmtKey = data.workspace.prefs.dateFormat;
@@ -35,17 +37,18 @@ export function ActivitiesView() {
 
   return (
     <>
-      <PageHead sub="Tasks with priority, deadline, and status. Sorted by deadline. Completed tasks from the last 60 days are shown.">
-        <button type="button" className="btn pri keep" onClick={() => taskDialog()}><Icon name="plus" size={15} /><span className="lb">New task</span></button>
+      <PageHead sub={tab === "kalender" ? "Events, tasks and bills by day. Tick an event when it is done." : "Tasks with priority, deadline, and status. Sorted by deadline. Completed tasks from the last 60 days are shown."}>
+        {tab === "tugas" && <button type="button" className="btn pri keep" onClick={() => taskDialog()}><Icon name="plus" size={15} /><span className="lb">New task</span></button>}
       </PageHead>
       {unavailable && (
         <Alert kind="wn" icon="alert" role="alert">
           <b>Activities database is not set up yet.</b> Tasks and inbox notes cannot be saved until the database update is applied. Nothing you add will be kept.
         </Alert>
       )}
-      <Tabs<"tugas" | "kalender" | "rutin"> label="Activities sections" value="tugas" tabs={[
-        { key: "tugas", label: "Tasks" }, { key: "kalender", label: "Calendar", chip: "Should", disabled: true }, { key: "rutin", label: "Routines & recurring", chip: "Should", disabled: true },
+      <Tabs<"tugas" | "kalender" | "rutin"> label="Activities sections" value={tab} onChange={setTab} tabs={[
+        { key: "tugas", label: "Tasks" }, { key: "kalender", label: "Calendar" }, { key: "rutin", label: "Routines & recurring", chip: "Should", disabled: true },
       ]} />
+      {tab === "kalender" ? <CalendarTab /> : <>
       <NotionBar n={notion} areas={(notion.status?.areas ?? ["Work"]).join(", ")} />
       {od.length > 0 && <Alert role="alert" icon="alert"><b>{od.length} overdue {od.length === 1 ? "task" : "tasks"}:</b> {od.map((t) => t.title).join("; ")}.</Alert>}
       <div className="fbar" style={{ alignItems: "center" }}>
@@ -103,6 +106,7 @@ export function ActivitiesView() {
           {!l.length && <Empty>{data.tasks.length ? "No tasks match this filter." : unavailable ? "Tasks are unavailable until the database update is applied." : "No tasks yet. Add your first task."}</Empty>}
         </div>
       </section>
+      </>}
     </>
   );
 }

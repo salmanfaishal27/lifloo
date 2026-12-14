@@ -20,7 +20,7 @@ export function emptyMemory(deps: { today?: () => string } = {}) {
   const seed = createSeed();
   return createMemoryRepositories({
     ...seed, accounts: [], transactions: [], categories: [], budgets: [], bills: [],
-    tasks: [], inbox: [], habits: [], checkins: [], goals: [], journal: [], assets: [], health: { weight: [], sleep: [], water: 0, exercise: [] },
+    tasks: [], inbox: [], agenda: [], habits: [], checkins: [], goals: [], journal: [], assets: [], health: { weight: [], sleep: [], water: 0, exercise: [] },
   }, deps);
 }
 
@@ -84,7 +84,7 @@ export function makeLifeHttp(): LifeHarness {
 }
 
 /* ---------------- Activities (tugas, subtugas, inbox) + pembayaran tagihan ---------------- */
-export type ActRepos = Pick<Repositories, "tasks" | "inbox" | "bills" | "accounts" | "categories" | "transactions">;
+export type ActRepos = Pick<Repositories, "tasks" | "inbox" | "agenda" | "bills" | "accounts" | "categories" | "transactions">;
 export interface ActHarness {
   name: string;
   repos: ActRepos;

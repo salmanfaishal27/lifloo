@@ -1,5 +1,5 @@
 import { accountBalance } from "../domain/finance";
-import type { Account, Asset, Bill, Budget, Category, Goal, Habit, HabitCheckin, HealthData, InboxItem, JournalEntry, Task, Transaction } from "../domain/types";
+import type { Account, AgendaItem, Asset, Bill, Budget, Category, Goal, Habit, HabitCheckin, HealthData, InboxItem, JournalEntry, Task, Transaction } from "../domain/types";
 import type { Cell } from "./csv";
 
 /** Satu tabel ekspor (satu sheet / satu berkas CSV). */
@@ -23,6 +23,11 @@ export interface ExportData {
   journal?: JournalEntry[];
   assets?: Asset[];
   health?: HealthData;
+  /** Agenda: hanya rentang `agendaRange` yang diekspor (permintaan berjendela); false = tabel tak tersedia; truncated = ada potongan penuh (500 baris). */
+  agenda?: AgendaItem[];
+  agendaAvailable?: boolean;
+  agendaRange?: { from: string; to: string };
+  agendaTruncated?: boolean;
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -142,4 +147,11 @@ export function accountTotals(accounts: readonly Account[], txs: readonly Transa
     r.closing = r.opening + r.income - r.expense + r.transferIn - r.transferOut;
     return r;
   });
+}
+
+export function agendaTable(a: readonly AgendaItem[]): Table {
+  return {
+    key: "agenda", title: "Agenda", columns: ["id", "date", "time", "title", "done"],
+    rows: [...a].sort((x, y) => (x.date === y.date ? (x.time || "~").localeCompare(y.time || "~") || x.id.localeCompare(y.id) : x.date < y.date ? -1 : 1)).map((x) => [x.id, x.date, x.time, x.title, x.done ? "yes" : "no"]),
+  };
 }

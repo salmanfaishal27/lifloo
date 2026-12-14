@@ -1,5 +1,5 @@
 /**
- * Repositori untuk modul yang BELUM tersimpan di database (DATA_MODE=supabase): Agenda, Knowledge,
+ * Repositori untuk modul yang BELUM tersimpan di database (DATA_MODE=supabase): Knowledge,
  * Growth, serta bagian Workspace lokal (tata letak widget, backup, perangkat).
  *
  * Aturan jujur: BACA mengembalikan kosong (tidak pernah data contoh), TULIS melempar `NotConnectedError`
@@ -21,13 +21,12 @@ function readOnlyCrud<T extends { id: string }>(): CrudRepository<T> {
   };
 }
 
-/** Tugas/Inbox sudah tersambung (adapters/supabase/activities.ts); tersisa: Agenda, Knowledge (notes), Growth. */
-export type NotConnectedRepositories = Pick<Repositories, "agenda" | "notes" | "growth">;
+/** Tugas/Inbox/Agenda sudah tersambung (adapters/supabase/activities.ts); tersisa: Knowledge (notes), Growth. */
+export type NotConnectedRepositories = Pick<Repositories, "notes" | "growth">;
 
 export function createNotConnectedRepositories(): NotConnectedRepositories {
   return {
     notes: readOnlyCrud(),
-    agenda: { list: async () => [] },
     growth: { skills: async () => [], applications: async () => [] },
   };
 }

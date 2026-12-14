@@ -51,11 +51,10 @@ describe("createContainer", () => {
     expect(urls).toContain("POST /api/v1/tasks");
     expect((await c.repositories.tasks.list()).map((x) => x.id)).toEqual([tk.id]);
 
-    // Unconnected modules (agenda, Knowledge, Growth): empty reads, writes refuse, no requests at all.
+    // Unconnected modules (Knowledge, Growth): empty reads, writes refuse, no requests at all.
     const before = urls.length;
     expect(await c.repositories.notes.list()).toEqual([]);
     expect(await c.repositories.growth.skills()).toEqual([]);
-    expect(await c.repositories.agenda.list()).toEqual([]);
     await expect(c.repositories.notes.create({ title: "a", text: "", tags: [], date: "2026-12-12" })).rejects.toBeInstanceOf(NotConnectedError);
     expect(urls.length).toBe(before);
     // The sample finance data of the seed must NOT leak into supabase mode.

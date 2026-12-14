@@ -4,17 +4,23 @@
  * Penulisan yang bisa diulang membawa `opId` (dibuat sekali per pemanggilan); percobaan ulang otomatis hanya untuk kegagalan
  * JARINGAN dan memakai kunci yang sama -> tidak menggandakan.
  */
-import type { InboxItem, Task } from "../../domain/types";
+import type { AgendaItem, InboxItem, Task } from "../../domain/types";
 import type { Repositories } from "../../repositories";
 import { createCaller, stripUndefined, type HttpOptions } from "./call";
 
-type ActivityRepos = Pick<Repositories, "tasks" | "inbox">;
+type ActivityRepos = Pick<Repositories, "tasks" | "inbox" | "agenda">;
 interface ActivitiesData { tasks: Task[]; inbox: InboxItem[]; available: boolean }
 
 export function createHttpActivities(opts: HttpOptions = {}): { repos: ActivityRepos; invalidate(): void } {
   const { call, newId, enc } = createCaller(opts);
   let inflight: Promise<ActivitiesData> | null = null;
   let available = true;
+  let agendaAvailable = true;
+  const agendaRead = async (path: string): Promise<AgendaItem[]> => {
+    const d = await call<{ items: AgendaItem[]; available?: boolean }>("GET", path);
+    agendaAvailable = d.available !== false;
+    return d.items;
+  };
   const snapshot = (): Promise<ActivitiesData> => {
     if (!inflight) inflight = call<ActivitiesData>("GET", "/activities/snapshot").then((d) => { available = d.available !== false; return d; }).finally(() => { inflight = null; });
     return inflight;
@@ -52,6 +58,15 @@ export function createHttpActivities(opts: HttpOptions = {}): { repos: ActivityR
       update: (id, p) => call("PATCH", `/inbox/${enc(id)}`, stripUndefined({ title: p.title, done: p.done })),
       remove: async (id) => { await call("DELETE", `/inbox/${enc(id)}`); },
       process: (id, o = {}) => call("POST", `/inbox/${enc(id)}/process`, { ...stripUndefined(o), opId: o.opId ?? newId() }, true),
+    },
+    // Agenda tidak ikut snapshot (payload kecil): GET /agenda (jendela default) dan GET /agenda?from&to -> { items, available }.
+    agenda: {
+      available: () => agendaAvailable,
+      list: () => agendaRead("/agenda"),
+      range: (from, to) => agendaRead(`/agenda?from=${enc(from)}&to=${enc(to)}`),
+      create: (i) => call("POST", "/agenda", { ...withKey(i) }, true),
+      update: (id, p) => call("PATCH", `/agenda/${enc(id)}`, stripUndefined({ date: p.date, time: p.time, title: p.title, done: p.done })),
+      remove: async (id) => { await call("DELETE", `/agenda/${enc(id)}`); },
     },
   };
   return { repos, invalidate };

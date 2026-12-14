@@ -94,7 +94,6 @@ describe("server snapshot in supabase mode", () => {
 
   it("unconnected repositories alone: empty reads, refusing writes", async () => {
     const nc = createNotConnectedRepositories();
-    expect(await nc.agenda.list()).toEqual([]);
     expect(await nc.growth.applications()).toEqual([]);
     await expect(nc.notes.remove("o1")).rejects.toBeInstanceOf(NotConnectedError);
   });

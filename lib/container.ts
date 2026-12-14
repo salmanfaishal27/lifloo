@@ -5,7 +5,7 @@
  *  - `memory`  : semua adapter memory + data contoh (development & tes).
  *  - `supabase`: slice 1 (Finance + Settings prefs/financeHealth) dan slice 2 (Habits, Goals, Journal, Health,
  *                Assets; Commitments = bills di slice 1) lewat adapter HTTP -> /api/v1 -> Supabase (RLS, sesi pengguna).
- *                Activities (Tugas/Inbox) + Top 3/Links/Focus juga dari database. Modul yang belum tersambung (Agenda, Knowledge, Growth) KOSONG:
+ *                Activities (Tugas/Inbox/Agenda) + Top 3/Links/Focus juga dari database. Modul yang belum tersambung (Knowledge, Growth) KOSONG:
  *                baca = kosong, tulis = NotConnectedError (lihat adapters/not-connected.ts). Tidak ada data contoh.
  *
  * UI tidak berubah karena hanya mengenal `Repositories`.

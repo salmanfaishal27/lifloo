@@ -43,6 +43,8 @@ export class NotConnectedError extends RepoError {
 }
 /** Tabel Activities (tasks/subtasks/inbox) belum ada di database: migrasi belum diterapkan. Baca = kosong, tulis ditolak dengan pesan ini. */
 export const ACTIVITIES_UNAVAILABLE_MESSAGE = "Activities database is not set up yet. Nothing was saved.";
+/** Tabel `agenda_items` tidak bisa dibaca di database (belum ada / belum diizinkan). Baca = kosong, tulis ditolak dengan pesan ini. */
+export const AGENDA_UNAVAILABLE_MESSAGE = "The agenda database is not available right now. Nothing was saved.";
 /** Fungsi RPC `recategorize_transactions` belum ada di database (migrasi 20261216000000 belum diterapkan pemilik). */
 export const RECATEGORIZE_UNAVAILABLE_MESSAGE = "Bulk recategorize is not set up in the database yet (migration 20261216000000 has not been applied). Nothing was changed.";
 export const NOT_CONNECTED_MESSAGE = "This module is not saved to the database yet. Nothing was saved.";

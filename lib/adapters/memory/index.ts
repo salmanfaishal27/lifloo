@@ -12,6 +12,7 @@ import type {
 } from "../../repositories";
 import { RECATEGORIZE_MAX } from "../../repositories";
 import { createSeed } from "./seed";
+import { createMemoryAgenda } from "./agenda";
 import { createMemoryDismissals } from "./dismissals";
 import { createMemoryDebts, createMemorySavings } from "./debts";
 import { createMemoryBillPayments, createMemoryInbox, createMemoryTasks } from "./activities";
@@ -119,7 +120,7 @@ export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { 
     journal: memoryCrud(seed.journal, "j"),
     notes: memoryCrud(seed.notes, "o"),
     assets: memoryCrud(seed.assets, "s"),
-    agenda: { list: async () => structuredClone(seed.agenda) },
+    agenda: createMemoryAgenda(seed.agenda),
     categories: {
       list: async () => structuredClone(categories),
       async create(input) {

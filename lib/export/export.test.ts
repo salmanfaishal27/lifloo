@@ -132,9 +132,11 @@ describe("mapping and totals", () => {
     expect(buildTables(data, { kind: "finance" }).map((t) => t.key)).toEqual(["transactions", "accounts", "categories", "budgets", "bills"]);
     const all = buildTables(data, { kind: "all" }).map((t) => t.key);
     expect(all).toEqual(expect.arrayContaining(["tasks", "subtasks", "inbox", "habits", "habit_checkins", "goals", "journal", "assets", "health"]));
-    expect(all).not.toContain("agenda");
+    expect(all).not.toContain("agenda");           // collected data has no agenda -> no sheet
+    expect(buildTables({ ...data, agenda: [{ id: "a1", date: "2026-12-15", time: "", title: "Dentist", done: false }] }, { kind: "all" }).map((t) => t.key)).toContain("agenda");
+    expect(buildTables({ ...data, agenda: [], agendaAvailable: false }, { kind: "all" }).map((t) => t.key)).not.toContain("agenda");
     const sum = buildSummary(data, { kind: "all" }, buildTables(data, { kind: "all" }), new Date("2026-12-13T00:00:00Z"));
-    expect(sum.rows.map((r) => r[0])).toEqual(expect.arrayContaining(["Not exported: Agenda", "Not exported: Knowledge", "Not exported: Growth", "Account: BCA"]));
+    expect(sum.rows.map((r) => r[0])).toEqual(expect.arrayContaining(["Not exported: Knowledge", "Not exported: Growth", "Account: BCA"]));
     const noAct = buildTables({ ...data, activitiesAvailable: false }, { kind: "all" }).map((t) => t.key);
     expect(noAct).not.toContain("tasks");
   });
@@ -243,6 +245,7 @@ describe("collectExport", () => {
       if (path.startsWith("/finance/snapshot")) return { accounts, categories: data.categories, budgets: data.budgets, bills: data.bills, transactions: [] } as T;
       if (path.startsWith("/transactions")) return { items: txs, nextCursor: null } as T;
       if (path === "/activities/snapshot") return { tasks: data.tasks, inbox: data.inbox, available: opts.activities ?? true } as T;
+      if (path.startsWith("/agenda?")) return { items: [], available: true } as T;
       if (path === "/life/snapshot") return { habits: data.habits, checkins: data.checkins, goals: data.goals, journal: data.journal, assets: data.assets, health: data.health } as T;
       throw new Error("unexpected " + path);
     };
@@ -251,7 +254,9 @@ describe("collectExport", () => {
   it("all: uses paged transactions (limit 500) and every connected snapshot", async () => {
     const f = fakeGet(); const steps: string[] = [];
     const d = await collectExport({ kind: "all" }, f.get, { ...fast, onProgress: (p) => steps.push(p.step) });
-    expect(f.paths).toEqual(["/finance/snapshot", "/transactions?limit=500", "/activities/snapshot", "/life/snapshot"]);
+    expect(f.paths.filter((x) => !x.startsWith("/agenda?"))).toEqual(["/finance/snapshot", "/transactions?limit=500", "/activities/snapshot", "/life/snapshot"]);
+    expect(f.paths.filter((x) => x.startsWith("/agenda?"))).toHaveLength(3);          // three 400-day windows, none longer
+    expect(d.agendaAvailable).toBe(true);
     expect(d.transactions).toHaveLength(4);
     expect(d.habits).toHaveLength(1);
     expect(steps).toContain("Loading transactions");
