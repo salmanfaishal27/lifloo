@@ -9,7 +9,7 @@ import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { SelectField, TextAreaField, TextField, useForm, FormError, type Errors } from "@/components/modal/form";
-import { addDays, adherence, dayOfWeek, DAY_SHORT, hasCheckin, isScheduled, streak, timeInJakarta, type Habit } from "@/lib/domain";
+import { addDays, adherence, dayOfWeek, DAY_SHORT, hasCheckin, isScheduled, linkableGoals, streak, timeInJakarta, type Habit } from "@/lib/domain";
 
 function DayPicker() {
   const f = useForm();
@@ -41,11 +41,12 @@ export function HabitsView() {
 
   function habitDialog(id?: string) {
     const h = id ? data.habits.find((x) => x.id === id) : undefined;
+    const goalOptions: [string, string][] = linkableGoals(data.goals, h?.goalId).map((g) => [g.id, g.status === "Planned" || g.status === "Active" ? g.name : `${g.name} (${g.status})`]);
     dlg.open({
       title: h ? "Edit habit" : "New habit", submit: "Save",
       initial: h
-        ? { n: h.name, kind: h.kind, freq: h.days.length === 7 ? "harian" : "tertentu", day: h.days.map(String), tg: h.target }
-        : { n: "", kind: "bangun", freq: "harian", day: ["1", "3", "5"], tg: "" },
+        ? { n: h.name, kind: h.kind, freq: h.days.length === 7 ? "harian" : "tertentu", day: h.days.map(String), tg: h.target, gl: h.goalId ?? "" }
+        : { n: "", kind: "bangun", freq: "harian", day: ["1", "3", "5"], tg: "", gl: "" },
       render: () => (
         <>
           <TextField name="n" label="Habit name" req />
@@ -53,6 +54,7 @@ export function HabitsView() {
           <SelectField name="freq" label="Schedule" options={[["harian", "Every day"], ["tertentu", "Specific days"]]} />
           <DayPicker />
           <TextField name="tg" label="Target" req placeholder="e.g. 30 min, 2 L, max. 60 min" />
+          {goalOptions.length > 0 && <SelectField name="gl" label="Goal (optional)" hint="Link this habit to a goal to see its consistency on the goal." options={[["", "No goal"], ...goalOptions]} />}
         </>
       ),
       onSubmit: async (d) => {
@@ -63,8 +65,9 @@ export function HabitsView() {
         if (!String(d.tg).trim()) e.tg = "Target is required so progress can be calculated.";
         if (Object.keys(e).length) return e;
         const rec = { name: String(d.n).trim(), kind: d.kind as Habit["kind"], days: dd, target: String(d.tg).trim() };
-        if (h) await repos.habits.update(h.id, rec);
-        else await repos.habits.create(rec);
+        const goalId = String(d.gl ?? "") || null;
+        if (h) await repos.habits.update(h.id, goalId !== (h.goalId ?? null) ? { ...rec, goalId } : rec); // only touch the link when it changed
+        else await repos.habits.create(goalId ? { ...rec, goalId } : rec);
         await refresh();
         toast("Habit saved");
       },
@@ -94,6 +97,7 @@ export function HabitsView() {
     const sc = isScheduled(h, date), c = hasCheckin(h, date, checkinSet);
     const a7 = adherence(h, checkinSet, 7, today), a30 = adherence(h, checkinSet, 30, today);
     const note = data.checkins.find((x) => x.habitId === h.id && x.date === date);
+    const goalName = h.goalId ? data.goals.find((g) => g.id === h.goalId)?.name : undefined; // archived/removed goal = link hidden
     return (
       <Widget key={h.id} title={h.name} sub={`${h.days.length === 7 ? "Every day" : h.days.map((x) => DAY_SHORT[x]).join(", ")} · target ${h.target}`}
         right={<span style={{ display: "flex", gap: 6, alignItems: "center" }}>{h.kind === "kurangi" && <Badge kind="in" icon="down">Reducing</Badge>}<b style={{ display: "flex", alignItems: "center", gap: 3, color: "var(--ac2)" }}><Icon name="flame" size={17} />{streak(h, checkinSet, today)}</b></span>}>
@@ -107,6 +111,7 @@ export function HabitsView() {
           {days.map((x) => <span key={x} style={{ width: 24, textAlign: "center", fontSize: 10.5 }}>{DAY_SHORT[dayOfWeek(x)][0]}</span>)}
         </div>
         <Metric label={`7-day adherence: ${a7.done} of ${a7.scheduled} scheduled`} value={`${a7.pct}%`} pct={a7.pct} />
+        {goalName && <p className="sub" style={{ margin: "6px 0 0" }}><Icon name="target" size={12} /> Goal: {goalName}</p>}
         <p className="sub" style={{ margin: "6px 0 10px" }}>30 days: {a30.done}/{a30.scheduled} ({a30.pct}%) · Streaks count scheduled days only.</p>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {!sc ? <button type="button" className="btn sm" disabled>Not scheduled on {fmt(date)}</button>

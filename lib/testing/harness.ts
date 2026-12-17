@@ -74,8 +74,8 @@ export function makeLifeSupabase(opts?: FakeOptions): LifeHarness {
   const fake = createFakeSupabase(opts);
   return { name: "supabase(fake)", repos: createSupabaseLife(fake.client, { newId: ids, today: () => LIFE_TODAY }), fake };
 }
-export function makeLifeHttp(): LifeHarness {
-  const fake = createFakeSupabase();
+export function makeLifeHttp(opts?: FakeOptions): LifeHarness {
+  const fake = createFakeSupabase(opts);
   const slice = createSupabaseSlice(fake.client, { newId: ids, today: () => LIFE_TODAY });
   const { settings, ...finance } = slice;
   const life = createSupabaseLife(fake.client, { newId: ids, today: () => LIFE_TODAY });

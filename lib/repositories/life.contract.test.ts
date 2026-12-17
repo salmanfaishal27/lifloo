@@ -28,6 +28,30 @@ for (const make of [makeLifeMemory, makeLifeSupabase, makeLifeHttp] as const) {
       await expect(h.repos.habits.update(GONE, { name: "x" })).rejects.toBeInstanceOf(NotFoundError);
     });
 
+    it("habit-goal link: link, relink, unlink, hide archived goal, reject unknown/archived goal", async () => {
+      const h = make();
+      const g1 = await h.repos.goals.create({ ...goalBase, name: "Fitness", milestones: [], log: [] });
+      const g2 = await h.repos.goals.create({ ...goalBase, name: "Reading", milestones: [], log: [] });
+      const a = await h.repos.habits.create({ ...habit, goalId: g1.id });
+      expect(a.goalId).toBe(g1.id);
+      expect((await h.repos.habits.list()).find((x) => x.id === a.id)?.goalId).toBe(g1.id);
+      const b = await h.repos.habits.create(habit); // no link by default
+      expect(b.goalId ?? null).toBeNull();
+      expect((await h.repos.habits.update(a.id, { name: "Run 10k" })).goalId).toBe(g1.id); // unrelated edit keeps the link
+      expect((await h.repos.habits.update(a.id, { goalId: g2.id })).goalId).toBe(g2.id);
+      expect((await h.repos.habits.update(a.id, { goalId: null })).goalId ?? null).toBeNull();
+      expect((await h.repos.habits.list()).find((x) => x.id === a.id)?.goalId ?? null).toBeNull();
+      await expect(h.repos.habits.update(a.id, { goalId: GONE })).rejects.toMatchObject({ code: "invalid" });
+      await expect(h.repos.habits.create({ ...habit, goalId: GONE })).rejects.toMatchObject({ code: "invalid" });
+      // archived (removed) goal can no longer be linked; an existing link stays in the data but the goal is gone from the list
+      await h.repos.habits.update(a.id, { goalId: g1.id });
+      await h.repos.goals.remove(g2.id);
+      await expect(h.repos.habits.update(a.id, { goalId: g2.id })).rejects.toMatchObject({ code: "invalid" });
+      await h.repos.goals.remove(g1.id);
+      expect((await h.repos.goals.list()).map((g) => g.id)).toEqual([]);
+      expect((await h.repos.habits.list()).find((x) => x.id === a.id)).toMatchObject({ name: "Run 10k" }); // habit survives
+    });
+
     it("check-ins: one per habit and day, undo, and streak/adherence come from the domain", async () => {
       const h = make();
       const a = await h.repos.habits.create({ name: "Water", days: [0, 1, 2, 3, 4, 5, 6], target: "2 L", kind: "bangun" });
@@ -144,3 +168,21 @@ for (const make of [makeLifeMemory, makeLifeSupabase, makeLifeHttp] as const) {
     });
   });
 }
+
+describe("Habit-goal link when migration 20261219000000 is NOT applied (column missing)", () => {
+  for (const make of [makeLifeSupabase, makeLifeHttp] as const) {
+    it(`${make().name}: reads and normal writes work; writes that set a link are refused clearly`, async () => {
+      const h = make({ missingColumns: { habits: ["goal_id"] } });
+      const g = await h.repos.goals.create({ ...goalBase, name: "Fitness", milestones: [], log: [] });
+      const a = await h.repos.habits.create(habit); // no goalId -> no goal_id in the write
+      expect(a.goalId).toBeUndefined();
+      expect((await h.repos.habits.update(a.id, { name: "Run 5k" })).name).toBe("Run 5k");
+      expect((await h.repos.habits.list())).toHaveLength(1);
+      const refused = { code: "not_connected", message: expect.stringContaining("20261219000000") };
+      await expect(h.repos.habits.update(a.id, { goalId: g.id })).rejects.toMatchObject(refused);
+      await expect(h.repos.habits.update(a.id, { goalId: null })).rejects.toMatchObject(refused);
+      await expect(h.repos.habits.create({ ...habit, goalId: g.id })).rejects.toMatchObject(refused);
+      expect((await h.repos.habits.list()).map((x) => x.name)).toEqual(["Run 5k"]); // nothing saved by the refused writes
+    });
+  }
+});

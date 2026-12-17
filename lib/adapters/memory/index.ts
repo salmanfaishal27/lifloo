@@ -4,7 +4,7 @@
  * Dipakai juga sebagai adapter uji (DATA-ARCHITECTURE §4.3).
  */
 import type {
-  BackupRecord, Budget, Category, HealthData, Snapshot, Transaction, Workspace,
+  BackupRecord, Budget, Category, Goal, Habit, HealthData, Snapshot, Transaction, Workspace,
 } from "../../domain/types";
 import { historyMeta, matchesTxFilter, rebaseAccounts, sortNewestFirst, netEffect } from "../../domain/history";
 import type {
@@ -42,6 +42,22 @@ function memoryCrud<T extends { id: string }>(initial: T[], prefix: string): Cru
     },
     async remove(id) {
       items = items.filter((x) => x.id !== id);
+    },
+  };
+}
+
+/** Habit memory: tautan goal harus menunjuk goal yang ada (null melepas), sama seperti FK + adapter Supabase. */
+function createMemoryHabits(crud: CrudRepository<Habit>, goals: CrudRepository<Goal>): CrudRepository<Habit> {
+  async function check(id: string | null | undefined): Promise<void> {
+    if (id === undefined || id === null) return;
+    if (!(await goals.list()).some((g) => g.id === id)) throw new InvalidInputError("The selected goal was not found or is archived.");
+  }
+  return {
+    ...crud,
+    async create(input) { await check(input.goalId); return crud.create(input); },
+    async update(id, patch) {
+      await check(patch.goalId);
+      return crud.update(id, patch);
     },
   };
 }
@@ -106,6 +122,8 @@ export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { 
   const debts = createMemoryDebts(debtsRaw, txCrud);
   const savings = createMemorySavings(savingsRaw, txCrud, accounts);
   const tasks = createMemoryTasks(seed.tasks, deps);
+  const habitCrud = memoryCrud(seed.habits, "h");
+  const goalCrud = memoryCrud(seed.goals, "g");
   return {
     dismissals: createMemoryDismissals(),
     accounts,
@@ -115,8 +133,8 @@ export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { 
     bills: { ...billCrud, ...createMemoryBillPayments(billCrud, txCrud, deps) },
     tasks,
     inbox: createMemoryInbox(seed.inbox, tasks),
-    habits: memoryCrud(seed.habits, "h"),
-    goals: memoryCrud(seed.goals, "g"),
+    habits: createMemoryHabits(habitCrud, goalCrud),
+    goals: goalCrud,
     journal: memoryCrud(seed.journal, "j"),
     notes: memoryCrud(seed.notes, "o"),
     assets: memoryCrud(seed.assets, "s"),

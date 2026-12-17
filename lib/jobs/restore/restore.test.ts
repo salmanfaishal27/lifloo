@@ -79,6 +79,19 @@ describe("restore ke PGlite (migrasi nyata)", () => {
     expect(cat.n).toBe("Hobi lama");
   }, 60_000);
 
+  it("tautan habit -> goal ikut pulih (goals dipulihkan sebelum habits; goal terarsip juga)", async () => {
+    // Sumber punya tautan (seedSample) dan urutan TABLES menaruh goals sebelum habits.
+    expect(TABLES.indexOf("goals")).toBeLessThan(TABLES.indexOf("habits"));
+    const links = (await src.query<{ goal_id: string }>("select goal_id from public.habits where goal_id is not null order by id")).rows;
+    expect(links.length).toBeGreaterThanOrEqual(2);
+    expect(links.map((l) => l.goal_id)).toContain("00000000-0000-4000-8000-0000000000e1");
+    // wipe -> restore -> tautan identik (snapshot penuh juga dicek di tes jalur utama).
+    await wipe(src);
+    const rep = await restore(new PgTarget(src), bundle, opts({ sidecar }));
+    expect(rep.checks.filter((c) => !c.ok)).toEqual([]);
+    expect((await src.query<{ goal_id: string }>("select goal_id from public.habits where goal_id is not null order by id")).rows).toEqual(links);
+  }, 60_000);
+
   it("MENOLAK database tujuan yang tidak kosong dan tidak menulis apa pun", async () => {
     const c0 = await counts(src);
     const rep = await restore(new PgTarget(src), bundle, opts());

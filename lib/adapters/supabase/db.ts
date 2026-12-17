@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isValidDate } from "../../domain/time";
 import { isUuid } from "../../uuid";
 import {
-  ACTIVITIES_UNAVAILABLE_MESSAGE, AGENDA_UNAVAILABLE_MESSAGE, RECATEGORIZE_UNAVAILABLE_MESSAGE, ConflictError, DataIntegrityError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnavailableError,
+  ACTIVITIES_UNAVAILABLE_MESSAGE, AGENDA_UNAVAILABLE_MESSAGE, HABIT_GOAL_LINK_UNAVAILABLE_MESSAGE, RECATEGORIZE_UNAVAILABLE_MESSAGE, ConflictError, DataIntegrityError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnavailableError,
 } from "../../repositories/errors";
 
 export interface PgError { code?: string | null; message?: string | null }
@@ -14,6 +14,9 @@ export interface PgResult<T> { data: T | null; error: PgError | null }
 
 /** Tabel/relasi belum ada: PostgREST PGRST205 (schema cache) atau Postgres 42P01 (undefined_table). */
 export const isMissingTable = (err: PgError | null | undefined): boolean => err?.code === "PGRST205" || err?.code === "42P01";
+
+/** Kolom belum ada: PostgREST PGRST204 (schema cache) atau Postgres 42703 (undefined_column). */
+export const isMissingColumn = (err: PgError | null | undefined): boolean => err?.code === "PGRST204" || err?.code === "42703";
 
 /** Fungsi RPC belum ada: PostgREST PGRST202 (schema cache) atau Postgres 42883 (undefined_function). */
 export const isMissingFunction = (err: PgError | null | undefined): boolean => err?.code === "PGRST202" || err?.code === "42883";
@@ -25,6 +28,7 @@ export const isMissingFunction = (err: PgError | null | undefined): boolean => e
 export function toRepoError(err: PgError, ctx: string): RepoError {
   const code = err.code ?? "";
   if (ctx === "rpc.recategorize_transactions" && isMissingFunction(err)) return new NotConnectedError(RECATEGORIZE_UNAVAILABLE_MESSAGE);
+  if (isMissingColumn(err) && /^habits\./.test(ctx)) return new NotConnectedError(HABIT_GOAL_LINK_UNAVAILABLE_MESSAGE);
   if (code !== "23505" && code !== "23503" && code !== "23514" && code !== "P0002" && code !== "55006" && !(isMissingTable(err) && /^(tasks|task_subtasks|inbox|agenda_items|activities|rpc\.)/.test(ctx))) {
     console.error(`[db] ${ctx} failed (code ${code || "unknown"})`);
   }

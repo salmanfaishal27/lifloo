@@ -164,6 +164,8 @@ export interface Habit {
   target: string;
   kind: "bangun" | "kurangi";
   archived?: boolean;
+  /** Goal yang ditautkan (opsional). Saat menulis: `null` melepas tautan. Tidak ada bila migrasi 20261219000000 belum diterapkan. */
+  goalId?: string | null;
   /** Kunci idempotensi opsional saat membuat (UUID); tidak pernah dikembalikan saat membaca. */
   opId?: string;
 }

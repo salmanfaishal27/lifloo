@@ -7,7 +7,7 @@ import { isValidDate } from "../domain/time";
 import type { HealthOps } from "../domain/health";
 import type { ApiContext, Route } from "./router";
 import { fail, json } from "./http";
-import { arr, bool, date, dateOrEmpty, dateText, int, nested, num, object, oneOf, patch, str, uuid } from "./validate";
+import { arr, bool, date, dateOrEmpty, dateText, int, nested, nullable, num, object, oneOf, patch, str, uuid } from "./validate";
 
 const ok = (data: unknown, status = 200) => json(status, { data });
 const created = (data: unknown) => json(201, { data });
@@ -18,8 +18,8 @@ const habitShape = {
   name: str({ min: 1, max: 120 }), target: str({ max: 120 }), kind: oneOf("bangun", "kurangi"),
   days: arr(int(0, 6), 7),
 };
-const habitCreate = object(habitShape, { archived: bool, opId: uuid });
-const habitPatch = patch({ ...habitShape, archived: bool });
+const habitCreate = object(habitShape, { archived: bool, goalId: nullable(uuid), opId: uuid });
+const habitPatch = patch({ ...habitShape, archived: bool, goalId: nullable(uuid) });
 const checkinCreate = object({ habitId: uuid, date }, { note: str({ max: 500 }), time: str({ max: 5 }) });
 
 /* ---- goals ---- */

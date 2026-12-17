@@ -47,6 +47,8 @@ export const ACTIVITIES_UNAVAILABLE_MESSAGE = "Activities database is not set up
 export const AGENDA_UNAVAILABLE_MESSAGE = "The agenda database is not available right now. Nothing was saved.";
 /** Fungsi RPC `recategorize_transactions` belum ada di database (migrasi 20261216000000 belum diterapkan pemilik). */
 export const RECATEGORIZE_UNAVAILABLE_MESSAGE = "Bulk recategorize is not set up in the database yet (migration 20261216000000 has not been applied). Nothing was changed.";
+/** Kolom `habits.goal_id` belum ada di database (migrasi 20261219000000 belum diterapkan pemilik). Baca = tanpa tautan, tulis tautan ditolak. */
+export const HABIT_GOAL_LINK_UNAVAILABLE_MESSAGE = "Linking habits to goals is not set up in the database yet (migration 20261219000000 has not been applied). Nothing was saved.";
 export const NOT_CONNECTED_MESSAGE = "This module is not saved to the database yet. Nothing was saved.";
 
 /** Pesan aman untuk pengguna dari error apa pun (hanya RepoError yang pesannya ditampilkan apa adanya). */

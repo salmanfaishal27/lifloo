@@ -61,6 +61,29 @@ describe("API v1 slice 2: authentication and origin", () => {
   });
 });
 
+describe("API v1: habit goalId", () => {
+  it("accepts a goal id on create, link/unlink (null) on patch, and returns it in the snapshot", async () => {
+    const s = setup();
+    const g = (await s.call("POST", "/goals", { name: "Fit", status: "Active", method: "milestone", dueDate: "" })).json.data;
+    const h = await s.call("POST", "/habits", { name: "Run", days: [1], target: "", kind: "bangun", goalId: g.id });
+    expect(h.status).toBe(201);
+    expect(h.json.data.goalId).toBe(g.id);
+    expect((await s.call("GET", "/life/snapshot")).json.data.habits[0].goalId).toBe(g.id);
+    const un = await s.call("PATCH", `/habits/${h.json.data.id}`, { goalId: null });
+    expect(un.status).toBe(200);
+    expect(un.json.data.goalId ?? null).toBeNull();
+    const bad = await s.call("PATCH", `/habits/${h.json.data.id}`, { goalId: GONE });
+    expect(bad.status).toBe(422); // unknown / archived goal: data rule, not a shape error
+    expect(bad.json.error.code).toBe("invalid");
+  });
+  it("create with null goalId is accepted and stores no link", async () => {
+    const s = setup();
+    const h = await s.call("POST", "/habits", { name: "Run", days: [1], target: "", kind: "bangun", goalId: null });
+    expect(h.status).toBe(201);
+    expect(h.json.data.goalId).toBeUndefined();
+  });
+});
+
 describe("API v1 slice 2: validation (400) and body limits", () => {
   it("rejects wrong types, unknown fields, bad dates, out-of-range values and empty patches with field messages", async () => {
     const s = setup();
@@ -69,6 +92,9 @@ describe("API v1 slice 2: validation (400) and body limits", () => {
       ["POST", "/habits", { name: "x", days: [9], target: "", kind: "bangun" }, "days[0]"],
       ["POST", "/habits", { name: "x", days: [1], target: "", kind: "build" }, "kind"],
       ["POST", "/habits", { name: "x", days: [1], target: "", kind: "bangun", owner_id: GONE }, "owner_id"],
+      ["POST", "/habits", { name: "x", days: [1], target: "", kind: "bangun", goalId: "nope" }, "goalId"],
+      ["POST", "/habits", { name: "x", days: [1], target: "", kind: "bangun", goalId: 5 }, "goalId"],
+      ["PATCH", `/habits/${GONE}`, { goalId: "" }, "goalId"],
       ["POST", "/checkins", { habitId: "nope", date: "2026-12-12" }, "habitId"],
       ["POST", "/checkins", { habitId: GONE, date: "2026-02-30" }, "date"],
       ["POST", "/goals", { name: "g", status: "Active", method: "milestone" }, "dueDate"],

@@ -1,5 +1,6 @@
 /**
  * Tabel data pemilik dalam URUTAN FK (induk dulu). Dipakai backup (dibaca terbalik) dan restore (urut ini).
+ * `goals` SEBELUM `habits`: `habits.goal_id` (migrasi 20261219000000) merujuk goals.
  * Tidak termasuk: `backup_runs` (log, dibuat ulang), `owner_allowlist` (konfigurasi akses, berisi email; diisi
  * pemilik lewat SQL saat menyiapkan proyek baru) dan tabel skema `auth`.
  */
@@ -11,12 +12,12 @@ export const TABLES = [
   "savings_goals",
   "transactions",
   "budgets",
-  "habits",
-  "habit_checkins",
   "goals",
   "milestones",
   "goal_logs",
   "goal_task_links",
+  "habits",
+  "habit_checkins",
   "tasks",
   "task_subtasks",
   "inbox_items",
@@ -48,6 +49,7 @@ export const FOREIGN_KEYS: [TableName, string, TableName][] = [
   ["transactions", "debt_id", "debts"],
   ["transactions", "savings_goal_id", "savings_goals"],
   ["budgets", "category_id", "categories"],
+  ["habits", "goal_id", "goals"],
   ["habit_checkins", "habit_id", "habits"],
   ["goals", "linked_account_id", "accounts"],
   ["milestones", "goal_id", "goals"],
