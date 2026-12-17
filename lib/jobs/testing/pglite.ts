@@ -53,6 +53,13 @@ export async function seedSample(db: PGlite, owner = OWNER): Promise<void> {
       ('00000000-0000-4000-8000-000000000b01', '${owner}', 'Catatan terbuka', false, null),
       ('00000000-0000-4000-8000-000000000b02', '${owner}', 'Catatan diproses', true, '00000000-0000-4000-8000-000000000d01');
     insert into public.profiles (owner_id, display_name) values ('${owner}', 'Pemilik Uji') on conflict (owner_id) do nothing;
+    -- Tautan habit -> goal (migrasi 20261219000000): satu ke goal aktif, satu ke goal terarsip (menguji urutan restore goals sebelum habits).
+    insert into public.goals (id, owner_id, name, method, status, archived_at) values
+      ('00000000-0000-4000-8000-0000000000e1', '${owner}', 'Goal lama terarsip', 'milestone', 'cancelled', '2026-11-01T00:00:00Z');
+    update public.habits set goal_id = (select id from public.goals where archived_at is null order by id limit 1)
+      where id = (select id from public.habits order by id limit 1);
+    update public.habits set goal_id = '00000000-0000-4000-8000-0000000000e1'
+      where id = (select id from public.habits order by id desc limit 1) and (select count(*) from public.habits) > 1;
   `);
 }
 

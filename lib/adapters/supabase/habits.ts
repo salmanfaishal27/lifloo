@@ -4,6 +4,8 @@
  *  - Hapus habit : selalu ARSIP (archived_at). Check-in riwayatnya TIDAK dihapus (removeAllForHabit = tidak melakukan apa-apa).
  *  - Check-in    : unik per habit+tanggal (constraint). `add` idempoten: check-in yang sudah ada dikembalikan apa adanya.
  *                  `remove` (batalkan) menghapus baris check-in itu (satu-satunya penghapusan yang diizinkan hak akses).
+ *  - Tautan goal: `goal_id` (migrasi 20261219000000). Bila kolom belum ada: baca tetap jalan (tanpa tautan), tulis yang menyentuh
+ *                  `goal_id` ditolak dengan NotConnectedError (pesan jelas). Goal harus ada dan belum diarsipkan.
  *  - Streak/adherence TIDAK disimpan: dihitung di lib/domain/habits.ts dari daftar check-in.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -22,6 +24,7 @@ const KIND_TO_DB: Record<Habit["kind"], string> = { bangun: "build", kurangi: "r
 function habitOf(r: Row): Habit {
   const days = Array.isArray(r.days) ? (r.days as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6).sort((a, b) => a - b) : [];
   const h: Habit = { id: asStr(r.id), name: asStr(r.name), days, target: asStr(r.target), kind: r.kind === "reduce" ? "kurangi" : "bangun" };
+  if (typeof r.goal_id === "string") h.goalId = r.goal_id;
   if (r.archived_at) h.archived = true;
   return h;
 }
@@ -48,6 +51,16 @@ export interface HabitDeps { today?: () => string }
 export function createSupabaseHabits(db: SupabaseClient, deps: HabitDeps = {}): Pick<Repositories, "habits" | "checkins"> {
   const today = deps.today ?? (() => todayInJakarta());
 
+  /** Nilai `goal_id` untuk ditulis: null melepas tautan; UUID harus menunjuk goal milik pemilik yang belum diarsipkan (RLS membatasi pemilik). */
+  async function goalIdForWrite(v: string | null): Promise<string | null> {
+    if (v === null) return null;
+    if (!isUuid(v)) throw new InvalidInputError("The selected goal was not found.");
+    const g = await db.from("goals").select("id").eq("id", v).is("archived_at", null).maybeSingle();
+    if (g.error) throw toRepoError(g.error, "habits.goal");
+    if (!g.data) throw new InvalidInputError("The selected goal was not found or is archived.");
+    return v;
+  }
+
   const habits: Repositories["habits"] = {
     async list() {
       const rows = await fetchAll<Row>((a, b) => db.from("habits").select("*").order("created_at").order("id").range(a, b), "habits.list");
@@ -60,7 +73,8 @@ export function createSupabaseHabits(db: SupabaseClient, deps: HabitDeps = {}): 
         days: assertDays(input.days), kind: assertKind(input.kind),
         ...(input.archived ? { archived_at: nowIso() } : {}),
       };
-      const created = await insertIdempotent(db, "habits", row, input.opId, (ex) => ex.name === row.name && ex.kind === row.kind);
+      if (input.goalId !== undefined && input.goalId !== null) row.goal_id = await goalIdForWrite(input.goalId);
+      const created = await insertIdempotent(db, "habits", row, input.opId, (ex) => ex.name === row.name && ex.kind === row.kind && (ex.goal_id ?? null) === (row.goal_id ?? null));
       return habitOf(created);
     },
     async update(id, patch) {
@@ -69,6 +83,7 @@ export function createSupabaseHabits(db: SupabaseClient, deps: HabitDeps = {}): 
       if (patch.target !== undefined) set.target = assertText(patch.target, "Target", { max: 120 });
       if (patch.days !== undefined) set.days = assertDays(patch.days);
       if (patch.kind !== undefined) set.kind = assertKind(patch.kind);
+      if (patch.goalId !== undefined) set.goal_id = await goalIdForWrite(patch.goalId);
       if (patch.archived !== undefined) set.archived_at = patch.archived ? nowIso() : null;
       return habitOf(await updateRow(db, "habits", id, set, "Habit"));
     },

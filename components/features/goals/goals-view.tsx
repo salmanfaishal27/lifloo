@@ -7,8 +7,8 @@ import { Icon } from "@/components/ui/icon";
 import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
-import { SelectField, TextAreaField, TextField, type Errors } from "@/components/modal/form";
-import { accountBalance, addDays, goalProgress, isValidDate, parseAmount, type Goal, type GoalStatus } from "@/lib/domain";
+import { SelectField, TextAreaField, TextField, useForm, type Errors } from "@/components/modal/form";
+import { accountBalance, addDays, goalHabitStats, goalProgress, goalProgressFromHabits, habitsForGoal, isValidDate, parseAmount, type Goal, type GoalStatus, type Habit } from "@/lib/domain";
 
 function StatusBadge({ s }: { s: GoalStatus }) {
   if (s === "Active") return <Badge kind="ok" icon="dot">Active</Badge>;
@@ -18,8 +18,32 @@ function StatusBadge({ s }: { s: GoalStatus }) {
   return <Badge kind="in" icon="clock">Planned</Badge>;
 }
 
+/** Pilih habit aktif yang ditautkan ke goal ini (tautan dibuat/dilepas saat Save). */
+function HabitPicker({ habits, goalId, goalNames }: { habits: Habit[]; goalId?: string; goalNames: Map<string, string> }) {
+  const f = useForm();
+  const sel = (f.values.hb as string[] | undefined) ?? [];
+  if (!habits.length) return null;
+  return (
+    <div className="fld">
+      <span className="lbl" id="hbl">Habits (optional)</span>
+      <div className="chips" role="group" aria-labelledby="hbl">
+        {habits.map((h) => {
+          const other = h.goalId && h.goalId !== goalId ? goalNames.get(h.goalId) : undefined;
+          return (
+            <label key={h.id} className="chk" style={{ minHeight: 44, border: "1px solid var(--bd2)", borderRadius: 10, padding: "0 10px" }}>
+              <input type="checkbox" checked={sel.includes(h.id)} onChange={(e) => f.set("hb", e.target.checked ? [...sel, h.id] : sel.filter((v) => v !== h.id))} />
+              {h.name}{other ? ` (now: ${other})` : ""}
+            </label>
+          );
+        })}
+      </div>
+      <span className="sub">Checked habits count toward this goal. A habit belongs to one goal at a time.</span>
+    </div>
+  );
+}
+
 export function GoalsView() {
-  const { data, today, repos, refresh, fmt } = useApp();
+  const { data, today, repos, refresh, fmt, checkinSet } = useApp();
   const dlg = useDialog();
   const toast = useToast();
   const [sel, setSel] = useState("");
@@ -31,11 +55,13 @@ export function GoalsView() {
 
   function goalDialog(id?: string) {
     const e0 = id ? data.goals.find((x) => x.id === id) : undefined;
+    const activeHabits = data.habits.filter((h) => !h.archived);
+    const goalNames = new Map(data.goals.map((x) => [x.id, x.name]));
     dlg.open({
       title: e0 ? "Edit goal" : "New goal", wide: true, submit: "Save",
       initial: e0
-        ? { n: e0.name, d: e0.description, cat: e0.category, st: e0.status, due: e0.dueDate, method: e0.method, target: String(e0.target ?? ""), unit: e0.unit ?? "", cur: String(e0.current ?? 0) }
-        : { n: "", d: "", cat: "Finance", st: "Active", due: addDays(today, 365), method: "milestone", target: "", unit: "", cur: "0" },
+        ? { n: e0.name, d: e0.description, cat: e0.category, st: e0.status, due: e0.dueDate, method: e0.method, target: String(e0.target ?? ""), unit: e0.unit ?? "", cur: String(e0.current ?? 0), hb: habitsForGoal(data.habits, e0.id).map((h) => h.id) }
+        : { n: "", d: "", cat: "Finance", st: "Active", due: addDays(today, 365), method: "milestone", target: "", unit: "", cur: "0", hb: [] },
       render: (f) => (
         <>
           <TextField name="n" label="Goal name" req />
@@ -57,6 +83,7 @@ export function GoalsView() {
               <TextField name="cur" label="Current value" num />
             </>
           )}
+          <HabitPicker habits={activeHabits} goalId={e0?.id} goalNames={goalNames} />
         </>
       ),
       onSubmit: async (d) => {
@@ -73,6 +100,7 @@ export function GoalsView() {
           if (isNaN(cu) || cu < 0) e.cur = "Current value must be 0 or more.";
         }
         if (Object.keys(e).length) return e;
+        let goalIdForHabits = e0?.id ?? "";
         const rec: Partial<Goal> = { name: String(d.n).trim(), description: String(d.d).trim(), category: String(d.cat), status: d.st as GoalStatus, dueDate: String(d.due), method: d.method as Goal["method"] };
         if (measured) { rec.target = tg; rec.unit = String(d.unit).trim(); rec.current = cu; }
         if (e0) {
@@ -80,6 +108,14 @@ export function GoalsView() {
         } else {
           const created = await repos.goals.create({ ...(rec as Omit<Goal, "id" | "milestones" | "log">), milestones: [], log: [[today, "Goal created"]] });
           setSel(created.id);
+          goalIdForHabits = created.id;
+        }
+        // Link / unlink habits (only the ones whose link actually changes are written).
+        const want = new Set(([] as string[]).concat(d.hb ?? []));
+        for (const h of activeHabits) {
+          const linkedHere = h.goalId === goalIdForHabits;
+          if (want.has(h.id) && !linkedHere) await repos.habits.update(h.id, { goalId: goalIdForHabits });
+          else if (!want.has(h.id) && linkedHere) await repos.habits.update(h.id, { goalId: null });
         }
         await refresh();
         toast("Goal saved");
@@ -142,6 +178,8 @@ export function GoalsView() {
     }
     const p = progress(g);
     const linked = data.tasks.filter((t) => t.goalId === g.id);
+    const hs = goalHabitStats(data.habits, g.id, checkinSet, today);
+    const fromHabits = goalProgressFromHabits(hs);
     return (
       <section className="w" aria-label="Goal details">
         <div className="wh"><div><h2>{g.name}</h2><p>{g.category} · target {fmt(g.dueDate)}</p></div><StatusBadge s={g.status} /></div>
@@ -184,8 +222,17 @@ export function GoalsView() {
         <div className="chips">
           {linked.map((t) => <span className="chip" key={t.id}><Icon name="tasks" size={12} /> {t.title}</span>)}
           {g.id === "g3" && <span className="chip"><Icon name="flame" size={12} /> Exercise 30 min</span>}
-          {!linked.length && g.id !== "g3" && <span className="sub">No linked tasks or habits yet.</span>}
+          {!linked.length && !hs.habits.length && g.id !== "g3" && <span className="sub">No linked tasks or habits yet.</span>}
         </div>
+        {hs.habits.length > 0 && (
+          <>
+            <h3 style={{ fontSize: 14, margin: "14px 0 4px" }}>Habits</h3>
+            <div className="chips">
+              {hs.habits.map((h) => <span className="chip" key={h.id}><Icon name="flame" size={12} /> {h.name}</span>)}
+            </div>
+            {fromHabits && <p className="sub" style={{ marginTop: 6 }}>Habit consistency, last 30 days: {fromHabits.pct}% ({fromHabits.label}) · best streak {hs.bestStreak}. This does not change the goal progress above.</p>}
+          </>
+        )}
         <h3 style={{ fontSize: 14, margin: "14px 0 4px" }}>Change history (Should)</h3>
         <div className="list">
           {g.log.map((l, i) => <div className="li" key={i}><span className="sub" style={{ width: 92 }}>{fmt(l[0])}</span><span className="t">{l[1]}</span></div>)}
@@ -219,6 +266,7 @@ export function GoalsView() {
                 <span className="sub" style={{ margin: "4px 0 8px", display: "block" }}>{x.category} · target {fmt(x.dueDate)}</span>
                 <span className="bar" style={{ display: "block" }}><i style={{ width: `${p.pct}%`, display: "block" }} /></span>
                 <span className="sub" style={{ display: "block", marginTop: 5 }}>{p.pct}% · {p.label}</span>
+                {habitsForGoal(data.habits, x.id).length > 0 && <span className="sub" style={{ display: "block", marginTop: 3 }}>{habitsForGoal(data.habits, x.id).length} habit{habitsForGoal(data.habits, x.id).length === 1 ? "" : "s"} linked</span>}
               </button>
             );
           })}

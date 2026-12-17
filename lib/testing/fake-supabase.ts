@@ -23,6 +23,8 @@ export interface FakeOptions {
   today?: string;
   /** Nama tabel yang dianggap BELUM ADA (migrasi belum diterapkan): select/insert/update memberi PGRST205, rpc memberi PGRST202. */
   missingTables?: string[];
+  /** Kolom yang dianggap BELUM ADA per tabel (migrasi belum diterapkan), mis. { habits: ["goal_id"] }: insert/update yang menyentuhnya memberi PGRST204. */
+  missingColumns?: Record<string, string[]>;
 }
 export const FAKE_USER = "11111111-1111-4111-8111-111111111111";
 
@@ -80,6 +82,7 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       if (!row.name || String(row.name).trim().length < 1 || String(row.name).length > 120) return err("23514", "check habits name");
       if (!Array.isArray(days) || days.length < 1 || days.length > 7 || days.some((d) => d < 0 || d > 6)) return err("23514", "check habits days");
       if (row.kind !== "build" && row.kind !== "reduce") return err("23514", "check habits kind");
+      if (row.goal_id && !tbl("goals").some((g) => g.id === row.goal_id && g.owner_id === row.owner_id)) return err("23503", "habits_goal_owner_fk");
     }
     if (table === "habit_checkins") {
       if (!tbl("habits").some((h) => h.id === row.habit_id)) return err("23503", "habit");
@@ -303,6 +306,11 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
       const forced = opts.failOn?.[`${this.table}.${this.op}`];
       if (forced) return { data: null, error: forced };
       if (opts.missingTables?.includes(this.table)) return { data: null, error: err("PGRST205", `Could not find the table 'public.${this.table}' in the schema cache`) };
+      if (this.op !== "select" && opts.missingColumns?.[this.table]) {
+        const keys = (Array.isArray(this.payload) ? (this.payload as Row[]) : [this.payload as Row]).flatMap((p) => Object.keys(p ?? {}));
+        const col = opts.missingColumns[this.table].find((c) => keys.includes(c));
+        if (col) return { data: null, error: err("PGRST204", `Could not find the '${col}' column of '${this.table}' in the schema cache`) };
+      }
       if (this.op !== "select") writes.push({ table: this.table, op: this.op, payload: this.payload });
       const visible = (r: Row) => r.owner_id === FAKE_USER && this.filters.every((f) => f(r));
       if (this.op === "select") {

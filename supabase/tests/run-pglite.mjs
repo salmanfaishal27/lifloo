@@ -284,7 +284,7 @@ await as("authenticated", OTHER, async () => {
   await db.exec("alter table public.bills enable trigger bills_validate_trg");
 }
 {
-  const cons = await q(`select conname, convalidated from pg_constraint where contype='f' and conname like '%\\_owner\\_fk' and conrelid::regclass::text not in ('tasks','task_subtasks','inbox_items')`);
+  const cons = await q(`select conname, convalidated from pg_constraint where contype='f' and conname like '%\\_owner\\_fk' and conrelid::regclass::text not in ('tasks','task_subtasks','inbox_items') and conname <> 'habits_goal_owner_fk'`);
   eq("10 FK komposit terpasang", cons.length, 10);
   eq("semua FK komposit tervalidasi pada data bersih", cons.filter((c) => !c.convalidated).length, 0);
 }
@@ -1030,6 +1030,50 @@ console.log("== Agenda (Phase 10 batch 1): agenda_items dipakai aplikasi tanpa m
     await expectErr("anon tak bisa INSERT agenda_items", "42501", () => q("insert into public.agenda_items(owner_id,item_date,title) values ($1,'2026-12-20','x')", [OWNER]));
   });
   eq("judul pemilik tak berubah oleh owner lain", (await q("select title from public.agenda_items where id = $1", [AG1]))[0].title, "Dentist 2");
+}
+
+console.log("== migrasi 20261219000000: habits.goal_id (Phase 10 batch 8) ==");
+{
+  const MIG = readFileSync(join(sdir, "migrations/20261219000000_habit_goal_link.sql"), "utf8");
+  const col = (await q("select data_type, is_nullable from information_schema.columns where table_schema='public' and table_name='habits' and column_name='goal_id'"))[0];
+  eq("habits.goal_id uuid, nullable", col, { data_type: "uuid", is_nullable: "YES" });
+  eq("FK komposit (goal_id, owner_id) -> goals, ON DELETE RESTRICT",
+    (await q("select confdeltype::text d, pg_get_constraintdef(oid) def from pg_constraint where conname='habits_goal_owner_fk'")).map((r) => [r.d, /FOREIGN KEY \(goal_id, owner_id\) REFERENCES (public\.)?goals\(id, owner_id\)/i.test(r.def)]), [["r", true]]);
+  eq("indeks parsial habits_goal ada", (await q("select indexdef from pg_indexes where indexname='habits_goal'"))[0].indexdef.includes("WHERE (goal_id IS NOT NULL)"), true);
+  const before = await q("select id, name, goal_id, updated_at::text u from public.habits order by id");
+  ok(`${before.length} habit lama ada; semuanya tanpa tautan`);
+  eq("habit yang sudah ada tidak punya tautan setelah migrasi", before.filter((h) => h.goal_id !== null).length, 0);
+  await db.exec(MIG); await db.exec(MIG);
+  eq("menjalankan ulang migrasi tidak mengubah data habit", await q("select id, name, goal_id, updated_at::text u from public.habits order by id"), before);
+
+  const HG1 = "00000000-0000-4000-8000-00000000a801", HG2 = "00000000-0000-4000-8000-00000000a802", HH = "00000000-0000-4000-8000-00000000a811", HB = "00000000-0000-4000-8000-00000000a8b1";
+  await as("authenticated", OWNER, async () => {
+    await q("insert into public.goals(id,name,method) values ($1,'Fit','milestone'),($2,'Read','milestone')", [HG1, HG2]);
+    await q("insert into public.habits(id,name) values ($1,'Run')", [HH]);
+    eq("habit baru tanpa tautan = NULL", (await q("select goal_id from public.habits where id=$1", [HH]))[0].goal_id, null);
+    eq("tautkan ke goal sendiri", (await q("update public.habits set goal_id=$2 where id=$1 returning goal_id", [HH, HG1]))[0].goal_id, HG1);
+    eq("pindahkan ke goal lain", (await q("update public.habits set goal_id=$2 where id=$1 returning goal_id", [HH, HG2]))[0].goal_id, HG2);
+    await expectErr("tautan ke goal yang tidak ada ditolak (FK)", "23503", () => q("update public.habits set goal_id=$2 where id=$1", [HH, "00000000-0000-4000-8000-00000000a8ff"]));
+    await expectErr("goal pemilik lain tak bisa dirujuk (insert)", "23503", () => q("insert into public.habits(name,goal_id) values ('x',$1)", [B.goal]));
+    await expectErr("goal pemilik lain tak bisa dirujuk (update)", "23503", () => q("update public.habits set goal_id=$2 where id=$1", [HH, B.goal]));
+    await q("update public.habits set goal_id=$2 where id=$1", [HH, HG1]);
+    eq("goal diarsipkan: baris & tautan tetap utuh (FK tidak terpicu)", (await q("update public.goals set archived_at=now() where id=$1 returning 1 x", [HG1])).length, 1);
+    eq("habit masih menunjuk goal terarsip", (await q("select goal_id from public.habits where id=$1", [HH]))[0].goal_id, HG1);
+    eq("lepas tautan (NULL)", (await q("update public.habits set goal_id=null where id=$1 returning goal_id", [HH]))[0].goal_id, null);
+    await q("update public.habits set goal_id=$2 where id=$1", [HH, HG2]);
+    await q("insert into public.habits(id,name,goal_id) values ($1,'Book',$2)", [HB, HG2]);
+    eq("banyak habit per goal", (await q("select count(*)::int n from public.habits where goal_id=$1", [HG2]))[0].n, 2);
+  });
+  await expectErr("hapus goal yang masih ditautkan habit ditolak (RESTRICT, jalur superuser)", "23001", () => db.exec(`delete from public.goals where id='${HG2}'`));
+  eq("hak habits tidak berubah: authenticated select/insert/update ya, delete TIDAK",
+    (await q("select has_table_privilege('authenticated','public.habits','select') s, has_table_privilege('authenticated','public.habits','insert') i, has_table_privilege('authenticated','public.habits','update') u, has_table_privilege('authenticated','public.habits','delete') d, has_table_privilege('anon','public.habits','select') a"))[0],
+    { s: true, i: true, u: true, d: false, a: false });
+  await as("authenticated", OTHER, async () => {
+    eq("owner lain tak melihat habit/tautan pemilik", (await q("select count(*)::int n from public.habits where id=$1", [HH]))[0].n, 0);
+    eq("owner lain tak bisa mengubah tautan habit pemilik (RLS)", (await q("update public.habits set goal_id=null where id=$1 returning 1 x", [HH])).length, 0);
+  });
+  await as("anon", null, async () => { await expectErr("anon tak bisa SELECT habits", "42501", () => q("select goal_id from public.habits")); });
+  eq("habit pemilik tetap tertaut ke goal 2 setelah percobaan owner lain", (await q("select goal_id from public.habits where id=$1", [HH]))[0].goal_id, HG2);
 }
 
 console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat supabase/README.md 'Staging test checklist') ==");
