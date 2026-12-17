@@ -3,9 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { Alert, Empty, PageHead, Stat, Widget } from "@/components/ui/blocks";
+import { Alert, Empty, PageHead, Stat, Tabs, Widget } from "@/components/ui/blocks";
 import { Metric } from "@/components/ui/metric";
 import { useApp } from "@/components/providers/app-provider";
+import { ReviewView } from "./review-view";
 import {
   accountBalance, addDays, adherenceInRange, diffDays, goalProgress, inRange, isOverdue, isValidDate, moodAverage, prevMonth, rp, sumByKind,
   type DateRange,
@@ -16,6 +17,16 @@ type SrcKey = "tx" | "task" | "hab" | "goal" | "jr";
 const NAMES: Record<SrcKey, string> = { tx: "Transactions", task: "Tasks", hab: "Habits", goal: "Goals", jr: "Journal" };
 
 export function InsightsView() {
+  const [tab, setTab] = useState<"summary" | "review">("summary");
+  return (
+    <>
+      <Tabs label="Insights views" value={tab} onChange={setTab} tabs={[{ key: "summary", label: "Summary" }, { key: "review", label: "Review" }]} />
+      {tab === "review" ? <ReviewView /> : <SummaryView />}
+    </>
+  );
+}
+
+function SummaryView() {
   const { data, today, month, fmt, checkinSet } = useApp();
   const [rk, setRk] = useState<RangeKey>("bulan");
   const [custom, setCustom] = useState<[string, string]>([`${month}-01`, today]);
