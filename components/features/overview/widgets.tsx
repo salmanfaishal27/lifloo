@@ -390,7 +390,7 @@ export function BriefingWidget() {
         <Metric label="Habit check-ins" value={`${hd} / ${sched.length}`} pct={sched.length ? (hd / sched.length) * 100 : 0} />
         <Metric label="Inbox processed" value={`${id} / ${data.inbox.length}`} pct={data.inbox.length ? (id / data.inbox.length) * 100 : 0} />
       </div>
-      <div className="card" style={{ marginTop: 12, fontSize: 12.5, color: "#cfc6da" }}>Pick three outcomes that make today meaningful. Protect their time before adding other tasks.</div>
+      <div className="card" style={{ marginTop: 12, fontSize: 12.5, color: "#e4e2d8" }}>Pick three outcomes that make today meaningful. Protect their time before adding other tasks.</div>
     </>
   );
 }

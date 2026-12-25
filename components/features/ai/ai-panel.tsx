@@ -46,7 +46,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   }
 
   if (loadErr) return <div className="al" role="alert"><Icon name="alert" size={16} /><div>{loadErr}</div></div>;
-  if (!status) return <p role="status" style={{ color: "#d9d1e4" }}>Loading…</p>;
+  if (!status) return <p role="status" style={{ color: "#e4e2d8" }}>Loading…</p>;
   const on = aiConsented(prefs);
   const reconsent = prefs.aiEnabled && prefs.aiScope.tx && !on;
 
@@ -62,8 +62,8 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     return (
       <>
         <div className="al inf"><Icon name="lock" size={16} /><div><b>Off.</b> No data is sent to any service.{reconsent ? " The AI provider changed, so please read the notice below and confirm again before anything is sent." : ""}</div></div>
-        <p style={{ color: "#d9d1e4", margin: "10px 0" }}>{AI_DISCLOSURE}</p>
-        <p style={{ color: "#d9d1e4", margin: "10px 0" }}>Cleaning removes long numbers, emails and phone numbers from transaction notes, and you can choose &quot;Summary only&quot; to leave notes out.</p>
+        <p style={{ color: "#e4e2d8", margin: "10px 0" }}>{AI_DISCLOSURE}</p>
+        <p style={{ color: "#e4e2d8", margin: "10px 0" }}>Cleaning removes long numbers, emails and phone numbers from transaction notes, and you can choose &quot;Summary only&quot; to leave notes out.</p>
         {err && <div className="al" role="alert"><Icon name="alert" size={16} /><div>{err}</div></div>}
         <div className="df" style={{ marginTop: 12 }}>
           <button type="button" className="btn" onClick={onClose}>Close</button>

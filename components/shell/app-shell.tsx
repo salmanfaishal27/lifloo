@@ -2,10 +2,9 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { BottomNav } from "./bottom-nav";
 import { DataModeNotice } from "./data-mode-notice";
+import { Dock } from "./dock";
 import { Header } from "./header";
-import { Sidebar } from "./sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
@@ -21,12 +20,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a>
-      <Sidebar />
       <div className="wrap">
         <Header />
         <main id="main" ref={main} tabIndex={-1} style={{ outline: "none" }}><DataModeNotice />{children}</main>
       </div>
-      <BottomNav />
+      <Dock />
     </>
   );
 }

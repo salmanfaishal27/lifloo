@@ -58,7 +58,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const confirm = useCallback<DialogApi["confirm"]>((title, message, label, onConfirm) => {
     open({
       title, submit: label, danger: true,
-      render: () => <p style={{ marginBottom: 14, color: "#d9d1e4" }}>{message}</p>,
+      render: () => <p style={{ marginBottom: 14, color: "#e4e2d8" }}>{message}</p>,
       onSubmit: async () => { await onConfirm(); },
     });
   }, [open]);

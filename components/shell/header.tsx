@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/ui/icon";
@@ -126,6 +127,7 @@ export function Header() {
           <Icon name="bell" size={18} />{notifs.length > 0 && <span className="dot">{notifs.length}</span>}
         </button>
         <button type="button" className="avatar" aria-label="Account menu" aria-haspopup="true" aria-expanded={pop === "user"} onClick={() => togglePop("user")}>{displayName.charAt(0).toUpperCase()}</button>
+        {slug !== "overview" && <Link prefetch={false} href="/overview" className="ib close" aria-label={`Close ${cur.label} and go to Overview`}><Icon name="x" size={18} /></Link>}
         {pop === "qc" && (
           <div className="pop" role="menu">
             <h3>QUICK ADD</h3>

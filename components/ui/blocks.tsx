@@ -1,9 +1,9 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Icon, type IconName } from "./icon";
 
-export function Widget({ title, sub, className = "", children, grip = false, right }: { title: string; sub?: string; className?: string; children: ReactNode; grip?: boolean; right?: ReactNode }) {
+export function Widget({ id, title, sub, className = "", children, grip = false, right }: { id?: string; title: string; sub?: string; className?: string; children: ReactNode; grip?: boolean; right?: ReactNode }) {
   return (
-    <section className={`w ${className}`} aria-label={title}>
+    <section id={id} className={`w ${className}`} aria-label={title}>
       <div className="wh">
         <div><h2>{title}</h2>{sub && <p>{sub}</p>}</div>
         {right}

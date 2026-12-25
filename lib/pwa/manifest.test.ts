@@ -50,7 +50,7 @@ describe("PWA manifest", () => {
   });
 
   it("warna latar dan tema sama dengan tema gelap aplikasi", () => {
-    expect(m.background_color).toBe("#100d18");
-    expect(m.theme_color).toBe("#100d18");
+    expect(m.background_color).toBe("#14150f");
+    expect(m.theme_color).toBe("#14150f");
   });
 });

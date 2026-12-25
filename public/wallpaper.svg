@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f9db8"/><stop offset=".5" stop-color="#dfe6c4"/></linearGradient>
+<linearGradient id="far" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9bd62"/><stop offset="1" stop-color="#4f7034"/></linearGradient>
+<linearGradient id="mid" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#c3d35a"/><stop offset=".55" stop-color="#5f8a2b"/><stop offset="1" stop-color="#2c4a1a"/></linearGradient>
+<linearGradient id="near" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fb23a"/><stop offset=".5" stop-color="#3f6620"/><stop offset="1" stop-color="#16280e"/></linearGradient>
+<radialGradient id="sun" cx=".78" cy=".22" r=".5"><stop offset="0" stop-color="#fff3bd" stop-opacity=".9"/><stop offset="1" stop-color="#fff3bd" stop-opacity="0"/></radialGradient>
+<pattern id="fl" width="97" height="61" patternUnits="userSpaceOnUse"><circle cx="11" cy="13" r="2.2" fill="#fbf8dc"/><circle cx="63" cy="41" r="1.6" fill="#fbf8dc"/><circle cx="38" cy="55" r="1.2" fill="#f4e27a"/></pattern>
+</defs>
+<rect width="1600" height="1000" fill="url(#sky)"/>
+<rect width="1600" height="1000" fill="url(#sun)"/>
+<path fill="url(#far)" d="M0 390C220 300 420 250 650 320S1080 450 1320 330C1450 270 1540 270 1600 290V1000H0Z"/>
+<path fill="url(#mid)" d="M0 210C190 190 380 320 620 450S1090 560 1330 500 1540 450 1600 470V1000H0Z"/>
+<path fill="url(#near)" d="M0 720C260 590 520 640 800 730S1300 760 1600 610V1000H0Z"/>
+<path fill="url(#fl)" opacity=".55" d="M0 760C260 640 520 690 800 770S1300 800 1600 670V1000H0Z"/>
+</svg>

@@ -22,7 +22,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "LIFLOO", statusBarStyle: "black" },
   formatDetection: { telephone: false },
 };
-export const viewport: Viewport = { themeColor: "#100d18", colorScheme: "dark" };
+export const viewport: Viewport = { themeColor: "#14150f", colorScheme: "dark" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

@@ -17,7 +17,7 @@ export function TxRow({ t }: { t: Transaction }) {
   const sign = t.kind === "income" ? "+" : t.kind === "expense" ? "−" : "⇄";
   return (
     <div className="li">
-      <span style={{ width: 34, height: 34, borderRadius: 11, background: "#251d31", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ac2)", flex: "none" }}>
+      <span style={{ width: 34, height: 34, borderRadius: 11, background: "rgba(255,255,255,.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ac2)", flex: "none" }}>
         <Icon name={tr ? "swap" : t.kind === "income" ? "trend" : "wallet"} size={17} />
       </span>
       <div className="grow">

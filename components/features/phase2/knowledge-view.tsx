@@ -49,7 +49,7 @@ export function KnowledgeView() {
       <div className="g">
         {l.map((n) => (
           <Widget key={n.id} title={n.title} sub={fmt(n.date)}>
-            <p style={{ color: "#ddd5e8", marginBottom: 10 }}>{n.text}</p>
+            <p style={{ color: "#e4e2d8", marginBottom: 10 }}>{n.text}</p>
             <div className="chips">{n.tags.map((t) => <span className="chip" key={t}>#{t}</span>)}</div>
             <div style={{ marginTop: "auto", paddingTop: 10 }}>
               <button type="button" className="btn sm dng" onClick={() => dlg.confirm("Delete note?", <><b>{n.title}</b> will be permanently deleted.</>, "Delete", async () => { await repos.notes.remove(n.id); await refresh(); })}>

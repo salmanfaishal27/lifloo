@@ -41,7 +41,7 @@ export function JournalView() {
         {l.map((j) => (
           <section className="w" key={j.id} aria-label={j.title || "Journal entry"}>
             <div className="wh"><div><h2>{j.title || "(untitled)"}</h2><p>{DAY_NAMES[dayOfWeek(j.date)]}, {fmt(j.date)}</p></div><MoodBadge mood={j.mood} /></div>
-            <p style={{ color: "#ddd5e8", marginBottom: 10 }}>{j.text}</p>
+            <p style={{ color: "#e4e2d8", marginBottom: 10 }}>{j.text}</p>
             <div className="chips" style={{ marginBottom: 10 }}>{j.tags.map((t) => <span className="chip" key={t}>#{t}</span>)}</div>
             <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
               <button type="button" className="btn sm" onClick={() => journalDialog(j.id)}><Icon name="edit" size={14} /> Edit</button>

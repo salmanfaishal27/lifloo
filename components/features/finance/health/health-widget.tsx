@@ -32,7 +32,7 @@ export function FinancialHealthWidget() {
           return (
             <div className="li" key={k}>
               <div className="grow"><div className="t">{INDICATOR_NAMES[k]}</div></div>
-              <span className="sub" style={{ color: "#e6dff0" }}>{indicatorValue(report, k)}</span>
+              <span className="sub" style={{ color: "#e4e2d8" }}>{indicatorValue(report, k)}</span>
               <Badge kind={STATUS_UI[st].kind} icon={STATUS_UI[st].icon}>{STATUS_UI[st].label}</Badge>
             </div>
           );

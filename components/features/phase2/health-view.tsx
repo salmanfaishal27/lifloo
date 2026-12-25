@@ -78,11 +78,11 @@ export function HealthView() {
         <Widget title="Weight trend" sub="Last 6 measurements (kg)">
           {!w.length ? <p className="sub">No weight entries yet.</p> : (
           <svg viewBox="0 0 300 90" width="100%" role="img" aria-label={`Weight went from ${w[0][1]} to ${w[w.length - 1][1]} kg`}>
-            <polyline fill="none" stroke="#c7a7ef" strokeWidth="2.5" points={pts.map((p) => p.join(",")).join(" ")} />
+            <polyline fill="none" stroke="var(--ac2)" strokeWidth="2.5" points={pts.map((p) => p.join(",")).join(" ")} />
             {pts.map((p, i) => (
               <g key={i}>
-                <circle cx={p[0]} cy={p[1]} r="4" fill="#1b1723" stroke="#c7a7ef" strokeWidth="2" />
-                <text x={p[0]} y={p[1] - 8} fill="#aaa1b5" fontSize="9" textAnchor="middle">{w[i][1]}</text>
+                <circle cx={p[0]} cy={p[1]} r="4" fill="var(--bg)" stroke="var(--ac2)" strokeWidth="2" />
+                <text x={p[0]} y={p[1] - 8} fill="var(--mu)" fontSize="9" textAnchor="middle">{w[i][1]}</text>
               </g>
             ))}
           </svg>
