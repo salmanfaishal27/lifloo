@@ -119,3 +119,16 @@ Batas (halaman resmi limits, 2026-11-25, lihat DATA-ARCHITECTURE §5.1): **CPU 1
 Angka gzip < 3 MiB → muat di batas terkompresi Free versi OpenNext **dan** jauh di bawah 64 MiB. Ukur ulang setelah menambah dependensi (Supabase, dll.): `npm run build:cf && npx wrangler deploy --dry-run --outdir .wrangler/dry-run` (CI mencatat ini di setiap run).
 
 **Mengukur CPU (belum bisa dari sini)**: waktu CPU hanya bermakna di Cloudflare/preview ber-workerd. Langkah: deploy ke **staging**, buka tiap halaman, lalu Dashboard → Worker → Observability/Metrics → *CPU time* (p50/p99), atau `npx wrangler tail --env staging` dan lihat `cpuTime` per request. Bila sering `Exceeded CPU` (>10 ms) → pertimbangkan paket Workers berbayar (cek harga resmi). Putuskan setelah pengukuran nyata.
+
+## Google Calendar di Overview (opsional, baca-saja)
+
+Widget **Monthly Grid** menampilkan acara satu Google Calendar. Tanpa secret ini fitur tidak terlihat. Acara baru tetap dibuat di Google Calendar; LIFLOO tidak menulis apa pun, tidak menyimpannya di database, dan tidak mengirimnya ke MCP atau fitur AI.
+
+1. Buka calendar.google.com di komputer, ikon gir > **Settings**, pilih kalender Anda di "Settings for my calendars".
+2. Di bagian **Integrate calendar**, salin **Secret address in iCal format** (diawali `https://calendar.google.com/`). Perlakukan seperti kata sandi: siapa pun yang memegangnya bisa membaca kalender. Bila bocor, tekan **Reset** di halaman yang sama lalu ganti secretnya.
+3. Buka dash.cloudflare.com > **Workers & Pages** > `lifloo` > **Settings** > **Variables and Secrets** > **Add**.
+4. Pilih tipe **Secret**, bukan Text (variabel teks dari dashboard ditimpa saat deploy berikutnya). Nama: `GOOGLE_CALENDAR_ICS_URL`. Tempel alamatnya, lalu **Deploy**.
+
+Alternatif lewat terminal (nilai diketik di prompt): `npx wrangler secret put GOOGLE_CALENDAR_ICS_URL`.
+
+`wrangler deploy` dari workflow hanya meneruskan `--var DATA_MODE` dan tidak menghapus secret. Feed disimpan di memori paling lama 5 menit; Google sendiri bisa terlambat memperbarui feed. Batas ukuran feed 5 MB.

@@ -450,3 +450,9 @@ body { background: none; }
   .pg .sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .pg:not(:has(button, a)) { margin: 0; }
 }
+/* ===== Google Calendar di Monthly Grid: lingkaran hijau (acara LIFLOO = belah ketupat biru) ===== */
+.cd em, .gcal-head em { width: 7px; height: 7px; border-radius: 99px; background: var(--ok); }
+.cd em { position: absolute; top: 5px; right: 5px; }
+.gcal-head { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; font-size: 13px; font-weight: 600; }
+.gcal-time { width: 76px; flex: none; }
+.sub .ico { display: inline-block; }

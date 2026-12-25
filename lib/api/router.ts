@@ -17,6 +17,7 @@ import { agendaRoutes } from "./agenda";
 import { debtRoutes } from "./debts";
 import { aiRoutes, type AiRuntime } from "./ai";
 import { workRoutes } from "./work";
+import { calendarRoutes, type CalendarRuntime } from "./calendar";
 import type { WorkRuntime } from "../notion/sync";
 import { validateWorkSettings } from "../notion/work";
 import { windowStartFor } from "../domain/history";
@@ -37,6 +38,8 @@ export interface ApiContext {
   ai?: AiRuntime;
   /** Daftar kerja Notion (baca-saja; opsional; tanpa ini /work/* = 503). */
   work?: WorkRuntime;
+  /** Google Calendar baca-saja (opsional; lihat lib/api/calendar.ts). */
+  calendar?: CalendarRuntime;
 }
 export interface ApiDeps {
   /** null = tidak ada sesi valid (401). Melempar = layanan tidak tersedia (503). */
@@ -232,6 +235,7 @@ const routes: Route[] = [
   ...debtRoutes,
   ...aiRoutes,
   ...workRoutes,
+  ...calendarRoutes,
   ...lifeRoutes,
   ...activitiesRoutes,
   ...agendaRoutes,

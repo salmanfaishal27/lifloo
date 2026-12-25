@@ -19,7 +19,8 @@ async function getContext(): Promise<ApiContext | null> {
   const { settings, ...finance } = createSupabaseSlice(client);
   return { userId, finance, settings, life: createSupabaseLife(client), activities: createSupabaseActivities(client),
     ai: { usage: createSupabaseAiUsage(client), env: () => ({ ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL }) },
-    work: { env: () => ({ NOTION_API_KEY: process.env.NOTION_API_KEY, NOTION_DATABASE_ID: process.env.NOTION_DATABASE_ID }) } };
+    work: { env: () => ({ NOTION_API_KEY: process.env.NOTION_API_KEY, NOTION_DATABASE_ID: process.env.NOTION_DATABASE_ID }) },
+    calendar: { url: () => process.env.GOOGLE_CALENDAR_ICS_URL, isOwner: async () => (await client.rpc("is_owner")).data === true } };
 }
 
 export const productionApiDeps: ApiDeps = { getContext };
