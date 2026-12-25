@@ -34,7 +34,7 @@ export function AiAnalysisCard() {
   const [result, setResult] = useState<Reply | null>(null);
   const [remaining, setRemaining] = useState<{ hour: number; day: number } | null>(null);
 
-  useEffect(() => { setResult(loadAnalysis(ls())); }, []);
+  useEffect(() => { if (!showcase) setResult(loadAnalysis(ls())); }, [showcase]);
   useEffect(() => { if (showcase) return; api.call<Status>("GET", "/ai/status").then((s) => { setStatus(s); setStatusErr(""); }, (e) => setStatusErr(userMessage(e))); }, [api, showcase, prefs.aiEnabled, prefs.aiScope.tx, prefs.aiConsent]);
 
   const on = aiConsented(prefs);

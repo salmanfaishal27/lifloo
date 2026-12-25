@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { resetShowcase } from "@/lib/showcase/store";
 
-/** Penanda demo publik di atas header: data contoh, reset, dan tombol masuk (tampilan saja). */
+/** Penanda demo di atas header, selalu terlihat (sticky) supaya pemilik tidak mengira demo adalah datanya. */
 export function ShowcaseBar() {
   const { showcase } = useApp();
   const dlg = useDialog();
+  const path = usePathname();
   if (!showcase) return null;
   const reset = () => dlg.open({
     title: "Reset the demo?", submit: "Reset demo",
@@ -19,9 +21,9 @@ export function ShowcaseBar() {
   return (
     <div className="demo" role="note" aria-label="Demo information">
       <Badge kind="wn">Demo data</Badge>
-      <span className="demo-t">Everything here is invented.<span className="demo-x"> Your changes stay in this browser.</span></span>
+      <span className="demo-t"><span className="demo-x">Everything here is invented. Your changes stay in this browser.</span></span>
       <button type="button" className="btn sm" onClick={reset}>Reset</button>
-      <Link prefetch={false} href="/login" className="btn sm pri">Log in</Link>
+      <Link prefetch={false} href={`/login?next=${encodeURIComponent(path)}`} className="btn sm pri">Log in</Link>
     </div>
   );
 }

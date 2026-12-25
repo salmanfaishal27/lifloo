@@ -9,7 +9,8 @@ import {
 import { mergeLayout } from "@/lib/domain/layout";
 import { createMemoryRepositories } from "@/lib/adapters/memory";
 import { loadSnapshot, type Repositories } from "@/lib/repositories";
-import { loadShowcase, saveShowcase } from "@/lib/showcase/store";
+import { SIGNED_OUT_KEY } from "@/lib/auth/client";
+import { browserStorage, loadShowcase, saveShowcase } from "@/lib/showcase/store";
 import { unhandledRepoMessage } from "@/lib/repositories/errors";
 import { useToast } from "./toast";
 
@@ -98,10 +99,20 @@ export function AppProvider({ children, mode = "memory", implicit = false, initi
     setData(saved);
   }, [showcase, today, container]);
 
+  // Data nyata tidak boleh tersisa di layar setelah Sign out: di tab lain, atau saat tombol Back memulihkan halaman dari memori.
+  useEffect(() => {
+    if (mode !== "supabase") return;
+    const onStorage = (e: StorageEvent) => { if (e.key === SIGNED_OUT_KEY) window.location.reload(); };
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onShow);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener("pageshow", onShow); };
+  }, [mode]);
+
   // Tata letak Overview disimpan di perangkat (seperti mockup) setelah hidrasi.
   useEffect(() => {
     try {
-      const merged = mergeLayout(JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "null"), data.workspace.widgets.map((w) => w.id));
+      const merged = mergeLayout(JSON.parse(browserStorage(showcase)?.getItem(LAYOUT_KEY) ?? "null"), data.workspace.widgets.map((w) => w.id));
       if (!merged) return;
       reposRef.current.workspace.update({ widgets: merged }).then(refresh, () => {});
     } catch { /* abaikan data layout rusak */ }
@@ -128,6 +139,6 @@ export function AppProvider({ children, mode = "memory", implicit = false, initi
   );
 }
 
-export function saveLayout(w: WidgetPref[]): void {
-  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(w)); } catch { /* penyimpanan penuh/diblokir */ }
+export function saveLayout(w: WidgetPref[], demo: boolean): void {
+  try { browserStorage(demo)?.setItem(LAYOUT_KEY, JSON.stringify(w)); } catch { /* penyimpanan penuh/diblokir */ }
 }

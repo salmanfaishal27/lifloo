@@ -18,6 +18,7 @@ import { createEmptySeed, createSeed } from "./adapters/memory/seed";
 import { createNotConnectedRepositories, guardLocalWorkspace } from "./adapters/not-connected";
 import type { DataMode } from "./data-mode";
 import { createShowcaseSeed } from "./showcase/seed";
+import { browserStorage } from "./showcase/store";
 import type { Snapshot } from "./domain/types";
 import type { Repositories } from "./repositories";
 
@@ -45,7 +46,7 @@ export function createContainer(opts: ContainerOptions = {}): Container {
   if (mode === "memory") {
     const day = opts.showcaseToday;
     const seed = day ? createShowcaseSeed(day) : createSeed();
-    return { mode, repositories: { ...createMemoryRepositories(seed, day ? { today: () => day } : {}), dismissals: createLocalStorageDismissals() }, initial: structuredClone(seed) };
+    return { mode, repositories: { ...createMemoryRepositories(seed, day ? { today: () => day } : {}), dismissals: createLocalStorageDismissals(day ? browserStorage(true) : undefined) }, initial: structuredClone(seed) };
   }
   // Mode supabase: dasar KOSONG (bukan seed contoh); modul tak-terhubung menolak tulis.
   const memory: Repositories = { ...createMemoryRepositories(createEmptySeed()), dismissals: createLocalStorageDismissals() };

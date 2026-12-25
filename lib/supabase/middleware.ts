@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseConfig } from "./config";
 import { hardenCookieOptions } from "./cookie-options";
+import { isSessionCookie } from "../auth/visitor";
 
 export interface SessionResult {
   response: NextResponse;
@@ -13,7 +14,7 @@ export interface SessionResult {
 
 /** Cookie sesi Supabase berawalan `sb-`. */
 export function hasSupabaseCookie(req: NextRequest): boolean {
-  return req.cookies.getAll().some((c) => c.name.startsWith("sb-"));
+  return req.cookies.getAll().some((c) => isSessionCookie(c.name));
 }
 
 /**

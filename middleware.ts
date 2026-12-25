@@ -2,12 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { decideAccess } from "@/lib/auth/guard";
 import { DEMO_SESSION_COOKIE } from "@/lib/auth/demo-session";
 import { readAuthEnv, resolveAuthMode } from "@/lib/auth/mode";
+import { cookieNames, isSessionCookie, isVisitor, OWNER_DEVICE_COOKIE } from "@/lib/auth/visitor";
+import { hardenCookieOptions } from "@/lib/supabase/cookie-options";
 import { securityHeaders } from "@/lib/security/headers";
-import { carryOver, hasSupabaseCookie, updateSession } from "@/lib/supabase/middleware";
+import { carryOver, updateSession } from "@/lib/supabase/middleware";
 
 /**
  * Melindungi SEMUA rute aplikasi. Mode `supabase`: sesi disegarkan dan divalidasi di server
- * (getClaims). Mode `demo`: hanya development. Mode `showcase`: halaman saja, tanpa sesi. Konfigurasi salah → 503 (fail closed).
+ * (getClaims); tanpa jejak sesi, halaman aplikasi tampil sebagai demo (lib/auth/visitor.ts). Mode `demo`: hanya development. Konfigurasi salah → 503 (fail closed).
  * Hanya API Web; tidak ada API khusus Node.
  */
 // Dihitung sekali per isolate (statis). Di OpenNext, respons yang dibuat middleware (redirect/401/503) tidak
@@ -23,10 +25,20 @@ function secure<T extends NextResponse>(res: T): T {
 }
 
 export async function middleware(req: NextRequest) {
-  return secure(await guard(req));
+  // Dibaca SEBELUM guard: updateSession dapat menghapus cookie sesi kedaluwarsa dari permintaan.
+  const names = cookieNames(req.cookies.getAll());
+  const res = secure(await guard(req, isVisitor(names)));
+  // Pernah ada sesi di browser ini, sah atau tidak: tandai, supaya sesi yang habis tidak berubah menjadi demo.
+  if (names.some(isSessionCookie) && !names.includes(OWNER_DEVICE_COOKIE) && req.nextUrl.pathname !== "/auth/signout") {
+    res.cookies.set(OWNER_DEVICE_COOKIE, "1", hardenCookieOptions({ path: "/", maxAge: 60 * 60 * 24 * 400 }));
+  }
+  // Alamat yang sama berisi demo atau data pribadi: jangan pernah disimpan cache bersama.
+  res.headers.set("Cache-Control", "private, no-store");
+  res.headers.append("Vary", "Cookie");
+  return res;
 }
 
-async function guard(req: NextRequest): Promise<NextResponse> {
+async function guard(req: NextRequest, visitor: boolean): Promise<NextResponse> {
   const env = readAuthEnv();
   const m = resolveAuthMode(env);
   const { pathname, search } = req.nextUrl;
@@ -43,14 +55,14 @@ async function guard(req: NextRequest): Promise<NextResponse> {
     env,
     pathname,
     method: req.method,
+    visitor,
     search,
     demoCookie: m.mode === "demo" ? req.cookies.get(DEMO_SESSION_COOKIE)?.value : undefined,
     hasSupabaseSession: supabase?.authenticated ?? false,
-    hadSupabaseCookie: supabase?.hadCookie ?? hasSupabaseCookie(req),
+    hadSupabaseCookie: !visitor,
   });
 
   if (decision.type === "refuse") return refuse();
-  if (decision.type === "off") return new NextResponse("Not available in the demo.", { status: 404, headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" } });
   if (decision.type === "redirect") {
     // API: jawab 401 JSON (bukan redirect HTML ke /login); klien yang memanggil fetch membutuhkan status yang jelas.
     if (pathname.startsWith("/api/")) {

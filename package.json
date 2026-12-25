@@ -19,9 +19,6 @@
     "backup:demo": "tsx scripts/backup-demo.ts",
     "deploy": "node scripts/check-build-env.mjs production && opennextjs-cloudflare build && node scripts/check-client-bundle.mjs && opennextjs-cloudflare deploy",
     "deploy:staging": "node scripts/check-build-env.mjs staging && opennextjs-cloudflare build && node scripts/check-client-bundle.mjs && opennextjs-cloudflare deploy --env staging",
-    "build:showcase": "node scripts/showcase.mjs build",
-    "preview:showcase": "node scripts/showcase.mjs preview",
-    "deploy:showcase": "node scripts/showcase.mjs deploy",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts --include-runtime false"
   },
   "dependencies": {

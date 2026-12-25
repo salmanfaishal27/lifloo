@@ -1,5 +1,6 @@
 import { DEMO_SESSION_COOKIE } from "./demo-session";
 import { resolveAuthMode, type AuthEnv, type AuthMode } from "./mode";
+import { isDemoPage } from "./visitor";
 import { safeNextPath } from "./safe-redirect";
 
 /** Rute yang boleh diakses tanpa sesi. */
@@ -14,9 +15,7 @@ export type GuardDecision =
   | { type: "next" }
   | { type: "redirect"; to: string }
   /** Konfigurasi tidak valid: tolak melayani (503). */
-  | { type: "refuse"; reason: string }
-  /** Mode showcase: rute server (API, MCP, OAuth, auth) dan semua penulisan mati (404). */
-  | { type: "off" };
+  | { type: "refuse"; reason: string };
 
 export interface GuardInput {
   env: AuthEnv;
@@ -30,21 +29,21 @@ export interface GuardInput {
   hasSupabaseSession: boolean;
   /** Ada cookie sesi Supabase tetapi tidak valid lagi → kedaluwarsa. */
   hadSupabaseCookie?: boolean;
+  /** Browser tanpa jejak sesi sama sekali (lib/auth/visitor.ts). Hanya ini yang boleh melihat demo. */
+  visitor?: boolean;
 }
 
 export function decideAccess(i: GuardInput): GuardDecision {
   const m = resolveAuthMode(i.env);
   if (!m.ok) return { type: "refuse", reason: m.reason };
-  if (m.mode === "showcase") {
-    const off = !["GET", "HEAD"].includes(i.method ?? "GET") || /^\/(api|auth|oauth|\.well-known)(\/|$)/i.test(i.pathname);
-    return { type: off ? "off" : "next" };
-  }
   const authed = isAuthed(m.mode, i);
   if (i.pathname === "/login") {
     return authed ? { type: "redirect", to: "/overview" } : { type: "next" };
   }
   if (isPublicPath(i.pathname)) return { type: "next" };
   if (authed) return { type: "next" };
+  // Tanpa sesi: halaman aplikasi tampil sebagai demo (layout tidak memuat data apa pun dari database).
+  if (m.mode === "supabase" && i.visitor && isDemoPage(i.pathname) && ["GET", "HEAD"].includes(i.method ?? "GET")) return { type: "next" };
   const next = safeNextPath(i.pathname + (i.search ?? ""), "");
   const q = new URLSearchParams();
   if (i.hadSupabaseCookie && m.mode === "supabase") q.set("reason", "expired");

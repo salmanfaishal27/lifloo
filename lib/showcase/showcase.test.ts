@@ -1,72 +1,12 @@
-import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createMemoryRepositories } from "../adapters/memory";
-import { decideAccess } from "../auth/guard";
-import { isShowcase, resolveAuthMode, type AuthEnv } from "../auth/mode";
 import { createContainer } from "../container";
-import { resolveDataMode } from "../data-mode";
 import { accountBalance } from "../domain/finance";
 import { buildCheckinSet, streak } from "../domain/habits";
 import { addDays, monthOf } from "../domain/time";
 import { loadSnapshot } from "../repositories";
-import { mcpConfig } from "../server/mcp";
-import { getSupabaseConfig } from "../supabase/config";
 import { createShowcaseSeed } from "./seed";
-import { KEEP_DAYS, SHOWCASE_KEY, loadShowcase, saveShowcase } from "./store";
-
-const show: AuthEnv = { AUTH_MODE: "showcase", APP_ENV: "showcase", DATA_MODE: "memory" };
-const vars = (f: string) => JSON.parse(readFileSync(f, "utf8").replace(/^\s*\/\/.*$/gm, ""));
-afterEach(() => vi.unstubAllEnvs());
-
-describe("showcase mode is explicit and fail closed", () => {
-  it("needs BOTH AUTH_MODE and APP_ENV", () => {
-    expect(resolveAuthMode(show)).toEqual({ ok: true, mode: "showcase" });
-    for (const APP_ENV of ["production", "staging", "development", "", undefined]) {
-      expect(resolveAuthMode({ AUTH_MODE: "showcase", APP_ENV })).toEqual({ ok: false, reason: "showcase-mismatch" });
-    }
-    for (const AUTH_MODE of ["supabase", "demo", "", undefined]) {
-      expect(resolveAuthMode({ AUTH_MODE, APP_ENV: "showcase" })).toEqual({ ok: false, reason: "showcase-mismatch" });
-    }
-  });
-  it("refuses to serve when any real configuration is present", () => {
-    expect(resolveAuthMode({ ...show, liveConfig: true })).toEqual({ ok: false, reason: "showcase-with-live-config" });
-    expect(resolveAuthMode({ ...show, DATA_MODE: "supabase" })).toEqual({ ok: false, reason: "showcase-with-live-config" });
-    expect(resolveDataMode({ ...show, DATA_MODE: "supabase" }).ok).toBe(false);
-    for (const k of ["AUTH_MODE", "APP_ENV"]) vi.stubEnv(k, "showcase");
-    vi.stubEnv("DATA_MODE", "memory");
-    expect(isShowcase()).toBe(true);
-    for (const k of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "ANTHROPIC_API_KEY", "NOTION_API_KEY", "GOOGLE_CALENDAR_ICS_URL"]) {
-      vi.stubEnv(k, "https://x.test");
-      expect(isShowcase(), k).toBe(false);
-      vi.stubEnv(k, "");
-    }
-  });
-  it("never builds a Supabase client, even with a URL and key set", () => {
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://x.supabase.co");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "k");
-    expect(getSupabaseConfig()).not.toBeNull();
-    vi.stubEnv("APP_ENV", "showcase");
-    expect(getSupabaseConfig()).toBeNull();
-    expect(mcpConfig()).toBeNull();
-  });
-  it("serves pages without a session; API, MCP, OAuth, auth routes and every write are off", () => {
-    const go = (pathname: string, method = "GET") => decideAccess({ env: show, pathname, method, hasSupabaseSession: false }).type;
-    for (const p of ["/", "/overview", "/finance", "/settings", "/login", "/apiary"]) expect(go(p), p).toBe("next");
-    for (const p of ["/api/v1/finance/snapshot", "/api/v1/ai/ask", "/api/v1/calendar/events", "/API/mcp", "/api/mcp", "/oauth/consent", "/auth/callback", "/auth/signout", "/.well-known/oauth-protected-resource"]) expect(go(p), p).toBe("off");
-    for (const m of ["POST", "PUT", "PATCH", "DELETE"]) expect(go("/login", m), m).toBe("off");
-    expect(decideAccess({ env: { ...show, liveConfig: true }, pathname: "/overview", hasSupabaseSession: true }).type).toBe("refuse");
-  });
-  it("Wrangler: production stays on supabase auth; the demo is another Worker with no secrets", () => {
-    const prod = vars("wrangler.jsonc"), demo = vars("wrangler.showcase.jsonc");
-    expect(resolveAuthMode(prod.vars)).toEqual({ ok: true, mode: "supabase" });
-    expect(resolveAuthMode(prod.env.staging.vars)).toEqual({ ok: true, mode: "supabase" });
-    expect(resolveAuthMode(demo.vars)).toEqual({ ok: true, mode: "showcase" });
-    expect(demo.name).not.toBe(prod.name);
-    expect(demo.services[0].service).toBe(demo.name);
-    expect(Object.keys(demo.vars).sort()).toEqual(["APP_ENV", "APP_TIMEZONE", "AUTH_MODE", "DATA_MODE"]);
-    expect(readFileSync(".github/workflows/deploy.yml", "utf8")).not.toMatch(/showcase/i);
-  });
-});
+import { KEEP_DAYS, SHOWCASE_KEY, browserStorage, clearDemo, demoStorage, loadShowcase, saveShowcase } from "./store";
 
 describe("showcase data", () => {
   const days = ["2027-01-01", "2027-02-28", "2028-02-29", "2026-12-31", "2027-06-15"];
@@ -94,6 +34,14 @@ describe("showcase data", () => {
       expect(s.accounts.some((a) => a.id === t.accountId)).toBe(true);
     }
   });
+  it("fills every list, and debt and savings totals match the linked transactions", async () => {
+    for (const today of days) {
+      const c = createContainer({ showcaseToday: today });
+      for (const [k, v] of Object.entries(c.initial)) if (Array.isArray(v)) expect(v.length, k).toBeGreaterThan(0);
+      expect(await c.repositories.debts.list()).toEqual(c.initial.debts);
+      expect(await c.repositories.savings.list()).toEqual(c.initial.savings);
+    }
+  });
   it("holds no email, phone number, account number or real brand", () => {
     const text = JSON.stringify(createShowcaseSeed(days[0]));
     expect(text).not.toMatch(/@|\+62|\b\d{10,}\b/);
@@ -101,7 +49,7 @@ describe("showcase data", () => {
   });
   it("edits survive a reload in the same browser without id clashes, then expire", async () => {
     const today = days[0], mem = new Map<string, string>();
-    const st = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); } };
+    const st = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); }, removeItem: (k: string) => { mem.delete(k); } };
     const c = createContainer({ showcaseToday: today });
     const add = (r: typeof c.repositories, title: string) => r.journal.create({ title, date: today, text: "", mood: 3, tags: [] });
     const first = await add(c.repositories, "one");
@@ -115,5 +63,29 @@ describe("showcase data", () => {
     expect(loadShowcase(addDays(today, KEEP_DAYS), c.initial, st)).not.toBeNull();
     expect(loadShowcase(addDays(today, KEEP_DAYS + 1), c.initial, st)).toBeNull();
     for (const bad of ["{", "null", JSON.stringify({ since: today, data: { accounts: {} } })]) { mem.set(SHOWCASE_KEY, bad); expect(loadShowcase(today, c.initial, st)).toBeNull(); }
+  });
+});
+
+describe("demo and real app share one browser storage", () => {
+  const fake = () => {
+    const m = new Map<string, string>();
+    return { get length() { return m.size; }, key: (i: number) => [...m.keys()][i] ?? null, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, removeItem: (k: string) => { m.delete(k); }, clear: () => m.clear(), m };
+  };
+  it("the demo neither reads nor overwrites the real layout, dismissals or AI report, and Reset leaves them alone", () => {
+    const s = fake(), real = { lifloo_layout: "REAL", lifloo_fh_dismissals: "REAL", "lifloo.ai.analysis.v1": "REAL", lifloo_last_export: "REAL" };
+    for (const [k, v] of Object.entries(real)) s.setItem(k, v);
+    const demo = demoStorage(s);
+    for (const k of Object.keys(real)) { expect(demo.getItem(k)).toBeNull(); demo.setItem(k, "DEMO"); expect(s.getItem(k)).toBe("REAL"); }
+    demo.setItem(SHOWCASE_KEY, "{}");
+    clearDemo(s);
+    expect(Object.fromEntries(s.m)).toEqual(real);
+  });
+  it("browserStorage picks the prefixed store only for the demo", () => {
+    const s = fake();
+    vi.stubGlobal("window", { localStorage: s });
+    try {
+      browserStorage(true)!.setItem("a", "1"); browserStorage(false)!.setItem("a", "2");
+      expect(Object.fromEntries(s.m)).toEqual({ "demo:a": "1", a: "2" });
+    } finally { vi.unstubAllGlobals(); }
   });
 });

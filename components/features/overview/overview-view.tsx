@@ -38,11 +38,11 @@ const DEFS: Record<string, WidgetDef> = {
 
 /** Contents of the Arrange Layout dialog; memakai useApp agar daftar ikut berubah setelah tiap aksi. */
 function LayoutEditor({ onClose }: { onClose: () => void }) {
-  const { data, repos, refresh } = useApp();
+  const { data, repos, refresh, showcase } = useApp();
   const toast = useToast();
   const ws = data.workspace.widgets.filter((w) => w.id in DEFS);
   async function save(next: typeof ws) {
-    saveLayout(next);
+    saveLayout(next, showcase);
     await repos.workspace.update({ widgets: next });
     await refresh();
   }

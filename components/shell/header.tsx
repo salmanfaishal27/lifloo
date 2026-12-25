@@ -84,7 +84,7 @@ export function Header() {
   }
 
   function logout() {
-    if (showcase) { go("login"); return; }
+    if (showcase) { window.location.assign(`/login?next=${encodeURIComponent(path)}`); return; }
     void signOutAndRedirect();
   }
 
@@ -157,7 +157,7 @@ export function Header() {
             <h3>{displayName.toUpperCase()}</h3>
             <button type="button" role="menuitem" className="it ph-only" onClick={quick(aiDialog)}><Icon name="spark" size={16} /><span>AI Assistant<small>Ask about your data</small></span></button>
             <button type="button" role="menuitem" className="it" onClick={() => go("settings")}><Icon name="sliders" size={16} /><span>Settings<small>Preferences, thresholds, layout</small></span></button>
-            <button type="button" role="menuitem" className="it" onClick={logout}><Icon name="out" size={16} />{showcase ? <span>Log in<small>Demo page, no account needed</small></span> : <span>Sign out<small>Ends the session on this device</small></span>}</button>
+            <button type="button" role="menuitem" className="it" onClick={logout}><Icon name="out" size={16} />{showcase ? <span>Log in<small>For the owner</small></span> : <span>Sign out<small>Ends the session on this device</small></span>}</button>
           </div>
         )}
       </div>

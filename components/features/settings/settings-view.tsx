@@ -80,7 +80,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
       )}
       {tab === "sec" && showcase && (
         <Widget title="Sign-in" sub="Demo">
-          <p style={{ color: "#e4e2d8" }}>This demo has no account and no session. In the real app only the owner can sign in, with Google.</p>
+          <p style={{ color: "#e4e2d8" }}>You are viewing the demo without an account. Only the owner can sign in, with Google.</p>
         </Widget>
       )}
       {tab === "sec" && !showcase && (
@@ -115,7 +115,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
             </Alert>
             <p className="sub" style={{ marginTop: 10 }}>{mode === "supabase" ? "Finance, habits, goals, journal, health, assets, commitments and settings are stored in the database." : showcase ? "This is a demo with invented data. Your changes are kept in this browser only." : "You are viewing sample data in development mode; nothing here is stored."}</p>
           </Widget>
-          <ExportPanel connected={mode === "supabase"} />
+          {showcase ? <Widget title="Export data" sub="Excel or CSV"><p className="sub">Off in the demo. When signed in, the owner can export everything to Excel or CSV here.</p></Widget> : <ExportPanel connected={mode === "supabase"} />}
         </div>
       )}
     </>
