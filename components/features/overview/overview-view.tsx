@@ -8,6 +8,7 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { Alert } from "@/components/ui/blocks";
 import { monthLabel } from "@/lib/domain";
+import { defaultWidgets } from "@/lib/adapters/memory/seed";
 import { FinancialHealthWidget } from "@/components/features/finance/health/health-widget";
 import { NetWorthCard } from "@/components/features/finance/net-worth-card";
 import {
@@ -63,7 +64,7 @@ function LayoutEditor({ onClose }: { onClose: () => void }) {
         ))}
       </div>
       <div className="df" style={{ marginTop: 12 }}>
-        <button type="button" className="btn" onClick={async () => { await save(ws.map((w) => ({ id: w.id, on: true }))); toast("Layout reset to default"); }}>Reset to default</button>
+        <button type="button" className="btn" onClick={async () => { await save(defaultWidgets()); toast("Layout reset to default"); }}>Reset to default</button>
         <button type="button" className="btn pri" onClick={onClose}>Done</button>
       </div>
     </>

@@ -126,7 +126,7 @@ export function Header() {
           <Icon name="plus" size={16} /><span className="lb">Quick add</span>
         </button>
         <button type="button" className="ib sbtn" aria-label="Search" aria-expanded={searchOpen} aria-controls="gsearch" onClick={() => { setPop(null); setSearchOpen((x) => !x); }}><Icon name="search" size={18} /></button>
-        <button type="button" className="ib ai" aria-label="AI Assistant" onClick={aiDialog}><Icon name="spark" size={18} /></button>
+        <button type="button" className="ib aib" aria-label="AI Assistant" onClick={aiDialog}><Icon name="spark" size={18} /></button>
         <button type="button" className="ib" aria-label={notifs.length ? `Notifications, ${notifs.length} new` : "Notifications"} aria-haspopup="true" aria-expanded={pop === "bell"} onClick={() => togglePop("bell")}>
           <Icon name="bell" size={18} />{notifs.length > 0 && <span className="dot">{notifs.length}</span>}
         </button>

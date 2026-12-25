@@ -173,7 +173,8 @@ const assets: Asset[] = [
 /** Tata letak Overview bawaan (tanpa widget teks tetap: quote/vision/values sudah dihapus). */
 export function defaultWidgets(): { id: string; on: boolean }[] {
   return ["activity", "priority", "finance", "finhealth", "habits", "goals", "upcoming", "cal", "focus", "focusmode", "briefing", "inbox", "links", "networth"]
-    .map((id) => ({ id, on: true }));
+    // finance, networth, briefing: angkanya sudah ada di tile Overview; bisa dinyalakan lewat dialog Layout.
+    .map((id) => ({ id, on: !["finance", "networth", "briefing"].includes(id) }));
 }
 
 /** Preferensi bawaan (dipakai seed contoh dan seed kosong). */

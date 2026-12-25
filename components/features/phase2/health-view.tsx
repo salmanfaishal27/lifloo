@@ -82,7 +82,7 @@ export function HealthView() {
             {pts.map((p, i) => (
               <g key={i}>
                 <circle cx={p[0]} cy={p[1]} r="4" fill="var(--bg)" stroke="var(--ac2)" strokeWidth="2" />
-                <text x={p[0]} y={p[1] - 8} fill="var(--mu)" fontSize="9" textAnchor="middle">{w[i][1]}</text>
+                <text x={p[0]} y={p[1] - 8} fill="var(--mu)" fontSize="13" textAnchor="middle">{w[i][1]}</text>
               </g>
             ))}
           </svg>

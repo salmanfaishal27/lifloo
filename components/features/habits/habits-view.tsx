@@ -108,7 +108,7 @@ export function HabitsView() {
           })}
         </div>
         <div className="sub" style={{ display: "flex", gap: 6, margin: "3px 0 8px" }}>
-          {days.map((x) => <span key={x} style={{ width: 24, textAlign: "center", fontSize: 10.5 }}>{DAY_SHORT[dayOfWeek(x)][0]}</span>)}
+          {days.map((x) => <span key={x} style={{ width: 24, textAlign: "center", fontSize: 12 }}>{DAY_SHORT[dayOfWeek(x)][0]}</span>)}
         </div>
         <Metric label={`7-day adherence: ${a7.done} of ${a7.scheduled} scheduled`} value={`${a7.pct}%`} pct={a7.pct} />
         {goalName && <p className="sub" style={{ margin: "6px 0 0" }}><Icon name="target" size={12} /> Goal: {goalName}</p>}

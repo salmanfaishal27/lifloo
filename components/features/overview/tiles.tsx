@@ -79,8 +79,9 @@ export function OverviewTiles({ inbox }: { inbox: boolean }) {
         {money("Income", rp(sumByKind(data.transactions, "income", range)), "This month")}
         {money("Expenses", rp(sumByKind(data.transactions, "expense", range)), "This month")}
         {nw.accountCount > 0 && nw.trend.length >= 2 && (
-          <Tile href="/finance" cap="Net worth" label={rp(nw.netWorth)} wide>
-            <small>{rp(nw.netWorth)}</small><Spark values={nw.trend.map((p) => p.total)} />
+          <Tile href="/finance" cap="Net worth trend" label={rp(nw.netWorth)} wide>
+            {/* tanpa utang angkanya sama dengan Total balance: jangan diulang */}
+            {nw.debtCount > 0 && <small>{rp(nw.netWorth)}</small>}<Spark values={nw.trend.map((p) => p.total)} />
           </Tile>
         )}
       </div>
