@@ -132,3 +132,7 @@ Widget **Monthly Grid** menampilkan acara satu Google Calendar. Tanpa secret ini
 Alternatif lewat terminal (nilai diketik di prompt): `npx wrangler secret put GOOGLE_CALENDAR_ICS_URL`.
 
 `wrangler deploy` dari workflow hanya meneruskan `--var DATA_MODE` dan tidak menghapus secret. Feed disimpan di memori paling lama 5 menit; Google sendiri bisa terlambat memperbarui feed. Batas ukuran feed 5 MB.
+
+## Demo portofolio publik
+
+Worker terpisah `lifloo-demo` dengan data karangan: lihat [SHOWCASE.md](SHOWCASE.md). Workflow di atas tidak men-deploy-nya.

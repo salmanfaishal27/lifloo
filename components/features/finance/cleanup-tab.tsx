@@ -135,7 +135,7 @@ export function CleanupTab() {
           </div>
           <div className="fld" style={{ marginTop: 12 }}>
             <label htmlFor="cr_text">Note contains</label>
-            <input id="cr_text" className="in" value={draft.text} maxLength={RULE_TEXT_MAX} placeholder="e.g. indomaret" onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
+            <input id="cr_text" className="in" value={draft.text} maxLength={RULE_TEXT_MAX} placeholder="e.g. coffee" onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
           </div>
           <div className="row2">
             <div className="fld"><label htmlFor="cr_cat">Move to category</label>

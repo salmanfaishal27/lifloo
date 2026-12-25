@@ -32,16 +32,16 @@ export async function seedSample(db: PGlite, owner = OWNER): Promise<void> {
     insert into public.categories (id, owner_id, name, kind) values ('00000000-0000-4000-8000-0000000000c2', '${owner}', 'Food & Drink', 'income');
     insert into public.transactions (id, owner_id, tx_date, type, account_id, category_id, amount, note)
       select '00000000-0000-4000-8000-0000000000d1', '${owner}', '2026-11-05', 'expense', a.id, '00000000-0000-4000-8000-0000000000c1', 77000, 'beli hobi'
-      from public.accounts a where a.name = 'BCA Main';
+      from public.accounts a where a.name = 'Main Bank';
     update public.categories set archived_at = '2026-12-01T00:00:00Z' where id = '00000000-0000-4000-8000-0000000000c1';
     insert into public.transactions (id, owner_id, tx_date, type, account_id, category_id, amount, note)
       select '00000000-0000-4000-8000-0000000000d2', '${owner}', '2026-11-06', 'income', a.id, c.id, 5000, 'bunga lama'
-      from public.accounts a, public.categories c where a.name = 'GoPay' and c.id = '00000000-0000-4000-8000-0000000000c2';
+      from public.accounts a, public.categories c where a.name = 'E-Wallet' and c.id = '00000000-0000-4000-8000-0000000000c2';
     insert into public.accounts (id, owner_id, name, type) values ('00000000-0000-4000-8000-0000000000a9', '${owner}', 'Rekening lama', 'bank');
     insert into public.transactions (id, owner_id, tx_date, type, account_id, category_id, amount)
       select '00000000-0000-4000-8000-0000000000d3', '${owner}', '2026-10-01', 'income', '00000000-0000-4000-8000-0000000000a9', c.id, 1000
       from public.categories c where c.id = '00000000-0000-4000-8000-0000000000c2';
-    update public.accounts set archived_at = '2026-11-30T00:00:00Z', name = 'BCA Main' where id = '00000000-0000-4000-8000-0000000000a9';
+    update public.accounts set archived_at = '2026-11-30T00:00:00Z', name = 'Main Bank' where id = '00000000-0000-4000-8000-0000000000a9';
     -- Activities (migrasi 13): rantai tugas berulang dengan id anak < id induk (menguji urutan restore), subtugas, inbox, profil.
     insert into public.tasks (id, owner_id, title, status, due_date, recur_freq, recur_interval, recur_source_id) values
       ('00000000-0000-4000-8000-000000000f01', '${owner}', 'Rutin mingguan', 'done', '2026-12-01', 'weekly', 1, null),

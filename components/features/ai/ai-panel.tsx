@@ -15,7 +15,7 @@ export const AI_DISCLOSURE = "Your questions and the finance data needed to answ
 
 /** Panel Asisten AI (dibuka dari tombol header). Tanpa riwayat: jawaban hanya ada di layar ini. */
 export function AiPanel({ onClose }: { onClose: () => void }) {
-  const { data, repos, refresh } = useApp();
+  const { data, repos, refresh, showcase } = useApp();
   const api = useMemo(() => createCaller(), []);
   const prefs = data.workspace.prefs;
   const [status, setStatus] = useState<Status | null>(null);
@@ -26,7 +26,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   const [answer, setAnswer] = useState<{ text: string; scope: Scope; truncated: boolean; cutOff: boolean } | null>(null);
   const [err, setErr] = useState("");
 
-  useEffect(() => { api.call<Status>("GET", "/ai/status").then(setStatus, (e) => setLoadErr(userMessage(e))); }, [api, prefs.aiEnabled, prefs.aiScope.tx, prefs.aiConsent]);
+  useEffect(() => { if (showcase) return; api.call<Status>("GET", "/ai/status").then(setStatus, (e) => setLoadErr(userMessage(e))); }, [api, showcase, prefs.aiEnabled, prefs.aiScope.tx, prefs.aiConsent]);
 
   async function setEnabled(on: boolean) {
     setErr("");
@@ -45,6 +45,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     } catch (e) { setErr(userMessage(e)); } finally { setBusy(false); }
   }
 
+  if (showcase) return <div className="al inf" role="status"><Icon name="lock" size={16} /><div><b>Off in this demo.</b> In the real app the owner can ask questions about their finances here, answered by Claude. The demo sends nothing to any service.</div></div>;
   if (loadErr) return <div className="al" role="alert"><Icon name="alert" size={16} /><div>{loadErr}</div></div>;
   if (!status) return <p role="status" style={{ color: "#e4e2d8" }}>Loading…</p>;
   const on = aiConsented(prefs);

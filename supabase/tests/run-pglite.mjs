@@ -70,10 +70,10 @@ await db.exec("reset lifloo.env");
 console.log("== saldo, arus kas, anggaran ==");
 await as("authenticated", OWNER, async () => {
   const bal = Object.fromEntries((await q("select name, balance::text b from public.v_account_balances")).map((r) => [r.name, r.b]));
-  eq("saldo BCA Main", bal["BCA Main"], "41740000");
+  eq("saldo Main Bank", bal["Main Bank"], "41740000");
   eq("saldo Cash Wallet", bal["Cash Wallet"], "664000");
-  eq("saldo GoPay", bal["GoPay"], "-33000");
-  eq("saldo Dana Darurat (transfer masuk)", bal["Emergency Fund (Jago)"], "23000000");
+  eq("saldo E-Wallet", bal["E-Wallet"], "-33000");
+  eq("saldo Dana Darurat (transfer masuk)", bal["Emergency Fund"], "23000000");
   const cf = (await q("select income::text i, expense::text e from public.v_monthly_cashflow where period = '2026-12-01'"))[0];
   eq("arus kas Des: transfer tidak dihitung pemasukan/pengeluaran", cf, { i: "21250000", e: "3014000" });
   const br = await q(`select c.name, r.spent::text s from public.v_budget_realization r join public.categories c on c.id=r.category_id
@@ -82,7 +82,7 @@ await as("authenticated", OWNER, async () => {
 });
 
 console.log("== transfer atomik & idempoten ==");
-const [A1, A2] = (await q("select id from public.accounts where name in ('BCA Main','Cash Wallet') order by name")).map((r) => r.id);
+const [A1, A2] = (await q("select id from public.accounts where name in ('Main Bank','Cash Wallet') order by name desc")).map((r) => r.id);
 const OP = "33333333-3333-3333-3333-333333333333";
 await as("authenticated", OWNER, async () => {
   const bca = A1, tunai = A2;
@@ -90,7 +90,7 @@ await as("authenticated", OWNER, async () => {
   await q("select public.record_transfer($1,$2,$3,500000,'2026-12-12','tarik tunai')", [OP, bca, tunai]);
   eq("transfer ganda dengan kunci sama -> tetap 2 baris", (await q("select count(*)::int n from public.transactions where transfer_group_id=$1", [OP]))[0].n, 2);
   const bal = Object.fromEntries((await q("select name, balance::text b from public.v_account_balances")).map((r) => [r.name, r.b]));
-  eq("saldo BCA turun 500rb sekali saja", bal["BCA Main"], "41240000");
+  eq("saldo BCA turun 500rb sekali saja", bal["Main Bank"], "41240000");
   eq("saldo Tunai naik 500rb sekali saja", bal["Cash Wallet"], "1164000");
   const cf = (await q("select income::text i, expense::text e from public.v_monthly_cashflow where period = '2026-12-01'"))[0];
   eq("arus kas tak berubah setelah transfer", cf, { i: "21250000", e: "3014000" });
@@ -100,7 +100,7 @@ await as("authenticated", OWNER, async () => {
   await expectErr("transfer ke akun sama ditolak", "23514", () => q("select public.record_transfer(gen_random_uuid(),$1,$1,100,'2026-12-12')", [bca]));
   await expectErr("transfer ke akun diarsipkan ditolak", "23514", () => q("select public.record_transfer(gen_random_uuid(),$1,(select id from public.accounts where name like 'Old Mandiri%'),100,'2026-12-12')", [bca]));
   eq("archive_transfer mengarsipkan dua sisi", (await q("select public.archive_transfer($1) n", [OP]))[0].n, 2);
-  eq("saldo kembali setelah transfer diarsipkan", (await q("select balance::text b from public.v_account_balances where name='BCA Main'"))[0].b, "41740000");
+  eq("saldo kembali setelah transfer diarsipkan", (await q("select balance::text b from public.v_account_balances where name='Main Bank'"))[0].b, "41740000");
 });
 await as("authenticated", OWNER, async () => {
   let msg = null;
@@ -131,10 +131,10 @@ await as("authenticated", OWNER, async () => {
   await expectErr("hapus transaksi (hard delete) ditolak", "42501", () => q("delete from public.transactions"));
   await expectErr("hapus akun ditolak", "42501", () => q("delete from public.accounts"));
   await expectErr("ubah owner_id ditolak", "*", () => q("update public.accounts set owner_id = $1", [OTHER]));
-  const before = (await q("select updated_at u from public.accounts where name='GoPay'"))[0].u;
+  const before = (await q("select updated_at u from public.accounts where name='E-Wallet'"))[0].u;
   await new Promise((r) => setTimeout(r, 15));
-  await q("update public.accounts set sort_order = 9 where name='GoPay'");
-  const after = (await q("select updated_at u from public.accounts where name='GoPay'"))[0].u;
+  await q("update public.accounts set sort_order = 9 where name='E-Wallet'");
+  const after = (await q("select updated_at u from public.accounts where name='E-Wallet'"))[0].u;
   eq("updated_at ikut berubah saat update", after > before, true);
   await expectErr("anggaran untuk kategori pemasukan ditolak", "23514", () => q("insert into public.budgets(period,category_id,amount) values ('2027-01-01',$1,1)", [CATX]));
   await expectErr("anggaran periode bukan tanggal 1 ditolak", "23514", () => q("insert into public.budgets(period,category_id,amount) values ('2027-01-15',$1,1)", [CATE]));
@@ -172,7 +172,7 @@ await as("authenticated", OWNER, async () => eq("owner melihat datanya", (await 
 console.log("== Financial Health: kolom baru ==");
 await as("authenticated", OWNER, async () => {
   const purp = (await q("select name, purpose from public.accounts order by name")).map((r) => `${r.name}=${r.purpose}`);
-  eq("seed: tujuan akun", purp, ["BCA Main=spendable", "Cash Wallet=spendable", "Emergency Fund (Jago)=emergency", "GoPay=spendable", "Old Mandiri Account=other"]);
+  eq("seed: tujuan akun", purp, ["Cash Wallet=spendable", "E-Wallet=spendable", "Emergency Fund=emergency", "Main Bank=spendable", "Old Bank Account=other"]);
   const fl = (await q("select name, is_essential e, is_fixed f, is_debt d from public.categories where parent_id is null and kind='expense' order by sort_order"))
     .map((r) => `${r.name}:${+r.e}${+r.f}${+r.d}`);
   eq("seed: penanda kategori essential/fixed/debt", fl, ["Food & Drink:100", "Transport:100", "Bills:110", "Entertainment:000", "Shopping:000", "Health:100", "Debt & Installments:111"]);

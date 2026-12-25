@@ -14,11 +14,15 @@ export type GuardDecision =
   | { type: "next" }
   | { type: "redirect"; to: string }
   /** Konfigurasi tidak valid: tolak melayani (503). */
-  | { type: "refuse"; reason: string };
+  | { type: "refuse"; reason: string }
+  /** Mode showcase: rute server (API, MCP, OAuth, auth) dan semua penulisan mati (404). */
+  | { type: "off" };
 
 export interface GuardInput {
   env: AuthEnv;
   pathname: string;
+  /** Metode HTTP; bawaan GET. */
+  method?: string;
   search?: string;
   /** Nilai cookie `lifloo_demo_session` (hanya dipertimbangkan di mode demo). */
   demoCookie?: string | undefined;
@@ -31,6 +35,10 @@ export interface GuardInput {
 export function decideAccess(i: GuardInput): GuardDecision {
   const m = resolveAuthMode(i.env);
   if (!m.ok) return { type: "refuse", reason: m.reason };
+  if (m.mode === "showcase") {
+    const off = !["GET", "HEAD"].includes(i.method ?? "GET") || /^\/(api|auth|oauth|\.well-known)(\/|$)/i.test(i.pathname);
+    return { type: off ? "off" : "next" };
+  }
   const authed = isAuthed(m.mode, i);
   if (i.pathname === "/login") {
     return authed ? { type: "redirect", to: "/overview" } : { type: "next" };

@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Demo portofolio PUBLIK (docs/SHOWCASE.md). Worker terpisah dari `lifloo`; berkas sendiri supaya wrangler.jsonc
+  // (produksi) tidak tersentuh. JANGAN menambah secret, binding data, atau variabel Supabase di sini: aplikasi akan
+  // menolak melayani (503) bila menemukannya.
+  "name": "lifloo-demo",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": false },
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "lifloo-demo" }],
+  "vars": { "APP_ENV": "showcase", "AUTH_MODE": "showcase", "DATA_MODE": "memory", "APP_TIMEZONE": "Asia/Jakarta" }
+}

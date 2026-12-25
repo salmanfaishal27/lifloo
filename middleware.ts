@@ -7,7 +7,7 @@ import { carryOver, hasSupabaseCookie, updateSession } from "@/lib/supabase/midd
 
 /**
  * Melindungi SEMUA rute aplikasi. Mode `supabase`: sesi disegarkan dan divalidasi di server
- * (getClaims). Mode `demo`: hanya development. Konfigurasi salah → 503 (fail closed).
+ * (getClaims). Mode `demo`: hanya development. Mode `showcase`: halaman saja, tanpa sesi. Konfigurasi salah → 503 (fail closed).
  * Hanya API Web; tidak ada API khusus Node.
  */
 // Dihitung sekali per isolate (statis). Di OpenNext, respons yang dibuat middleware (redirect/401/503) tidak
@@ -42,6 +42,7 @@ async function guard(req: NextRequest): Promise<NextResponse> {
   const decision = decideAccess({
     env,
     pathname,
+    method: req.method,
     search,
     demoCookie: m.mode === "demo" ? req.cookies.get(DEMO_SESSION_COOKIE)?.value : undefined,
     hasSupabaseSession: supabase?.authenticated ?? false,
@@ -49,6 +50,7 @@ async function guard(req: NextRequest): Promise<NextResponse> {
   });
 
   if (decision.type === "refuse") return refuse();
+  if (decision.type === "off") return new NextResponse("Not available in the demo.", { status: 404, headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" } });
   if (decision.type === "redirect") {
     // API: jawab 401 JSON (bukan redirect HTML ke /login); klien yang memanggil fetch membutuhkan status yang jelas.
     if (pathname.startsWith("/api/")) {

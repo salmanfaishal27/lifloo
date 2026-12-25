@@ -7,7 +7,9 @@ import {
   CHECKIN_WINDOW_DAYS, addDays, buildCheckinSet, formatDate, getToday, monthOf, type CheckinSet, type Snapshot, type SuggestionDismissal, type WidgetPref,
 } from "@/lib/domain";
 import { mergeLayout } from "@/lib/domain/layout";
+import { createMemoryRepositories } from "@/lib/adapters/memory";
 import { loadSnapshot, type Repositories } from "@/lib/repositories";
+import { loadShowcase, saveShowcase } from "@/lib/showcase/store";
 import { unhandledRepoMessage } from "@/lib/repositories/errors";
 import { useToast } from "./toast";
 
@@ -23,6 +25,8 @@ interface AppContext {
   mode: DataMode;
   /** DATA_MODE kosong di staging/production (masa transisi): data contoh, TIDAK tersimpan. */
   implicit: boolean;
+  /** Demo portofolio publik: data karangan, perubahan hanya di browser pengunjung, tanpa server. */
+  showcase: boolean;
   /** Format tanggal sesuai preferensi pengguna. */
   fmt(d?: string | null): string;
   checkinSet: CheckinSet;
@@ -47,14 +51,15 @@ export interface AppProviderProps {
   initial?: Snapshot;
   /** Hari ini (Asia/Jakarta) dari server untuk mode supabase; memory memakai tanggal contoh. */
   today?: string;
+  showcase?: boolean;
 }
 
-export function AppProvider({ children, mode = "memory", implicit = false, initial, today }: AppProviderProps) {
+export function AppProvider({ children, mode = "memory", implicit = false, initial, today, showcase = false }: AppProviderProps) {
   // Snapshot berjendela (supabase): muat ulang memakai jendela yang sama agar payload & saldo konsisten.
   const [snapOpts] = useState(() => (initial?.history && today
     ? { windowStart: initial.history.windowStart, checkinsSince: addDays(today, -CHECKIN_WINDOW_DAYS) } : {}));
   const [container] = useState<Container>(() => createContainer({
-    mode, initial, checkinsSince: "checkinsSince" in snapOpts ? snapOpts.checkinsSince : undefined,
+    mode, initial, showcaseToday: showcase ? today : undefined, checkinsSince: "checkinsSince" in snapOpts ? snapOpts.checkinsSince : undefined,
     onUnauthenticated: () => { if (typeof window !== "undefined") window.location.assign("/login?reason=expired"); },
   }));
   const [data, setData] = useState<Snapshot>(container.initial);
@@ -80,8 +85,18 @@ export function AppProvider({ children, mode = "memory", implicit = false, initi
   }, [toast]);
 
   const refresh = useCallback(async () => {
-    setData(await loadSnapshot(reposRef.current, snapOpts));
-  }, [snapOpts]);
+    const snap = await loadSnapshot(reposRef.current, snapOpts);
+    setData(snap);
+    if (showcase && today) saveShowcase(snap, today);
+  }, [snapOpts, showcase, today]);
+
+  // Showcase: perubahan pengunjung dipulihkan dari browsernya setelah hidrasi (server selalu merender data awal).
+  useEffect(() => {
+    const saved = showcase && today ? loadShowcase(today, container.initial) : null;
+    if (!saved) return;
+    reposRef.current = { ...createMemoryRepositories(saved, { today: () => today! }), dismissals: reposRef.current.dismissals };
+    setData(saved);
+  }, [showcase, today, container]);
 
   // Tata letak Overview disimpan di perangkat (seperti mockup) setelah hidrasi.
   useEffect(() => {
@@ -103,10 +118,10 @@ export function AppProvider({ children, mode = "memory", implicit = false, initi
 
   const todayValue = today ?? getToday();
   const value = useMemo<AppContext>(() => ({
-    data, repos: reposRef.current, refresh, today: todayValue, month: monthOf(todayValue), mode, implicit, dismissals, setDismissals,
+    data, repos: reposRef.current, refresh, today: todayValue, month: monthOf(todayValue), mode, implicit, showcase, dismissals, setDismissals,
     fmt: (d) => formatDate(d, data.workspace.prefs.dateFormat),
     checkinSet: buildCheckinSet(data.checkins),
-  }), [data, refresh, dismissals, todayValue, mode, implicit]);
+  }), [data, refresh, dismissals, todayValue, mode, implicit, showcase]);
 
   return (
     <Ctx.Provider value={value}>{children}</Ctx.Provider>

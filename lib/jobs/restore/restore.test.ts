@@ -70,9 +70,9 @@ describe("restore ke PGlite (migrasi nyata)", () => {
     expect(await snapshot(src, ["accounts", "categories"])).toEqual(await (async () => { const b = structuredClone(before); for (const t of ["accounts", "categories"]) for (const r of b[t] as Row[]) delete r.updated_at; return b; })());
     expect(await new PgTarget(src).accountBalances()).toEqual(balancesBefore);
     expect(logs.join("\n")).toMatch(/saldo setiap akun dihitung ulang/);
-    // Akun terarsip bernama sama dengan akun aktif ("BCA Main") kembali dengan nama + status aslinya.
+    // Akun terarsip bernama sama dengan akun aktif ("Main Bank") kembali dengan nama + status aslinya.
     const dup = (await src.query<{ n: string; a: string | null }>("select name n, archived_at::text a from public.accounts where id = '00000000-0000-4000-8000-0000000000a9'")).rows[0];
-    expect(dup.n).toBe("BCA Main");
+    expect(dup.n).toBe("Main Bank");
     expect(dup.a).not.toBeNull();
     const cat = (await src.query<{ a: string | null; n: string }>("select archived_at::text a, name n from public.categories where id = '00000000-0000-4000-8000-0000000000c1'")).rows[0];
     expect(cat.a).not.toBeNull();

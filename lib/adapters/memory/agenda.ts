@@ -7,6 +7,7 @@ import { diffDays, isValidDate } from "../../domain/time";
 import type { AgendaItem } from "../../domain/types";
 import type { AgendaRepository } from "../../repositories";
 import { InvalidInputError, NotFoundError } from "../../repositories/errors";
+import { lastId } from "./ids";
 
 const dateOk = (v: unknown, f: string): string => {
   if (typeof v !== "string" || !isValidDate(v)) throw new InvalidInputError(`${f} must be a valid date (YYYY-MM-DD).`);
@@ -26,7 +27,7 @@ function timeOk(v: unknown): string {
 
 export function createMemoryAgenda(initial: AgendaItem[]): AgendaRepository {
   let items: AgendaItem[] = structuredClone(initial);
-  let n = 1000;
+  let n = lastId(items);
   const out = (l: AgendaItem[]) => structuredClone([...l].sort(compareAgenda));
   return {
     list: async () => out(items).slice(0, AGENDA_MAX_ROWS),

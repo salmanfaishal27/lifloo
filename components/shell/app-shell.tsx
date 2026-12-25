@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { DataModeNotice } from "./data-mode-notice";
 import { Dock } from "./dock";
 import { Header } from "./header";
+import { ShowcaseBar } from "./showcase-bar";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
@@ -21,6 +22,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a>
       <div className="wrap">
+        <ShowcaseBar />
         <Header />
         <main id="main" ref={main} tabIndex={-1} style={{ outline: "none" }}><DataModeNotice />{children}</main>
       </div>
