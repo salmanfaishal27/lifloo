@@ -105,18 +105,17 @@ export function OverviewView() {
 
   return (
     <>
+      {focusMode && <Alert kind="inf" icon="info" role="status">Focus Mode is on: showing only priorities, tasks, and habits. Other widgets are temporarily hidden.</Alert>}
+      {!focusMode && <OverviewTiles inbox={list.some((w) => w.id === "inbox")} />}
       <div className="bar2">
-        <div className="live"><i />LIFLOO PERSONAL COMMAND CENTER <span>· <Icon name="check" size={12} /> Layout saved on this device</span></div>
+        <h2 className="shead"><Icon name="layout" size={16} />Widgets <span className="count">{list.length}</span></h2>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn" onClick={openLayout}><Icon name="layout" size={15} /> Layout</button>
-          <button type="button" className={`btn ${focusMode ? "on" : ""}`} aria-pressed={focusMode} onClick={() => setFocusMode((x) => !x)}>
-            <Icon name="zap" size={15} />{focusMode ? "Exit Focus Mode" : "Enter Focus Mode"}
+          <button type="button" className={`btn keep ${focusMode ? "on" : ""}`} aria-pressed={focusMode} onClick={() => setFocusMode((x) => !x)}>
+            <Icon name="zap" size={15} /><span className="lb">{focusMode ? "Exit Focus Mode" : "Focus Mode"}</span>
           </button>
         </div>
       </div>
-      {focusMode && <Alert kind="inf" icon="info" role="status">Focus Mode is on: showing only priorities, tasks, and habits. Other widgets are temporarily hidden.</Alert>}
-      {!focusMode && <OverviewTiles inbox={list.some((w) => w.id === "inbox")} />}
-      <h2 className="shead"><Icon name="layout" size={16} />Widgets <span className="count">{list.length}</span></h2>
       {list.length ? (
         <div className="g">
           {list.map((w) => {

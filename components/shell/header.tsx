@@ -26,6 +26,8 @@ export function Header() {
   const { journalDialog } = useJournalDialogs();
   const [pop, setPop] = useState<Pop>(null);
   const [q, setQ] = useState("");
+  // Ponsel: kolom cari disembunyikan di balik tombol (CSS), desktop selalu tampil.
+  const [searchOpen, setSearchOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLElement>(null);
 
@@ -58,19 +60,20 @@ export function Header() {
   useEffect(() => {
     function down(e: MouseEvent) {
       const t = e.target as Node;
-      if (wrapRef.current && !wrapRef.current.contains(t)) { setPop(null); setQ(""); }
+      if (wrapRef.current && !wrapRef.current.contains(t)) { setPop(null); setQ(""); setSearchOpen(false); }
     }
     function key(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); searchRef.current?.focus(); return; }
-      if (e.key === "Escape" && !document.querySelector("[role=dialog][aria-modal=true]")) { setPop(null); setQ(""); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen(true); searchRef.current?.focus(); return; }
+      if (e.key === "Escape" && !document.querySelector("[role=dialog][aria-modal=true]")) { setPop(null); setQ(""); setSearchOpen(false); }
     }
     document.addEventListener("mousedown", down);
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
   }, []);
-  useEffect(() => { setPop(null); setQ(""); }, [path]);
+  useEffect(() => { setPop(null); setQ(""); setSearchOpen(false); }, [path]);
+  useEffect(() => { if (searchOpen) searchRef.current?.focus(); }, [searchOpen]);
 
-  const go = (s: string) => { setPop(null); setQ(""); router.push(`/${s}`); };
+  const go = (s: string) => { setPop(null); setQ(""); setSearchOpen(false); router.push(`/${s}`); };
   const togglePop = (p: Exclude<Pop, null>) => setPop((x) => (x === p ? null : p));
 
   function aiDialog() {
@@ -101,7 +104,7 @@ export function Header() {
           </>
         )}
       </div>
-      <div className="spill" role="search">
+      <div className={`spill ${searchOpen ? "open" : ""}`} id="gsearch" role="search">
         <Icon name="search" size={18} className="mu" />
         <input ref={searchRef} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks, transactions, journal…" aria-label="Global search" autoComplete="off" />
         <kbd>Ctrl K</kbd>
@@ -122,7 +125,8 @@ export function Header() {
         <button type="button" className="btn pri" aria-label="Quick add" aria-haspopup="true" aria-expanded={pop === "qc"} onClick={() => togglePop("qc")}>
           <Icon name="plus" size={16} /><span className="lb">Quick add</span>
         </button>
-        <button type="button" className="ib" aria-label="AI Assistant" onClick={aiDialog}><Icon name="spark" size={18} /></button>
+        <button type="button" className="ib sbtn" aria-label="Search" aria-expanded={searchOpen} aria-controls="gsearch" onClick={() => { setPop(null); setSearchOpen((x) => !x); }}><Icon name="search" size={18} /></button>
+        <button type="button" className="ib ai" aria-label="AI Assistant" onClick={aiDialog}><Icon name="spark" size={18} /></button>
         <button type="button" className="ib" aria-label={notifs.length ? `Notifications, ${notifs.length} new` : "Notifications"} aria-haspopup="true" aria-expanded={pop === "bell"} onClick={() => togglePop("bell")}>
           <Icon name="bell" size={18} />{notifs.length > 0 && <span className="dot">{notifs.length}</span>}
         </button>
@@ -150,6 +154,7 @@ export function Header() {
         {pop === "user" && (
           <div className="pop" role="menu">
             <h3>{displayName.toUpperCase()}</h3>
+            <button type="button" role="menuitem" className="it ph-only" onClick={quick(aiDialog)}><Icon name="spark" size={16} /><span>AI Assistant<small>Ask about your data</small></span></button>
             <button type="button" role="menuitem" className="it" onClick={() => go("settings")}><Icon name="sliders" size={16} /><span>Settings<small>Preferences, thresholds, layout</small></span></button>
             <button type="button" role="menuitem" className="it" onClick={logout}><Icon name="out" size={16} /><span>Sign out<small>Ends the session on this device</small></span></button>
           </div>
