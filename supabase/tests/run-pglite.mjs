@@ -1076,29 +1076,69 @@ console.log("== migrasi 20261219000000: habits.goal_id (Phase 10 batch 8) ==");
   eq("habit pemilik tetap tertaut ke goal 2 setelah percobaan owner lain", (await q("select goal_id from public.habits where id=$1", [HH]))[0].goal_id, HG2);
 }
 
-console.log("== MCP: token OAuth baca-saja (migrasi 20261225) ==");
+console.log("== MCP: token OAuth (migrasi 20261225 + 20261226) ==");
 {
   const claims = (o) => db.exec(`select set_config('request.jwt.claims', '${JSON.stringify(o)}', false)`);
-  const unguarded = await q(`select relname from pg_class c where relnamespace='public'::regnamespace and relkind='r'
-    and (select count(*) from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname like 'oauth_ro_%' and p.permissive='RESTRICTIVE') <> 3`);
-  eq("semua tabel public punya 3 kebijakan baca-saja OAuth", unguarded.map((r) => r.relname), []);
-  const count = async () => (await q("select (select count(*) from public.accounts)::int a, (select count(*) from public.tasks)::int t, (select max(updated_at) from public.accounts)::text u"))[0];
-  const before = await count();
+  const WRITABLE = ["accounts","agenda_items","app_settings","assets","bills","budgets","categories","debts","goal_logs","goals","habit_checkins","habits","health_logs","inbox_items","journal_entries","milestones","savings_goals","task_subtasks","tasks","transactions"];
+  const state = await q(`select c.relname t,
+      (select count(*) from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname like 'oauth_ro_%' and p.permissive='RESTRICTIVE')::int ro,
+      exists(select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname='oauth_ro_delete') nodel,
+      exists(select 1 from pg_trigger g where g.tgrelid=c.oid and g.tgname='zz_mcp_oauth_guard') guard
+    from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' order by 1`);
+  eq("semua tabel public menolak DELETE token OAuth", state.filter((r) => !r.nodel).map((r) => r.t), []);
+  eq("hanya tabel terdaftar yang boleh ditulis, semuanya berpenjaga", state.filter((r) => r.guard).map((r) => r.t), WRITABLE);
+  eq("tabel lain tetap baca-saja; tabel tertulis hanya menyisakan blokir delete", state.filter((r) => r.ro !== (r.guard ? 1 : 3)).map((r) => r.t), []);
+
+  const fingerprint = async () => JSON.stringify(await q(`select
+    (select jsonb_agg(to_jsonb(t) - 'updated_at' - 'note' - 'category_id' - 'debt_id' order by id) from public.transactions t) tx,
+    (select jsonb_agg(jsonb_build_array(id, opening_balance, archived_at) order by id) from public.accounts) acc,
+    (select count(*) from public.tasks where archived_at is null) tasks`));
   await as("authenticated", OWNER, async () => {
     await claims({ client_id: "c1", email: "owner@example.test" });
-    eq("token OAuth tetap bisa membaca", (await q("select count(*)::int n from public.accounts"))[0].n > 0, true);
     eq("is_owner benar untuk pemilik", (await q("select public.is_owner() o"))[0].o, true);
-    await expectErr("token OAuth tak bisa INSERT", "42501", () => q("insert into public.accounts(name,type,purpose,opening_balance) values ('x','cash','transaction',0)"));
-    eq("token OAuth tak bisa UPDATE", (await q("update public.accounts set name=name||'!' returning 1")).length, 0);
-    eq("token OAuth tak bisa UPDATE tugas", (await q("update public.tasks set title='x' returning 1")).length, 0);
+    const before = await fingerprint();
+    await expectErr("tak bisa mengubah nominal transaksi", "42501", () => q("update public.transactions set amount = amount + 1 where archived_at is null"));
+    await expectErr("tak bisa mengubah tanggal transaksi", "42501", () => q("update public.transactions set tx_date = tx_date - 1 where type='expense'"));
+    await expectErr("tak bisa mengarsipkan transaksi", "42501", () => q("update public.transactions set archived_at = now() where type='expense'"));
+    await expectErr("tak bisa mengubah saldo awal", "42501", () => q("update public.accounts set opening_balance = 0"));
+    await expectErr("tak bisa mengarsipkan akun", "42501", () => q("update public.accounts set archived_at = now()"));
+    await expectErr("tak bisa mengubah prefs", "42501", () => q("insert into public.app_settings(key,value) values ('prefs','{}')"));
+    await expectErr("tak bisa mengganti owner_id", "42501", () => q(`update public.accounts set owner_id = '${OTHER}'`));
+    eq("habit_checkins: baris ada", (await q("select count(*)::int n from public.habit_checkins"))[0].n > 0, true);
+    eq("tak bisa DELETE check-in (RLS)", (await q("delete from public.habit_checkins returning 1")).length, 0);
+    eq("profil tetap tak bisa diubah", (await q("update public.profiles set display_name='x' returning 1")).length, 0);
+    const [acc] = await q("insert into public.accounts(name,type,purpose,opening_balance) values ('Duet','cash','other',0) returning id");
+    eq("boleh membuat akun", typeof acc.id, "string");
+    eq("boleh ganti nama akun", (await q("update public.accounts set name='Duet 2' where id=$1 returning 1", [acc.id])).length, 1);
+    const [t] = await q("insert into public.tasks(title) values ('dari Duet') returning id");
+    eq("boleh menyelesaikan tugas lewat RPC", (await q("select public.complete_task(gen_random_uuid(), $1) r", [t.id])).length, 1);
+    eq("boleh mengubah catatan transaksi", (await q("update public.transactions set note='ok' where type='expense' returning 1")).length > 0, true);
+    // Jalur tulis sah yang lain: semua RPC + update yang melewati trigger validasi.
+    const [a2] = await q("insert into public.accounts(name,type,purpose,opening_balance) values ('Duet B','cash','other',0) returning id");
+    await q("select public.record_transfer(gen_random_uuid(),$1,$2,1000,'2026-12-12','x')", [acc.id, a2.id]);
+    const bill = async () => (await q("insert into public.bills(name,amount,due_date,frequency,category_id) values ('Listrik Duet',1000,'2026-12-20','monthly',(select id from public.categories where kind='expense' and parent_id is null and archived_at is null limit 1)) returning id"))[0].id;
+    await q("select public.pay_bill(gen_random_uuid(), $1, $2, '2026-12-20')", [await bill(), acc.id]);
+    const [inb] = await q("insert into public.inbox_items(title) values ('ide') returning id");
+    await q("select public.process_inbox_item(gen_random_uuid(), $1)", [inb.id]);
+    const UNC = "select id from public.categories where kind='expense' and parent_id is null and archived_at is null and name='Uncategorized'";
+    const [unc] = (await q(UNC)).length ? await q(UNC) : await q("insert into public.categories(name,kind) values ('Uncategorized','expense') returning id");
+    const [dst] = await q("insert into public.categories(name,kind) values ('Tujuan Duet','expense') returning id");
+    const [tx] = await q("insert into public.transactions(tx_date,type,account_id,category_id,amount) values ('2026-12-12','expense',$1,$2,5) returning id", [acc.id, unc.id]);
+    await q("select public.recategorize_transactions($1,$2,$3)", [unc.id, dst.id, [tx.id]]);
+    const [j] = await q("insert into public.journal_entries(entry_date,body) values ('2026-12-12','a') returning id");
+    eq("boleh mengubah jurnal (kolom search terhitung)", (await q("update public.journal_entries set body='b' where id=$1 returning 1", [j.id])).length, 1);
+    await q("insert into public.app_settings(key,value) values ('links','[]') on conflict (owner_id,key) do update set value=excluded.value");
+    ok("transfer, bayar tagihan berulang, proses inbox, recategorize, pengaturan tampilan diizinkan");
     await claims({ client_id: "c1", email: "x@example.test" });
     eq("is_owner salah untuk email lain", (await q("select public.is_owner() o"))[0].o, false);
+    await claims({});
+    await q("update public.accounts set archived_at = now() where id=$1", [acc.id]);
+    eq("sesi web tetap boleh mengarsipkan", (await q("select archived_at is not null a from public.accounts where id=$1", [acc.id]))[0].a, true);
+    const after = JSON.parse(await fingerprint())[0];
+    const old = JSON.parse(before)[0].tx;
+    eq("transaksi lama (nominal/tanggal/akun/arsip) tidak berubah", after.tx.filter((x) => old.some((o) => o.id === x.id)), old);
   });
   await claims({});
-  eq("data tidak berubah", await count(), before);
-  await as("authenticated", OWNER, async () => {
-    eq("sesi web (tanpa client_id) tetap bisa menulis", (await q("update public.accounts set name=name returning 1")).length > 0, true);
-  });
   await expectErr("anon tak bisa memanggil is_owner", "42501", () => as("anon", null, () => q("select public.is_owner()")));
 }
 

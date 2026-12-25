@@ -36,7 +36,7 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
 
   return (
     <Card title={`Connect ${data.client.name || "this app"}?`}>
-      <p style={{ fontSize: 13, marginBottom: 8 }}>It will be able to read your LIFLOO data, including accounts, transactions and tasks. It cannot change it.</p>
+      <p style={{ fontSize: 13, marginBottom: 8 }}>It will be able to read all your LIFLOO data, and to add and edit records: transactions, tasks, schedule, habits, goals, journal and more. It cannot delete or archive, or change the amount, date or account of a saved transaction.</p>
       <p className="sub" style={{ marginBottom: 8, overflowWrap: "anywhere" }}>You will be sent back to: <b>{data.redirect_uri}</b></p>
       <p className="sub" style={{ marginBottom: 16 }}>Approve only if you started this yourself just now.</p>
       <form action={decide}>
