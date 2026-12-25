@@ -13,6 +13,10 @@ describe("rupiah", () => {
     expect(parseAmount("150000")).toBe(150000);
     expect(parseAmount("150,000")).toBe(150000);
     expect(parseAmount("Rp 1,250,000")).toBe(1250000);
+    for (const [input, want] of [["209.000", 209000], ["Rp 30.000", 30000], ["Rp. 1.500.000", 1500000], ["1.500.000,50", 1500000.5], ["-25.000", -25000],
+      ["209rb", 209000], ["25 ribu", 25000], ["30k", 30000], ["1,5jt", 1500000], ["2.5 juta", 2500000], ["72.5", 72.5], ["0.500", 0.5], ["1500.5", 1500.5]] as const)
+      expect(parseAmount(input), input).toBe(want);
+    for (const bad of ["1.50.000", "rb", "1.500.000rb", "12a"]) expect(parseAmount(bad), bad).toBeNaN();
     expect(parseAmount("")).toBeNaN();
     expect(parseAmount("abc")).toBeNaN();
   });
