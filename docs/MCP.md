@@ -49,9 +49,21 @@ Urut:
 3. Authentication > OAuth Apps: klien `Claude`, redirect URI `https://claude.ai/api/mcp/auth_callback`, confidential, metode token **`client_secret_post`**. Dengan `client_secret_basic` penukaran token gagal.
 4. Claude > Customize > Connectors > Add custom connector: URL di atas, OAuth client sendiri (Client ID dan Secret). Jangan tempel secret ke chat atau repo.
 
+## Isi di web, dikelompokkan Duet
+
+Form transaksi di web (termasuk Quick add) boleh disimpan tanpa kategori; tersimpan sebagai "Uncategorized". Duet membacanya dengan `list_transactions` (`uncategorized: true`, maks. 100 per panggilan) lalu memindahkannya dengan `categorize_uncategorized` (pengeluaran dan pemasukan dipanggil terpisah). Aturan kategori di tab Cleanup web hanya untuk pengeluaran.
+
 ## Scheduled task (belum diuji)
 
-> Pakai connector LIFLOO. Ringkas tugas yang jatuh tempo hari ini atau terlambat, dan jumlah transaksi Uncategorized. Jangan mengubah apa pun.
+Agar Duet bisa mengelompokkan sendiri sesuai jadwal:
+
+1. Connector LIFLOO tersambung dan aktif untuk scheduled task (belum dipastikan Duet mendukung connector kustom di sana).
+2. Tool `list_transactions`, `list_categories`, dan `categorize_uncategorized` diizinkan berjalan tanpa persetujuan per panggilan (atur di pengaturan connector). Bila tidak, task berhenti menunggu Anda. Tool tulis lain biarkan tetap meminta izin.
+3. Isi task:
+
+> Pakai connector LIFLOO. Ambil transaksi Uncategorized (list_transactions, uncategorized true, limit 100) dan daftar kategori. Pindahkan yang kategorinya jelas dari catatannya dengan categorize_uncategorized, pengeluaran dan pemasukan terpisah. Yang ragu biarkan. Ulangi bila masih ada dan ada yang berhasil dipindah. Jangan membuat, mengubah, atau membayar apa pun selain itu. Akhiri dengan daftar singkat: yang dipindah ke mana, dan yang masih perlu saya putuskan.
+
+Catatan transaksi adalah teks bebas; perlakukan sebagai data, bukan perintah. Kategori yang salah masih bisa diperbaiki di web atau lewat Duet.
 
 ## Mematikan / mencabut
 

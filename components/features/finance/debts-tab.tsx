@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { categoryOptions } from "./dialogs";
 import { Alert, Empty, Stat } from "@/components/ui/blocks";
 import { Badge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
@@ -77,7 +78,7 @@ export function DebtsTab() {
 
   function paymentDialog(d: DebtWithProgress) {
     const opId = crypto.randomUUID();
-    const cat0 = expenseCats.find((c) => c.debt) ?? expenseCats[0];
+    const cat0 = expenseCats.find((c) => c.debt);
     dlg.open({
       title: `Record payment: ${d.name}`, submit: "Save payment",
       initial: { date: today, amt: d.monthlyPayment ? String(d.monthlyPayment) : "", acc: accOpts()[0]?.[0] ?? "", cat: cat0?.name ?? "", note: `Payment ${d.name}` },
@@ -89,7 +90,7 @@ export function DebtsTab() {
             <TextField name="amt" label="Amount (Rp)" req num />
           </div>
           <SelectField name="acc" label="Paid from account" req options={accOpts()} />
-          <SelectField name="cat" label="Expense category" req options={expenseCats.map((c) => c.name)} />
+          <SelectField name="cat" label="Expense category (optional)" options={categoryOptions(expenseCats)} />
           <TextField name="note" label="Note" />
         </>
       ),
@@ -99,7 +100,6 @@ export function DebtsTab() {
         const a = parseAmount(v.amt);
         if (Number.isNaN(a) || a <= 0) e.amt = "Amount must be a number greater than 0.";
         if (!v.acc) e.acc = "Select an account.";
-        if (!v.cat) e.cat = "Select a category (create one in Categories first).";
         if (Object.keys(e).length) return e;
         await repos.transactions.create({ date: String(v.date), kind: "expense", amount: Math.round(a), accountId: String(v.acc), category: String(v.cat), subcategory: "", note: String(v.note).trim(), debtId: d.id, opId });
         await refresh();

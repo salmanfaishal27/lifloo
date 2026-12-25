@@ -58,7 +58,7 @@ const txShape = {
 const txCreateV = object({ ...txShape, kind: oneOf("income", "expense", "transfer") }, { toAccountId: uuid, opId: uuid, debtId: uuid, savingsGoalId: uuid });
 const txPatchV = patch({ ...txShape, kind: oneOf("income", "expense") });
 
-const recategorizeV = object({ category: name80, ids: arr(uuid, RECATEGORIZE_MAX) }, { subcategory: name80 });
+const recategorizeV = object({ category: name80, ids: arr(uuid, RECATEGORIZE_MAX) }, { subcategory: name80, kind: oneOf("income", "expense") });
 const catCreate = object({ name: name80, kind: oneOf("income", "expense"), subcategories: arr(name80, 50), essential: bool, fixed: bool, debt: bool });
 const catPatch = patch({ essential: bool, fixed: bool, debt: bool });
 const subCreate = object({ category: name80, name: name80 });
@@ -123,7 +123,6 @@ function checkTx(t: Transaction): Fields | null {
     else if (t.toAccountId === t.accountId) f.toAccountId = "Destination account must differ from the source account.";
   } else {
     if (t.toAccountId) f.toAccountId = "Only transfers have a destination account.";
-    if (!t.category) f.category = "Select a category.";
   }
   return Object.keys(f).length ? f : null;
 }
@@ -202,7 +201,7 @@ const routes: Route[] = [
   } },
   // Pindah massal dari Uncategorized (maks. 200 id; atomik di database; fungsi belum ada -> 501 not_connected).
   { method: "POST", re: /^transactions\/recategorize$/, body: recategorizeV, handle: async (c, a) => {
-    const b = a.body as { category: string; subcategory?: string; ids: string[] };
+    const b = a.body as { category: string; subcategory?: string; ids: string[]; kind?: "income" | "expense" };
     if (!b.ids.length) return fail(400, "invalid_input", "Fix the highlighted fields and try again.", { ids: "Send at least one transaction." });
     return ok(await c.finance.transactions.recategorize(b));
   } },

@@ -150,6 +150,19 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
     if (!child) throw new InvalidInputError(`Subcategory "${sub}" was not found under "${category}".`);
     return str(child.id);
   }
+  const isUncategorized = (name: string) => name.trim().toLowerCase() === UNCATEGORIZED.toLowerCase();
+  const uncategorizedOf = (idx: CatIndex, kind: "income" | "expense") => idx.active.find((c) => !c.parent_id && c.kind === kind && isUncategorized(str(c.name)));
+  /** Transaksi tanpa kategori disimpan sebagai "Uncategorized" (dibuat bila belum ada) untuk dikelompokkan belakangan. */
+  async function categoriesFor(kind: "income" | "expense", category: string): Promise<{ idx: CatIndex; category: string }> {
+    let idx = await loadCategories();
+    if (category && !isUncategorized(category)) return { idx, category };
+    if (!uncategorizedOf(idx, kind)) {
+      const ins = await db.from("categories").insert({ name: UNCATEGORIZED, kind, sort_order: 10000 });
+      if (ins.error && ins.error.code !== "23505") throw toRepoError(ins.error, "categories.create");
+      idx = await loadCategories();
+    }
+    return { idx, category: str(uncategorizedOf(idx, kind)?.name) };
+  }
   function parentsByName(idx: CatIndex, name: string): Row[] {
     return idx.active.filter((c) => !c.parent_id && c.name === name);
   }
@@ -318,10 +331,18 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
       }
       if (o.category.trim().toLowerCase() === UNCATEGORIZED.toLowerCase()) throw new InvalidInputError("Choose a different category than Uncategorized.");
       const idx = await loadCategories();
-      const to = resolveCategoryId(idx, "expense", o.category, o.subcategory ?? "");
-      const from = idx.active.find((c) => !c.parent_id && c.kind === "expense" && str(c.name).trim().toLowerCase() === UNCATEGORIZED.toLowerCase());
-      if (!from) throw new InvalidInputError("There is no Uncategorized expense category to move transactions from.");
-      const res = await db.rpc("recategorize_transactions", { p_from_category: str(from.id), p_to_category: to, p_ids: [...new Set(o.ids)] });
+      const kind = o.kind ?? "expense";
+      const to = resolveCategoryId(idx, kind, o.category, o.subcategory ?? "");
+      const from = uncategorizedOf(idx, kind);
+      if (!from) throw new InvalidInputError(`There is no Uncategorized ${kind} category to move transactions from.`);
+      const ids = [...new Set(o.ids)];
+      // Pemasukan: RPC hanya untuk pengeluaran; satu UPDATE bersyarat sudah atomik dan idempoten.
+      if (kind === "income") {
+        const upd = await db.from("transactions").update({ category_id: to })
+          .in("id", ids).eq("category_id", str(from.id)).eq("type", "income").is("archived_at", null).select("id");
+        return { moved: unwrap(upd as { data: Row[] | null; error: PgError | null }, "transactions.recategorize").length };
+      }
+      const res = await db.rpc("recategorize_transactions", { p_from_category: str(from.id), p_to_category: to, p_ids: ids });
       if (res.error) throw toRepoError(res.error, "rpc.recategorize_transactions");
       return { moved: toSafeInt(res.data, "recategorize_transactions") };
     },
@@ -330,8 +351,8 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
       if (input.kind === "transfer") return createTransfer(input);
       if (input.opId !== undefined && !isUuid(input.opId)) throw new InvalidInputError("Invalid request key.");
       const amount = assertRupiah(input.amount, "Amount", { min: 1 });
-      const idx = await loadCategories();
-      const categoryId = resolveCategoryId(idx, input.kind, input.category, input.subcategory);
+      const { idx, category } = await categoriesFor(input.kind, input.category);
+      const categoryId = resolveCategoryId(idx, input.kind, category, input.subcategory);
       const replay = (ex: Row): Transaction => {
         if (!ex.archived_at && TX_SAME(ex, input.kind, input.accountId, amount, input.date, categoryId)) return txOf(ex, idx);
         throw new ConflictError("This request key was already used for a different transaction.");
@@ -371,11 +392,11 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
         throw new NotFoundError("Transaction");
       }
       if (active.type === "transfer") throw new ConflictError("A transfer cannot be edited. Cancel it and record a new transfer.");
-      const idx = await loadCategories();
-      const next = { ...txOf(active, idx), ...patch };
+      const next = { ...txOf(active, await loadCategories()), ...patch };
       if (next.kind === "transfer") throw new InvalidInputError("A transaction cannot be converted into a transfer.");
       const amount = assertRupiah(next.amount, "Amount", { min: 1 });
-      const categoryId = resolveCategoryId(idx, next.kind, next.category, next.subcategory);
+      const { idx, category } = await categoriesFor(next.kind, next.category);
+      const categoryId = resolveCategoryId(idx, next.kind, category, next.subcategory);
       const res = await db.from("transactions").update({
         tx_date: next.date, type: next.kind, account_id: next.accountId, category_id: categoryId, amount, note: next.note ?? "",
       }).eq("id", id).is("archived_at", null).select("*").maybeSingle();

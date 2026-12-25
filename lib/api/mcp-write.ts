@@ -60,14 +60,14 @@ async function goalOf(ctx: ApiContext, goalId: unknown) {
 
 export const WRITE_TOOLS: WriteTool[] = [
   /* finance */
-  create("add_transaction", "transactions", "Record an expense, income or transfer. Call list_accounts and list_categories first and fill the best matching category; use \"Uncategorized\" only if nothing fits. Transfers need toAccountId and no category.",
+  create("add_transaction", "transactions", "Record an expense, income or transfer. Call list_accounts and list_categories first and fill the best matching category; leave category empty (saved as Uncategorized) only if nothing fits. Transfers need toAccountId and no category.",
     { kind: txKind, amount: rupiah, accountId: id, date: today(), category: text.default(""), subcategory: text.default(""), note: text.default(""), toAccountId: id.optional(), debtId: id.optional(), savingsGoalId: id.optional(), opId }),
   { ...update("update_transaction", "transactions", "Change the category, subcategory or note of an income or expense. Amount, date and account can only be changed in the LIFLOO app.",
     { category: text, subcategory: text, note: text }),
     // Ganti kategori tanpa subkategori: subkategori lama milik induk lama, jadi dikosongkan.
     body: (a) => ({ ...(a.category === undefined ? {} : { subcategory: "" }), ...rest(a) }) },
-  create("categorize_uncategorized", "transactions/recategorize", "Move expenses that are currently Uncategorized into a category (max 200 ids).",
-    { ids: z.array(id), category: text, subcategory: text.optional() }),
+  create("categorize_uncategorized", "transactions/recategorize", "Move transactions that are currently Uncategorized into a category (max 200 ids of one kind per call; kind=income for income). Find them with list_transactions uncategorized=true.",
+    { ids: z.array(id), category: text, subcategory: text.optional(), kind: z.enum(["income", "expense"]).default("expense") }),
   create("create_account", "accounts", "Create a money account.", { name: text, type: accountType, purpose: purpose.default("other"), openingBalance: rupiah.default(0) }),
   update("update_account", "accounts", "Rename an account or change its type or purpose.", { name: text, type: accountType, purpose }),
   create("create_category", "categories", "Create a category.", { name: text, kind: z.enum(["income", "expense"]), subcategories: z.array(text).default([]), essential: z.boolean().default(false), fixed: z.boolean().default(false), debt: z.boolean().default(false) }),

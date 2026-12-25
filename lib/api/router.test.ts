@@ -84,12 +84,12 @@ describe("API v1: input validation", () => {
     expect(r.json.error.fields.amount).toMatch(/between 1 and/);
     expect(s.fake.calls.length).toBe(before);
   });
-  it("cross-field rules: transfer needs a different destination; expense needs a category", async () => {
+  it("cross-field rules: transfer needs a different destination; an expense without a category is Uncategorized", async () => {
     const s = await seeded();
     const base = { date: "2026-12-05", amount: 5, accountId: s.a.id, subcategory: "", note: "" };
     expect((await s.call("POST", "/transactions", { ...base, kind: "transfer", category: "" })).json.error.fields.toAccountId).toMatch(/destination/i);
     expect((await s.call("POST", "/transactions", { ...base, kind: "transfer", category: "", toAccountId: s.a.id })).json.error.fields.toAccountId).toMatch(/differ/i);
-    expect((await s.call("POST", "/transactions", { ...base, kind: "expense", category: "" })).json.error.fields.category).toBeTruthy();
+    expect((await s.call("POST", "/transactions", { ...base, kind: "expense", category: "" })).json.data.category).toBe("Uncategorized");
     expect((await s.call("POST", "/transactions", { ...base, kind: "expense", category: "Food", toAccountId: s.b.id })).status).toBe(400);
   });
   it("rejects wrong types, empty patches, bad month, oversized text and invalid thresholds", async () => {

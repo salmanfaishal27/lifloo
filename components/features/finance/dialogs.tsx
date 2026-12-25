@@ -10,9 +10,14 @@ import {
   ACCOUNT_PURPOSES, accountBalance, defaultPurpose, isValidDate, monthLabel, monthOf, parseAmount, reconcile, rp, spentInCategory,
   type Account, type AccountPurpose, type AccountType, type Transaction,
 } from "@/lib/domain";
+import { UNCATEGORIZED } from "@/lib/domain/category-rules";
 
 const ACC_TYPES: AccountType[] = ["Bank", "Cash", "E-wallet", "Savings", "Investment"];
 export const PURPOSE_LABELS: Record<AccountPurpose, string> = { spendable: "Spendable", emergency: "Emergency fund", other: "Other" };
+
+/** Pilihan kategori opsional: kosong = Uncategorized (dikelompokkan belakangan). */
+export const categoryOptions = (cats: { name: string }[]): [string, string][] =>
+  [["", "Decide later"], ...cats.filter((c) => c.name !== UNCATEGORIZED).map((c): [string, string] => [c.name, c.name])];
 
 export function useFinanceDialogs() {
   const { data, repos, refresh, today, month } = useApp();
@@ -34,22 +39,22 @@ export function useFinanceDialogs() {
       title: ex ? "Edit transaction" : kind === "income" ? "Add income" : "Add expense",
       submit: ex ? "Save changes" : "Save transaction",
       initial: ex
-        ? { type: k0, date: ex.date, amt: String(ex.amount), acc: ex.accountId, cat: ex.category, sub: ex.subcategory, note: ex.note }
-        : { type: k0, date: today, amt: "", acc: accOpts()[0]?.[0] ?? "", cat: catsOf(k0)[0]?.name ?? "", sub: "", note: "" },
+        ? { type: k0, date: ex.date, amt: String(ex.amount), acc: ex.accountId, cat: ex.category === UNCATEGORIZED ? "" : ex.category, sub: ex.subcategory, note: ex.note }
+        : { type: k0, date: today, amt: "", acc: accOpts()[0]?.[0] ?? "", cat: "", sub: "", note: "" },
       render: (f) => {
         const type = f.str("type") === "income" ? "income" : "expense";
         const cat = data.categories.find((c) => c.name === f.str("cat"));
         return (
           <>
             <SelectField name="type" label="Type" options={[["expense", "Expense"], ["income", "Income"]]}
-              onValueChange={(v, ff) => ff.patch({ cat: catsOf(v === "income" ? "income" : "expense")[0]?.name ?? "", sub: "" })} />
+              onValueChange={(_, ff) => ff.patch({ cat: "", sub: "" })} />
             <div className="row2">
               <TextField name="date" label="Date" type="date" req />
               <TextField name="amt" label="Amount (Rp)" req num placeholder="150000" hint="Numbers only, e.g. 150000 or 150,000" />
             </div>
             <SelectField name="acc" label="Account" req options={accOpts(ex?.accountId)} />
             <div className="row2">
-              <SelectField name="cat" label="Category" req options={catsOf(type).map((c) => c.name)} onValueChange={(_, ff) => ff.patch({ sub: "" })} />
+              <SelectField name="cat" label="Category (optional)" options={categoryOptions(catsOf(type))} onValueChange={(_, ff) => ff.patch({ sub: "" })} />
               <SelectField name="sub" label="Subcategory" options={[["", "— None —"], ...(cat?.subcategories ?? [])]} />
             </div>
             <TextField name="note" label="Note" placeholder="Optional" />
@@ -64,10 +69,8 @@ export function useFinanceDialogs() {
         if (isNaN(a)) e.amt = "Amount is required and must be a number, e.g. 150000.";
         else if (a <= 0) e.amt = "Amount must be greater than 0. For money going out, choose the Expense type.";
         if (!d.acc) e.acc = "Select an account.";
-        if (!d.cat) e.cat = "Select a category.";
         if (Object.keys(e).length) return e;
         const rec = { date, kind: type, amount: Math.round(a), accountId: String(d.acc), category: String(d.cat), subcategory: String(d.sub || ""), note: String(d.note).trim() } as const;
-        if (!d.cat) return { cat: "No category yet. Create categories first (Finance › Categories)." };
         const projected: Transaction[] = ex
           ? data.transactions.map((t) => (t.id === ex.id ? { ...t, ...rec, toAccountId: undefined } : t))
           : [...data.transactions, { id: "new", ...rec }];

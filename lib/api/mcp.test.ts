@@ -205,6 +205,26 @@ describe("MCP write tools", () => {
     for (const [table, n] of Object.entries(before)) expect(sizes()[table]).toBeGreaterThanOrEqual(n);
   });
 
+  it("transactions saved without a category are Uncategorized and can be sorted later, income too", async () => {
+    const cash = (await call("list_accounts"))[0].id;
+    await call("create_category", { name: "Salary", kind: "income" });
+    const income = await call("add_transaction", { kind: "income", amount: 900, accountId: cash });
+    const again = await call("add_transaction", { kind: "income", amount: 800, accountId: cash, category: "" });
+    const expense = await call("add_transaction", { kind: "expense", amount: 700, accountId: cash });
+    expect([income.category, again.category, expense.category]).toEqual(["Uncategorized", "Uncategorized", "Uncategorized"]);
+    const cats = (await call("list_categories")) as { name: string; kind: string }[];
+    expect(cats.filter((c) => c.name === "Uncategorized").map((c) => c.kind).sort()).toEqual(["expense", "income"]);
+
+    const open = await call("list_transactions", { uncategorized: true, limit: 100 });
+    expect(open.transactions.map((t: { id: string }) => t.id)).toEqual(expect.arrayContaining([income.id, again.id, expense.id]));
+
+    // Pemasukan hanya memindahkan baris pemasukan yang masih Uncategorized.
+    const moved = await call("categorize_uncategorized", { kind: "income", category: "Salary", ids: [income.id, again.id, expense.id] });
+    expect(moved).toEqual({ moved: 2 });
+    expect(await call("categorize_uncategorized", { kind: "income", category: "Salary", ids: [income.id] })).toEqual({ moved: 0 });
+    expect(await call("categorize_uncategorized", { category: "Food", ids: [expense.id] })).toEqual({ moved: 1 });
+  });
+
   it("rejects what the web API rejects, and fields a tool does not offer", async () => {
     const cash = (await call("list_accounts"))[0].id;
     const tx = (await call("list_transactions", { limit: 1 })).transactions[0];
