@@ -61,7 +61,7 @@ export function CommitmentsView() {
         const next = billNextDue(b.frequency, b.dueDate);
         return (
           <>
-            <p style={{ marginBottom: 12, color: "#d9d1e4" }}>
+            <p style={{ marginBottom: 12, color: "#e4e2d8" }}>
               Records an expense of <b>{rp(b.amount)}</b> and marks the bill as paid.
               {next ? <> The next bill is created for <b>{fmt(next)}</b>.</> : null}
             </p>
@@ -118,7 +118,7 @@ export function CommitmentsView() {
         <div className="list">
           {bs.map((b) => (
             <div className="li" key={b.id} style={{ flexWrap: "wrap" }}>
-              <span style={{ width: 34, height: 34, borderRadius: 11, background: "#251d31", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ac2)", flex: "none" }}><Icon name="receipt" size={17} /></span>
+              <span style={{ width: 34, height: 34, borderRadius: 11, background: "rgba(255,255,255,.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ac2)", flex: "none" }}><Icon name="receipt" size={17} /></span>
               <div className="grow" style={{ minWidth: 160 }}>
                 <div className="t">{b.name}{b.subscription && <> <Badge kind="mu">Subscription</Badge></>}</div>
                 <div className="s">Due {fmt(b.dueDate)} · {b.frequency}{b.paid ? ` · paid ${fmt(b.paidOn)}` : ""}</div>

@@ -73,7 +73,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
             {sel("p_de", "Display density", null, p.density, [["nyaman", "Comfortable"], ["padat", "Compact"]], (v) => setPref({ density: v as Preferences["density"] }))}
           </Widget>
           <Widget title="Overview layout" sub="Widgets can be hidden or rearranged">
-            <p style={{ marginBottom: 10, color: "#d9d1e4" }}>{data.workspace.widgets.filter((w) => w.on).length} of {data.workspace.widgets.length} widgets shown.</p>
+            <p style={{ marginBottom: 10, color: "#e4e2d8" }}>{data.workspace.widgets.filter((w) => w.on).length} of {data.workspace.widgets.length} widgets shown.</p>
             <button type="button" className="btn" style={{ alignSelf: "flex-start" }} onClick={openLayout}><Icon name="layout" size={15} /> Arrange Layout</button>
           </Widget>
         </div>
@@ -81,7 +81,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
       {tab === "sec" && (
         <div className="cols">
           <Widget title="Sign-in" sub="Google account">
-            <p style={{ color: "#d9d1e4" }}>You sign in with your Google account, so there is no LIFLOO password to change. Manage your password and two-step verification in your Google account.</p>
+            <p style={{ color: "#e4e2d8" }}>You sign in with your Google account, so there is no LIFLOO password to change. Manage your password and two-step verification in your Google account.</p>
             <button type="button" className="btn dng" style={{ marginTop: 10, alignSelf: "flex-start" }} onClick={logout}><Icon name="out" size={15} /> Sign out of this device</button>
           </Widget>
         </div>

@@ -8,12 +8,14 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import { Alert } from "@/components/ui/blocks";
 import { monthLabel } from "@/lib/domain";
+import { defaultWidgets } from "@/lib/adapters/memory/seed";
 import { FinancialHealthWidget } from "@/components/features/finance/health/health-widget";
 import { NetWorthCard } from "@/components/features/finance/net-worth-card";
 import {
   ActivityWidget, BriefingWidget, CalendarWidget, FinanceWidget, FocusModeWidget, FocusWidget, GoalsWidget, HabitsWidget,
   InboxWidget, LinksWidget, PriorityWidget, refTextOf, UpcomingWidget, type WidgetCtx,
 } from "./widgets";
+import { OverviewTiles } from "./tiles";
 
 interface WidgetDef { title: string; sub: string; span2?: boolean; optional?: boolean; render: (ctx: WidgetCtx) => ReactNode }
 
@@ -62,7 +64,7 @@ function LayoutEditor({ onClose }: { onClose: () => void }) {
         ))}
       </div>
       <div className="df" style={{ marginTop: 12 }}>
-        <button type="button" className="btn" onClick={async () => { await save(ws.map((w) => ({ id: w.id, on: true }))); toast("Layout reset to default"); }}>Reset to default</button>
+        <button type="button" className="btn" onClick={async () => { await save(defaultWidgets()); toast("Layout reset to default"); }}>Reset to default</button>
         <button type="button" className="btn pri" onClick={onClose}>Done</button>
       </div>
     </>
@@ -104,27 +106,28 @@ export function OverviewView() {
 
   return (
     <>
+      {focusMode && <Alert kind="inf" icon="info" role="status">Focus Mode is on: showing only priorities, tasks, and habits. Other widgets are temporarily hidden.</Alert>}
+      {!focusMode && <OverviewTiles inbox={list.some((w) => w.id === "inbox")} />}
       <div className="bar2">
-        <div className="live"><i />LIFLOO PERSONAL COMMAND CENTER <span>· <Icon name="check" size={12} /> Layout saved on this device</span></div>
+        <h2 className="shead"><Icon name="layout" size={16} />Widgets <span className="count">{list.length}</span></h2>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn" onClick={openLayout}><Icon name="layout" size={15} /> Layout</button>
-          <button type="button" className={`btn ${focusMode ? "on" : ""}`} aria-pressed={focusMode} onClick={() => setFocusMode((x) => !x)}>
-            <Icon name="zap" size={15} />{focusMode ? "Exit Focus Mode" : "Enter Focus Mode"}
+          <button type="button" className={`btn keep ${focusMode ? "on" : ""}`} aria-pressed={focusMode} onClick={() => setFocusMode((x) => !x)}>
+            <Icon name="zap" size={15} /><span className="lb">{focusMode ? "Exit Focus Mode" : "Focus Mode"}</span>
           </button>
         </div>
       </div>
-      {focusMode && <Alert kind="inf" icon="info" role="status">Focus Mode is on: showing only priorities, tasks, and habits. Other widgets are temporarily hidden.</Alert>}
       {list.length ? (
         <div className="g">
           {list.map((w) => {
             const d = DEFS[w.id];
-            return <Widget key={w.id} title={d.title} sub={w.id === "finance" ? monthLabel(month, true) : d.sub} className={d.span2 ? "s2" : ""} grip>{d.render(ctx)}</Widget>;
+            return <Widget key={w.id} id={w.id} title={d.title} sub={w.id === "finance" ? monthLabel(month, true) : d.sub} className={d.span2 ? "s2" : ""} grip>{d.render(ctx)}</Widget>;
           })}
         </div>
       ) : (
         <div className="empty">All widgets are hidden. <button type="button" className="btn sm" onClick={openLayout}>Arrange Layout</button></div>
       )}
-      <footer className="sub" style={{ marginTop: 26, borderTop: "1px solid #2b2435", paddingTop: 12, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+      <footer className="sub" style={{ marginTop: 26, borderTop: "1px solid var(--bd)", paddingTop: 12, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
         <span>LIFLOO · PERSONAL COMMAND CENTER</span>
         <span>{mode === "supabase" ? "Your data" : "Sample data"} · {fmt(today)}</span>
       </footer>

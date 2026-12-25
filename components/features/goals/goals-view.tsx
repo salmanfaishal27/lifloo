@@ -183,7 +183,7 @@ export function GoalsView() {
     return (
       <section className="w" aria-label="Goal details">
         <div className="wh"><div><h2>{g.name}</h2><p>{g.category} · target {fmt(g.dueDate)}</p></div><StatusBadge s={g.status} /></div>
-        {g.description && <p style={{ marginBottom: 12, color: "#d9d1e4" }}>{g.description}</p>}
+        {g.description && <p style={{ marginBottom: 12, color: "#e4e2d8" }}>{g.description}</p>}
         <div className="stat" style={{ marginBottom: 12 }}>
           <span>Progress ({g.method === "milestone" ? "milestone method" : "measured-value method"})</span>
           <b>{p.pct}%</b>
@@ -261,7 +261,7 @@ export function GoalsView() {
             const on = x.id === g?.id;
             return (
               <button key={x.id} type="button" className="w" aria-pressed={on} onClick={() => setSel(x.id)}
-                style={{ textAlign: "left", borderColor: on ? "var(--ac2)" : "var(--bd)", background: on ? "#241b31" : undefined, cursor: "pointer", padding: 14 }}>
+                style={{ textAlign: "left", borderColor: on ? "var(--ac2)" : "var(--bd)", background: on ? "rgba(116,199,255,.14)" : undefined, cursor: "pointer", padding: 14 }}>
                 <span style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}><b style={{ fontSize: 14.5 }}>{x.name}</b><StatusBadge s={x.status} /></span>
                 <span className="sub" style={{ margin: "4px 0 8px", display: "block" }}>{x.category} · target {fmt(x.dueDate)}</span>
                 <span className="bar" style={{ display: "block" }}><i style={{ width: `${p.pct}%`, display: "block" }} /></span>

@@ -216,7 +216,7 @@ function AiSlot() {
           <h2 id="ai-h" style={{ fontSize: 16, fontWeight: 600, margin: 0, display: "flex", gap: 6, alignItems: "center" }}><Icon name="spark" size={18} /> AI insights (optional)</h2>
           <Badge kind="mu" icon="lock">Off</Badge>
         </div>
-        <p style={{ fontSize: 13, color: "#d9d1e4", maxWidth: "80ch" }}>A plain-language summary of the numbers on this page. It is off and not available yet. The status and the suggestions above never depend on it, and it could only propose text: it could not change your data without your confirmation.</p>
+        <p style={{ fontSize: 13, color: "#e4e2d8", maxWidth: "80ch" }}>A plain-language summary of the numbers on this page. It is off and not available yet. The status and the suggestions above never depend on it, and it could only propose text: it could not change your data without your confirmation.</p>
         <div className="sub" style={{ fontWeight: 600 }}>If it is turned on in a later version, it would read:</div>
         <ul>
           <li><Icon name="check" size={16} /><span>Totals per category and budget percentages for this period</span></li>

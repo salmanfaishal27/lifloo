@@ -16,6 +16,7 @@ import {
   type Snapshot,
 } from "@/lib/domain";
 import { newUuid } from "@/lib/uuid";
+import { useGoogleCalendar } from "./google-calendar";
 
 export interface WidgetCtx {
   date: string;
@@ -52,16 +53,19 @@ export function CalendarWidget({ ctx }: { ctx: WidgetCtx }) {
   const [y, m] = calM.split("-").map(Number);
   const lead = (dayOfWeek(`${calM}-01`) + 6) % 7;
   const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const google = useGoogleCalendar(calM);
+  const picked = google.events.filter((e) => e.date === ctx.date);
   const shift = (n: number) => setCalM(new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7));
   const cells = [];
   for (let i = 0; i < lead; i++) cells.push(<span key={`l${i}`} />);
   for (let d = 1; d <= dim; d++) {
     const ds = `${calM}-${String(d).padStart(2, "0")}`;
     const ev = data.agenda.some((a) => a.date === ds) || data.tasks.some((t) => t.dueDate === ds && t.status !== "Done") || data.bills.some((b) => b.dueDate === ds && !b.paid);
+    const gc = google.events.some((e) => e.date === ds);
     cells.push(
       <button key={ds} type="button" className={`cd ${ds === today ? "td" : ""}`} aria-pressed={ds === ctx.date} onClick={() => ctx.setDate(ds)}
-        aria-label={`${d} ${MONTHS_LONG[m - 1]} ${y}${ds === today ? ", today" : ""}${ev ? ", has events" : ""}`}>
-        {d}{ev && <i />}
+        aria-label={`${d} ${MONTHS_LONG[m - 1]} ${y}${ds === today ? ", today" : ""}${ev ? ", has events" : ""}${gc ? ", has Google Calendar events" : ""}`}>
+        {d}{ev && <i />}{gc && <em />}
       </button>,
     );
   }
@@ -81,6 +85,21 @@ export function CalendarWidget({ ctx }: { ctx: WidgetCtx }) {
         </div>
       </div>
       <p className="sub" style={{ marginTop: 10 }}><Icon name="dot" size={10} /> A small dot means an event, task, or bill is due. Selected: <ExtFmt d={ctx.date} /></p>
+      {google.failed && <p className="sub" role="status" style={{ marginTop: 6 }}><Icon name="alert" size={13} /> Google Calendar could not be loaded. LIFLOO data is unaffected.</p>}
+      {google.events.length > 0 && ctx.date.startsWith(calM) && (
+        <>
+          <h3 className="gcal-head"><em />Google Calendar</h3>
+          <div className="list">
+            {picked.map((e, i) => (
+              <div className="li" key={i}>
+                <span className="sub gcal-time">{e.time}</span>
+                <div className="grow"><div className="t">{e.title}</div></div>
+              </div>
+            ))}
+            {!picked.length && <p className="sub">No Google events on this date.</p>}
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -390,7 +409,7 @@ export function BriefingWidget() {
         <Metric label="Habit check-ins" value={`${hd} / ${sched.length}`} pct={sched.length ? (hd / sched.length) * 100 : 0} />
         <Metric label="Inbox processed" value={`${id} / ${data.inbox.length}`} pct={data.inbox.length ? (id / data.inbox.length) * 100 : 0} />
       </div>
-      <div className="card" style={{ marginTop: 12, fontSize: 12.5, color: "#cfc6da" }}>Pick three outcomes that make today meaningful. Protect their time before adding other tasks.</div>
+      <div className="card" style={{ marginTop: 12, fontSize: 12.5, color: "#e4e2d8" }}>Pick three outcomes that make today meaningful. Protect their time before adding other tasks.</div>
     </>
   );
 }
