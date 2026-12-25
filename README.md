@@ -4,6 +4,10 @@ A personal finance and life-tracking app built on a tested PostgreSQL data layer
 
 ![CI](https://github.com/salmanfaishal27/lifloo/actions/workflows/deploy.yml/badge.svg)
 
+![Overview page with sample data](docs/images/overview.png)
+
+_Overview page in demo mode. All figures are sample data._
+
 ## Problem
 
 Personal finance data is spread across bank apps, notes and spreadsheets, and small errors such as a double-counted transfer make every report wrong. Lifloo keeps one source of truth and enforces the rules in the database, so every client gets the same correct numbers.
@@ -73,8 +77,6 @@ habit_checkins  139
 ```
 
 The original output is in Indonesian. On 25 December 2026, all 994 unit tests and 573 database checks passed.
-
-<!-- Add one screenshot of the Overview page using demo data: docs/images/overview.png -->
 
 ## Project structure
 
