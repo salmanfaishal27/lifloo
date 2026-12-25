@@ -129,7 +129,7 @@ export function Header() {
         {pop === "qc" && (
           <div className="pop" role="menu">
             <h3>QUICK ADD</h3>
-            <button type="button" role="menuitem" className="it" onClick={quick(() => txDialog(undefined, "expense"))}><Icon name="wallet" size={16} /><span>Expense<small>Amount, account, category</small></span></button>
+            <button type="button" role="menuitem" className="it" onClick={quick(() => txDialog(undefined, "expense"))}><Icon name="wallet" size={16} /><span>Expense<small>Amount and account; category optional</small></span></button>
             <button type="button" role="menuitem" className="it" onClick={quick(() => txDialog(undefined, "income"))}><Icon name="trend" size={16} /><span>Income<small>Salary, freelance, other</small></span></button>
             <button type="button" role="menuitem" className="it" onClick={quick(() => taskDialog())}><Icon name="tasks" size={16} /><span>Task<small>Title, priority, deadline</small></span></button>
             <button type="button" role="menuitem" className="it" onClick={quick(() => journalDialog())}><Icon name="book" size={16} /><span>Journal entry<small>Optional mood and tags</small></span></button>

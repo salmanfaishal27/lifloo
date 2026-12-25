@@ -49,11 +49,11 @@ export interface TransactionRepository extends CrudRepository<Transaction> {
   /** Riwayat berhalaman, terbaru dulu (tanggal turun). Satu transfer = satu item. */
   page(q: TxPageQuery): Promise<TxPage>;
   /**
-   * Pindahkan pengeluaran yang SAAT INI berkategori "Uncategorized" ke kategori (+ subkategori) lain: maks. 200 id per panggilan,
+   * Pindahkan pengeluaran (atau pemasukan bila `kind: "income"`) yang SAAT INI berkategori "Uncategorized" ke kategori (+ subkategori) lain: maks. 200 id per panggilan,
    * atomik (RPC `recategorize_transactions`), idempoten (id yang sudah dipindah dilewati). Mengembalikan jumlah yang benar-benar dipindah.
    * NotConnectedError bila fungsi database belum diterapkan.
    */
-  recategorize(o: { category: string; subcategory?: string; ids: string[] }): Promise<{ moved: number }>;
+  recategorize(o: { category: string; subcategory?: string; ids: string[]; kind?: "income" | "expense" }): Promise<{ moved: number }>;
 }
 export const RECATEGORIZE_MAX = 200;
 /** Hasil pay_bill (atomik di database): transaksi pembayaran terhubung + tagihan periode berikutnya (bila berulang). */

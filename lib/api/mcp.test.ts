@@ -4,6 +4,7 @@ import { decideAccess } from "../auth/guard";
 import { createSupabaseActivities, createSupabaseFinance } from "../adapters/supabase";
 import { createFakeSupabase } from "../testing/fake-supabase";
 import { handleMcp } from "./mcp";
+import { WRITE_TOOLS } from "./mcp-write";
 
 const BASE = "https://app.example";
 const CLAIMS: Record<string, Record<string, unknown>> = {
@@ -18,9 +19,9 @@ let rpcs: string[];
 function clientFor(token: string): SupabaseClient {
   return {
     from: (t: string) => fake.client.from(t),
-    rpc: async (name: string) => {
+    rpc: async (name: string, args: Record<string, unknown>) => {
       rpcs.push(name);
-      return { data: token === "owner", error: null };
+      return name === "is_owner" ? { data: token === "owner", error: null } : fake.client.rpc(name, args);
     },
     auth: {
       getClaims: async () => CLAIMS[token]
@@ -48,7 +49,7 @@ async function result(res: Response) {
 }
 async function call(name: string, args: Record<string, unknown> = {}) {
   const r = await result(await send("owner", "tools/call", { name, arguments: args }));
-  expect(r.isError ?? false).toBe(false);
+  expect(r.isError ?? false, `${name}: ${r.content[0].text}`).toBe(false);
   return JSON.parse(r.content[0].text);
 }
 
@@ -94,10 +95,14 @@ describe("MCP auth", () => {
 });
 
 describe("MCP tools", () => {
-  it("offers exactly four read-only tools", async () => {
+  it("marks reads and writes, and offers nothing that deletes or archives", async () => {
     const { tools } = await result(await send("owner", "tools/list"));
-    expect(tools.map((t: { name: string }) => t.name).sort()).toEqual(["list_accounts", "list_categories", "list_open_tasks", "list_transactions"]);
-    expect(tools.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint)).toBe(true);
+    type T = { name: string; annotations: { readOnlyHint: boolean } };
+    const names = (ro: boolean) => (tools as T[]).filter((t) => t.annotations.readOnlyHint === ro).map((t) => t.name).sort();
+    expect(names(true)).toEqual(["list_accounts", "list_categories", "list_open_tasks", "list_records", "list_transactions"]);
+    expect(names(false)).toEqual(WRITE_TOOLS.map((t) => t.name).sort());
+    expect((tools as T[]).filter((t) => /delete|remove|archive|unpay/.test(t.name))).toEqual([]);
+    expect(WRITE_TOOLS.map((t) => t.method).filter((m) => !["POST", "PATCH", "PUT"].includes(m))).toEqual([]);
   });
   it("list_accounts", async () => {
     expect(await call("list_accounts")).toEqual([expect.objectContaining({ name: "Cash", type: "Cash" })]);
@@ -119,16 +124,123 @@ describe("MCP tools", () => {
   it("list_open_tasks leaves out done tasks", async () => {
     expect((await call("list_open_tasks")).tasks.map((t: { title: string }) => t.title)).toEqual(["Open one"]);
   });
-  it("has no write path: unknown write tools fail and reads change nothing", async () => {
-    const before = JSON.stringify(fake.tables);
-    const writes = fake.writes.length;
-    for (const name of ["create_transaction", "complete_task"]) {
-      const r = await result(await send("owner", "tools/call", { name, arguments: {} }));
-      expect(r?.isError ?? true).toBe(true);
-    }
+  it("read tools change nothing", async () => {
+    // Tiruan membuat array kosong saat tabel pertama kali dibaca: abaikan tabel kosong.
+    const dump = () => JSON.stringify(Object.entries(fake.tables).filter(([, v]) => v.length).sort());
+    const before = dump();
     for (const name of ["list_accounts", "list_categories", "list_transactions", "list_open_tasks"]) await call(name);
-    expect(JSON.stringify(fake.tables)).toBe(before);
-    expect(fake.writes.length).toBe(writes);
+    for (const type of ["bills", "budgets", "debts", "savings", "habits", "goals", "journal", "assets", "health", "agenda", "inbox", "done_tasks", "settings"]) await call("list_records", { type });
+    expect(dump()).toBe(before);
     expect(new Set(rpcs)).toEqual(new Set(["is_owner"]));
+  });
+});
+
+describe("MCP write tools", () => {
+  const archived = () => Object.values(fake.tables).flat().filter((r) => r.archived_at).length;
+  const sizes = () => Object.fromEntries(Object.entries(fake.tables).map(([k, v]) => [k, v.length]));
+
+  it("every tool works end to end, without deleting or archiving", async () => {
+    const used = new Set<string>();
+    const w = (name: string, args: Record<string, unknown>) => { used.add(name); return call(name, args); };
+    const before = sizes();
+    const cash = (await call("list_accounts"))[0].id;
+
+    const bank = await w("create_account", { name: "Bank", type: "Bank" });
+    await w("update_account", { id: bank.id, name: "Bank 2" });
+    await w("create_category", { name: "Bills", kind: "expense" });
+    await w("add_subcategory", { category: "Bills", name: "Power" });
+    await w("update_category", { name: "Bills", fixed: true });
+    await w("set_budget", { month: "2026-12", category: "Food", amount: 500000 });
+
+    const tx = await w("add_transaction", { kind: "expense", amount: 12000, accountId: cash, category: "Uncategorized" });
+    await w("add_transaction", { kind: "transfer", amount: 1000, accountId: cash, toAccountId: bank.id });
+    await w("categorize_uncategorized", { ids: [tx.id], category: "Food" });
+    await w("update_transaction", { id: tx.id, note: "lunch" });
+    const coffee = await w("add_transaction", { kind: "expense", amount: 300, accountId: cash, category: "Food", subcategory: "Coffee" });
+    expect((await w("update_transaction", { id: coffee.id, category: "Bills" })).subcategory).toBe("");
+
+    const bill = await w("create_bill", { name: "Power", amount: 100, dueDate: "2026-12-20", frequency: "Monthly", category: "Bills" });
+    await w("update_bill", { id: bill.id, amount: 200 });
+    await w("pay_bill", { id: bill.id, accountId: cash, paidOn: "2026-12-13" });
+    const debt = await w("create_debt", { name: "Loan", principal: 1000000 });
+    await w("update_debt", { id: debt.id, dueDay: 5 });
+    const pay = await w("add_transaction", { kind: "expense", amount: 500, accountId: cash, category: "Food" });
+    await w("link_debt_payments", { id: debt.id, ids: [pay.id] });
+    await w("unlink_debt_payments", { id: debt.id, ids: [pay.id] });
+    const target = await w("create_savings_target", { name: "Trip", targetAmount: 1000, accountId: bank.id });
+    await w("update_savings_target", { id: target.id, targetAmount: 2000 });
+
+    const task = await w("create_task", { title: "Write", subtasks: [{ title: "draft" }] });
+    await w("update_task", { id: task.id, priority: "High" });
+    const sub = await w("add_subtask", { id: task.id, title: "send" });
+    await w("update_subtask", { id: sub.id, done: true });
+    await w("move_subtask", { id: sub.id, dir: "up" });
+    await w("complete_task", { id: task.id });
+    const note = await w("add_inbox_item", { title: "idea" });
+    await w("update_inbox_item", { id: note.id, title: "idea 2" });
+    await w("process_inbox_item", { id: note.id });
+    const event = await w("create_agenda_item", { date: "2026-12-30", title: "Dentist", time: "09:00" });
+    await w("update_agenda_item", { id: event.id, done: true });
+
+    const goal = await w("create_goal", { name: "Fit" });
+    await w("update_goal", { id: goal.id, category: "Health" });
+    const withStep = await w("add_goal_milestone", { id: goal.id, title: "5k" });
+    const two = await w("add_goal_milestone", { id: goal.id, title: "10k" });
+    expect(two.milestones.map((m: { title: string }) => m.title)).toEqual(["5k", "10k"]);
+    await w("update_goal_milestone", { id: goal.id, milestoneId: withStep.milestones[0].id, done: true });
+    await w("add_goal_log", { id: goal.id, text: "started" });
+    const habit = await w("create_habit", { name: "Run", goalId: goal.id });
+    await w("update_habit", { id: habit.id, days: [1, 3] });
+    await w("check_in_habit", { habitId: habit.id, date: "2026-12-13" });
+
+    const entry = await w("create_journal_entry", { text: "Good day" });
+    await w("update_journal_entry", { id: entry.id, mood: 4 });
+    const asset = await w("create_asset", { name: "Laptop" });
+    await w("update_asset", { id: asset.id, estimatedValue: 100 });
+    await w("log_health", { logs: [{ kind: "weight", value: 70 }], water: 2 });
+    await w("update_settings", { focusRefs: ["a"], links: [["Docs", "https://example.com"]] });
+
+    expect([...used].sort()).toEqual(WRITE_TOOLS.map((t) => t.name).sort());
+    expect(archived()).toBe(0);
+    for (const [table, n] of Object.entries(before)) expect(sizes()[table]).toBeGreaterThanOrEqual(n);
+  });
+
+  it("transactions saved without a category are Uncategorized and can be sorted later, income too", async () => {
+    const cash = (await call("list_accounts"))[0].id;
+    await call("create_category", { name: "Salary", kind: "income" });
+    const income = await call("add_transaction", { kind: "income", amount: 900, accountId: cash });
+    const again = await call("add_transaction", { kind: "income", amount: 800, accountId: cash, category: "" });
+    const expense = await call("add_transaction", { kind: "expense", amount: 700, accountId: cash });
+    expect([income.category, again.category, expense.category]).toEqual(["Uncategorized", "Uncategorized", "Uncategorized"]);
+    const cats = (await call("list_categories")) as { name: string; kind: string }[];
+    expect(cats.filter((c) => c.name === "Uncategorized").map((c) => c.kind).sort()).toEqual(["expense", "income"]);
+
+    const open = await call("list_transactions", { uncategorized: true, limit: 100 });
+    expect(open.transactions.map((t: { id: string }) => t.id)).toEqual(expect.arrayContaining([income.id, again.id, expense.id]));
+
+    // Pemasukan hanya memindahkan baris pemasukan yang masih Uncategorized.
+    const moved = await call("categorize_uncategorized", { kind: "income", category: "Salary", ids: [income.id, again.id, expense.id] });
+    expect(moved).toEqual({ moved: 2 });
+    expect(await call("categorize_uncategorized", { kind: "income", category: "Salary", ids: [income.id] })).toEqual({ moved: 0 });
+    expect(await call("categorize_uncategorized", { category: "Food", ids: [expense.id] })).toEqual({ moved: 1 });
+  });
+
+  it("rejects what the web API rejects, and fields a tool does not offer", async () => {
+    const cash = (await call("list_accounts"))[0].id;
+    const tx = (await call("list_transactions", { limit: 1 })).transactions[0];
+    const before = JSON.stringify(fake.tables);
+    for (const [name, args] of [
+      ["add_transaction", { kind: "expense", amount: -5, accountId: cash, category: "Food" }],
+      ["update_transaction", { id: tx.id, amount: 1 }],
+      ["update_account", { id: cash, openingBalance: 0 }],
+      ["update_settings", { links: [["x", "javascript:alert(1)"]] }],
+      ["update_settings", { prefs: {} }],
+      ["update_task", { id: "../accounts", title: "x" }],
+      ["delete_transaction", { id: tx.id }],
+    ] as const) {
+      const r = await result(await send("owner", "tools/call", { name, arguments: args }));
+      expect(r?.isError ?? true, name).toBe(true);
+    }
+    expect(JSON.stringify(fake.tables)).toBe(before);
   });
 });

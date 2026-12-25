@@ -87,7 +87,10 @@ export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { 
   }
   const transactions: TransactionRepository = {
     ...txCrud,
-    async create(input) { await checkLinks(input, input.kind); return txCrud.create(input); },
+    async create(input) {
+      await checkLinks(input, input.kind);
+      return txCrud.create(input.kind === "transfer" || input.category ? input : { ...input, category: UNCATEGORIZED });
+    },
     async window(from) {
       const [accs, all] = await Promise.all([accounts.list(), txCrud.list()]);
       const inWin = all.filter((t) => t.date >= from);

@@ -1,53 +1,83 @@
-# MCP LIFLOO (langkah 1: baca-saja)
+# MCP LIFLOO
 
-Claude bisa membaca LIFLOO lewat server MCP jarak jauh di `https://lifloo.salman-3d9.workers.dev/api/mcp`, dengan login OAuth 2.1 dari Supabase. Tool yang ada: `list_accounts`, `list_categories`, `list_transactions` (maks. 100; bisa hanya "Uncategorized"), `list_open_tasks` (maks. 200). Belum ada tool tulis.
+Claude bisa membaca dan mengisi LIFLOO lewat server MCP jarak jauh di `https://lifloo.salman-3d9.workers.dev/api/mcp`, dengan login OAuth 2.1 dari Supabase.
 
-**Belum diketahui:** Anthropic belum memastikan Duet mendukung connector kustom. Itulah yang diuji di langkah 1.
+**Status:** login dan uji baca di chat Duet sudah berhasil. Tool tulis belum diuji dengan Supabase asli. Scheduled task belum diuji.
 
-## Baca dulu: apa yang terbuka
+## Tool
 
-- **Token OAuth = sesi login Anda untuk membaca.** Pemegangnya bisa membaca *semua* data LIFLOO Anda lewat Data API Supabase (termasuk jurnal dan kesehatan), bukan hanya empat tool di atas. Scope OAuth tidak membatasi ini. Token dipegang layanan Claude, bukan ditampilkan ke model.
-- **Menulis diblokir di database** oleh migrasi `20261225000000_mcp_oauth_readonly.sql`: token OAuth tidak bisa INSERT/UPDATE/DELETE, baik langsung maupun lewat RPC. **Tanpa migrasi ini token bisa menulis dan menghapus.** Server MCP sengaja menolak bekerja (503) sebelum migrasi diterapkan, tetapi server OAuth Supabase tidak. Jadi terapkan migrasi **sebelum** langkah 3.
-- **Akun (bukan data):** menurut kode sumber Supabase Auth saat ini, token OAuth hanya boleh membaca profil (`GET /user`), tidak bisa ganti email/password/MFA. Ini belum diuji di proyek Anda.
-- **Audience:** token Supabase ber-`aud: authenticated`, tidak terikat ke URL MCP seperti yang diminta spesifikasi MCP. Server ini hanya menerima token yang punya `client_id`.
-- Data yang dibaca Claude masuk ke percakapan Claude dan mengikuti pengaturan privasi akun Claude Anda.
-- Catatan transaksi dan judul tugas adalah teks bebas (bisa berasal dari Notion atau tangkapan SMS); perlakukan sebagai data, bukan perintah. Berhati-hatilah bila connector lain yang bisa mengirim pesan aktif di percakapan yang sama.
+- **Baca:** `list_accounts`, `list_categories`, `list_transactions`, `list_open_tasks`, `list_records` (tagihan, anggaran, utang, tabungan, habit, goal, jurnal, aset, kesehatan, agenda, inbox, tugas selesai, pengaturan).
+- **Tulis:** transaksi (pengeluaran, pemasukan, transfer) dan merapikan Uncategorized; akun, kategori, anggaran, tagihan (termasuk bayar), utang, target tabungan; tugas, subtugas, inbox, agenda; habit dan check-in; goal, milestone, catatan progres; jurnal, aset, kesehatan; Top 3, tautan, fokus, aturan kategori, ambang kesehatan finansial.
 
-## Langkah yang harus Anda lakukan sendiri
+**Sengaja tidak ada (lakukan di aplikasi):**
 
-1. **Terapkan migrasi** `supabase/migrations/20261225000000_mcp_oauth_readonly.sql` (cara yang sama dengan migrasi sebelumnya, mis. SQL Editor Supabase). Dampak: menambah fungsi `is_owner()` dan kebijakan baca-saja untuk token OAuth. Aplikasi web tidak terpengaruh.
-2. **Merge PR ke `main`** lalu tunggu deploy produksi.
-3. **Kunci tanda tangan JWT asimetris.** Supabase Dashboard > Project Settings > JWT Keys. Bila masih "Legacy JWT secret" (HS256), migrasi lalu rotate ke ES256. **Jangan revoke secret lama** tanpa memeriksa dulu: itu juga mematikan kunci lama `anon`/`service_role` (job backup memakai secret key). Dampak: kunci publik verifikasi bisa dilihat siapa saja (memang begitu rancangannya).
-4. **Site URL.** Authentication > URL Configuration: Site URL = `https://lifloo.salman-3d9.workers.dev`. Jangan hapus Redirect URL yang sudah ada.
-5. **Aktifkan OAuth Server.** Authentication > OAuth Server: aktifkan, Authorization Path = `/oauth/consent`. **Dynamic client registration: biarkan MATI.** Bila dinyalakan, siapa pun di internet bisa mendaftarkan klien ke proyek Anda dan mengirimi Anda tautan persetujuan. Dampak mengaktifkan: endpoint `/auth/v1/oauth/*` menjadi publik; tetap tidak ada akses tanpa persetujuan Anda.
-6. **Daftarkan klien Claude.** Authentication > OAuth Apps > Add client: nama `Claude`, redirect URI persis `https://claude.ai/api/mcp/auth_callback`, tipe confidential. Simpan Client ID dan Client Secret (secret hanya tampil sekali). Jangan tempel secret ke chat atau repo.
-7. **Tambahkan connector di Claude** (claude.ai > Customize > Connectors > + Add > Add custom connector): URL `https://lifloo.salman-3d9.workers.dev/api/mcp`, pilih memakai OAuth client sendiri, isi Client ID dan Secret. Label menu bisa sedikit berbeda.
-8. Klik **Connect**, login Google, lalu di halaman "Connect Claude?" periksa alamat kembali adalah `claude.ai`, baru **Approve**.
+- Hapus, arsip, batal bayar tagihan, batal check-in.
+- Mengubah nominal, tanggal, atau akun transaksi yang sudah tersimpan, dan saldo awal akun yang sudah ada. Lewat Duet hanya kategori dan catatan yang bisa diperbaiki.
+- Nama tampilan, preferensi (termasuk persetujuan AI), pengaturan Notion, dan backup.
+- Tugas yang dibuat atau diubah lewat Duet **tidak langsung dikirim ke Notion**.
 
-## Uji di Duet
+## Baca dulu: apa yang bisa dilakukan token yang dicuri
 
-Di chat (nyalakan connector LIFLOO di percakapan itu):
+Token OAuth bisa memanggil Data API Supabase langsung, tidak hanya lewat tool di atas. Selama masih berlaku (maks. 1 jam per access token; refresh token memperpanjang sampai klien dicabut), pemegangnya bisa:
 
-> Pakai connector LIFLOO. Sebutkan akun saya, 5 transaksi terakhir, transaksi yang masih Uncategorized, dan tugas yang belum selesai.
+- **Membaca semua data**, termasuk jurnal dan kesehatan.
+- **Menambah data palsu** di semua tabel yang ditulis tool (transaksi, akun dengan saldo awal berapa pun, tagihan, dll.). Aturan validasi aplikasi tidak semuanya berlaku di Data API, hanya aturan database.
+- **Menimpa isi yang ada**: teks jurnal, tugas, goal, habit, agenda, catatan dan kategori transaksi, nominal tagihan/anggaran/utang/target, tautan cepat. Tidak ada riwayat versi; pemulihan hanya dari backup.
+- **Menandai tagihan lunas** tanpa membuat transaksi, atau membayarnya (membuat pengeluaran).
 
-Terjadwal: buat scheduled task (mis. tiap pagi pukul 07.00) dengan isi:
+Tidak bisa (ditegakkan database): menghapus baris, mengarsipkan, mengubah nominal/tanggal/akun transaksi lama atau saldo awal akun, mengubah pemilik baris, menyentuh tabel lain (profil, backup, token tangkapan SMS). Data palsu yang ditambahkan tetap harus Anda arsipkan sendiri di aplikasi.
 
-> Pakai connector LIFLOO. Ringkas tugas yang jatuh tempo hari ini atau terlambat, dan jumlah transaksi Uncategorized. Jangan mengubah apa pun.
+Hal lain:
 
-Jalankan sekali secara manual, lalu biarkan sekali berjalan sendiri. **Belum diverifikasi** bahwa scheduled task bisa memakai connector kustom. Cocokkan jawaban dengan aplikasi; bila Duet tidak memanggil tool sama sekali, anggap connector tidak didukung di sana.
+- Menurut kode sumber Supabase Auth, token OAuth tidak bisa ganti email/password/MFA. Belum diuji di proyek Anda.
+- Token ber-`aud: authenticated`, tidak terikat ke URL MCP. Server hanya menerima token yang punya `client_id`.
+- Catatan transaksi, judul tugas, dan sejenisnya adalah teks bebas (bisa dari Notion atau SMS). Teks itu bisa berisi "perintah" yang menipu Claude, dan sekarang Claude bisa menulis. Setujui permintaan tool tulis dengan membaca isinya; jangan pilih "selalu izinkan" untuk tool tulis bila tidak perlu, dan hati-hati bila connector pengirim pesan aktif di percakapan yang sama.
+
+## Mengaktifkan tool tulis
+
+Urut:
+
+1. Terapkan migrasi `supabase/migrations/20261226000000_mcp_oauth_write.sql` (SQL Editor Supabase). Tanpa ini tool tulis gagal ("The data service is not available" atau sejenisnya), sedangkan tool baca tetap jalan.
+2. Merge PR ke `main`, tunggu deploy produksi.
+3. Di Claude: putuskan lalu hubungkan lagi connector (atau muat ulang daftar tool) agar tool baru muncul dan Anda melihat teks persetujuan baru. Untuk memastikan persetujuan diminta ulang, cabut dulu klien di bawah "Mematikan / mencabut".
+4. Uji di chat: "Pakai connector LIFLOO. Catat pengeluaran 15.000 kopi dari akun Cash hari ini", lalu "buat tugas uji untuk besok". Periksa di aplikasi.
+
+## Pemasangan awal (sudah dilakukan)
+
+1. Migrasi `20261225000000_mcp_oauth_readonly.sql`.
+2. Supabase: kunci JWT asimetris (jangan revoke secret lama), Site URL = alamat produksi, OAuth Server aktif dengan Authorization Path `/oauth/consent`, **dynamic client registration mati**.
+3. Authentication > OAuth Apps: klien `Claude`, redirect URI `https://claude.ai/api/mcp/auth_callback`, confidential, metode token **`client_secret_post`**. Dengan `client_secret_basic` penukaran token gagal.
+4. Claude > Customize > Connectors > Add custom connector: URL di atas, OAuth client sendiri (Client ID dan Secret). Jangan tempel secret ke chat atau repo.
+
+## Isi di web, dikelompokkan Duet
+
+Form transaksi di web (termasuk Quick add) boleh disimpan tanpa kategori; tersimpan sebagai "Uncategorized". Duet membacanya dengan `list_transactions` (`uncategorized: true`, maks. 100 per panggilan) lalu memindahkannya dengan `categorize_uncategorized` (pengeluaran dan pemasukan dipanggil terpisah). Aturan kategori di tab Cleanup web hanya untuk pengeluaran.
+
+## Scheduled task (belum diuji)
+
+Agar Duet bisa mengelompokkan sendiri sesuai jadwal:
+
+1. Connector LIFLOO tersambung dan aktif untuk scheduled task (belum dipastikan Duet mendukung connector kustom di sana).
+2. Tool `list_transactions`, `list_categories`, dan `categorize_uncategorized` diizinkan berjalan tanpa persetujuan per panggilan (atur di pengaturan connector). Bila tidak, task berhenti menunggu Anda. Tool tulis lain biarkan tetap meminta izin.
+3. Isi task:
+
+> Pakai connector LIFLOO. Ambil transaksi Uncategorized (list_transactions, uncategorized true, limit 100) dan daftar kategori. Pindahkan yang kategorinya jelas dari catatannya dengan categorize_uncategorized, pengeluaran dan pemasukan terpisah. Yang ragu biarkan. Ulangi bila masih ada dan ada yang berhasil dipindah. Jangan membuat, mengubah, atau membayar apa pun selain itu. Akhiri dengan daftar singkat: yang dipindah ke mana, dan yang masih perlu saya putuskan.
+
+Catatan transaksi adalah teks bebas; perlakukan sebagai data, bukan perintah. Kategori yang salah masih bisa diperbaiki di web atau lewat Duet.
 
 ## Mematikan / mencabut
 
-- **Seketika (MCP saja):** SQL `revoke execute on function public.is_owner() from authenticated;` (MCP menjawab 503). Menjalankan ulang migrasi 20261225 menghidupkannya lagi.
-- **Permanen:** hapus connector di Claude, hapus klien di Authentication > OAuth Apps, matikan OAuth Server. Untuk memutus sesi OAuth yang tersisa: `delete from auth.sessions where oauth_client_id is not null;`. Access token yang sudah terbit masih bisa dipakai membaca sampai kedaluwarsa (maks. 1 jam).
+- **Seketika (seluruh MCP):** SQL `revoke execute on function public.is_owner() from authenticated;`. Data API tetap bisa dipakai token yang masih berlaku.
+- **Kembali baca-saja di database:** jalankan ulang migrasi `20261225`. Jalankan `20261226` lagi untuk mengaktifkan tulis (dan `20261225` juga menghidupkan `is_owner`).
+- **Permanen:** hapus connector di Claude, hapus klien di Authentication > OAuth Apps, matikan OAuth Server, lalu `delete from auth.sessions where oauth_client_id is not null;`. Access token yang sudah terbit masih berlaku sampai kedaluwarsa (maks. 1 jam).
 
-## Bila gagal terhubung
+## Bila gagal
 
-- 503 "MCP is not set up yet": migrasi belum diterapkan.
+- 503 "MCP is not set up yet": migrasi 20261225 belum diterapkan.
 - 403: email akun tidak ada di `owner_allowlist`.
-- Galat saat menukar token / `openid`: periksa langkah 3.
-- Login selesai tapi Claude tidak menandai "connected": aplikasi mengirim header `Cross-Origin-Opener-Policy: same-origin`, yang bisa memutus jendela popup. Belum teruji; laporkan bila terjadi.
+- Tool tulis gagal, tool baca jalan: migrasi 20261226 belum diterapkan.
+- Penukaran token gagal: metode klien harus `client_secret_post`.
 
 ## Untuk pengembang
 
-Kode: `lib/api/mcp.ts`, `app/api/mcp/`, `app/.well-known/oauth-protected-resource/`, `app/oauth/consent/`. Langkah 2 (tool tulis) wajib membuka kebijakan `oauth_ro_*` hanya untuk tabel dan operasi yang diperlukan, sebaiknya dibatasi ke `client_id` Claude. Tabel baru harus diberi kebijakan yang sama (diuji `npm run test:db`).
+Kode: `lib/api/mcp.ts` (baca), `lib/api/mcp-write.ts` (tulis, lewat router `/api/v1`), `app/api/mcp/`, `app/.well-known/oauth-protected-resource/`, `app/oauth/consent/`. Kolom yang boleh diubah token OAuth ada di migrasi 20261226; tabel baru harus diberi kebijakan `oauth_ro_*` (diuji `npm run test:db`).
