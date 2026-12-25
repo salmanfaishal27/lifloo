@@ -29,7 +29,7 @@ describe("outstanding debt (net worth line)", () => {
 });
 
 describe("paymentsLeft", () => {
-  it("ceil(remaining / monthly)", () => expect(paymentsLeft(d(1_700_000 * 3, 1_700_000, false, 1_700_000))).toBe(2));
+  it("ceil(remaining / monthly)", () => expect(paymentsLeft(d(1_500_000 * 3, 1_500_000, false, 1_500_000))).toBe(2));
   it("null without a monthly payment or when cleared", () => {
     expect(paymentsLeft(d(1000, 0))).toBeNull();
     expect(paymentsLeft(d(1000, 1000, false, 100))).toBeNull();

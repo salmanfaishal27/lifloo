@@ -17,7 +17,7 @@ Status: **coded and tested with unit tests, adapter contract tests (memory / fak
 - Create / edit / archive (soft, `archived_at`). Archived debts disappear from the list and from net worth; their payments stay as normal expenses.
 - **Remaining balance** = amount owed − payments; the payment total comes from the DB view `v_debt_progress` (not recomputed from the windowed snapshot); the display rules (no negative, overpayment, percent) are in the domain. Overpayment shows a warning and remaining 0.
 - **Payment** = a normal expense with `debt_id` (button "Record payment": account, category, date, amount; default amount = monthly payment; idempotent `opId`). The adapter checks the debt exists and is not archived and that the transaction is an expense.
-- **Link existing expenses** (for the historical Rp 1.7M series): Debts › *Link existing* → filter by category/dates → *Find expenses* (only unlinked expenses, newest first, up to 500) → tick rows (or "select first 200") → *Review and link* shows the count and total in a confirm dialog → `POST /debts/:id/link {ids}`. Max **200 ids per call** (API validator + adapter + UI). Only the `debt_id` column is written, and only on active expenses that are unlinked (`type=expense`, `debt_id is null`, `archived_at is null`; RLS limits it to the owner). Ids that do not qualify are **skipped and counted** (`{linked, skipped}`), never errors that leak existence. No automatic/mass link; each batch needs the confirm. **Unlink** per payment (confirm; the expense is kept).
+- **Link existing expenses** (for the historical Rp 1.5M series): Debts › *Link existing* → filter by category/dates → *Find expenses* (only unlinked expenses, newest first, up to 500) → tick rows (or "select first 200") → *Review and link* shows the count and total in a confirm dialog → `POST /debts/:id/link {ids}`. Max **200 ids per call** (API validator + adapter + UI). Only the `debt_id` column is written, and only on active expenses that are unlinked (`type=expense`, `debt_id is null`, `archived_at is null`; RLS limits it to the owner). Ids that do not qualify are **skipped and counted** (`{linked, skipped}`), never errors that leak existence. No automatic/mass link; each batch needs the confirm. **Unlink** per payment (confirm; the expense is kept).
 - Payments list per debt (`GET /debts/:id/payments`).
 
 ### Savings goals
@@ -58,7 +58,7 @@ Status: **coded and tested with unit tests, adapter contract tests (memory / fak
 No schema change. Revert the merge; `debt_id` / `savings_goal_id` values already written are plain nullable columns and stay valid (the existing constraints keep them consistent).
 
 ## 5. Smoke test after deploy (owner, real data)
-1. Finance › Debts › Add debt "PT Sinar Digital Terdepan", amount owed (Rp 1.7M × months), monthly 1,700,000, due day.
+1. Finance › Debts › Add debt "Laptop installment", amount owed (Rp 1.5M × months), monthly 1,500,000, due day.
 2. *Link existing* → category "Debt & Installments" → Find → "Select first 200" → check the total → confirm. Expect the progress bar and remaining to change and the Payments list to show the series. Nothing in Transactions/account balances changes.
 3. Summary › Net worth shows "Net worth after debts" with the debt line.
 4. Savings › Add goal with a Savings account → Add contribution → the transfer appears in Transactions, goal progress rises; cancel that transfer → progress drops.
