@@ -17,7 +17,7 @@ async function setup(h: Harness) {
   for (const c of [cat("Debt & Installments", "expense"), cat("Food", "expense"), cat("Salary", "income")]) await h.repos.categories.create(c);
   const exp = (amount: number, category = "Debt & Installments", date = "2026-11-05", extra: object = {}) =>
     h.repos.transactions.create({ date, kind: "expense", amount, accountId: bca.id, category, subcategory: "", note: "pay", ...extra });
-  const debt = await h.repos.debts.create({ name: "PT Sinar Digital", principal: 10_000_000, monthlyPayment: 1_700_000, dueDay: 5, settled: false });
+  const debt = await h.repos.debts.create({ name: "Laptop installment", principal: 10_000_000, monthlyPayment: 1_500_000, dueDay: 5, settled: false });
   return { bca, sav, exp, debt };
 }
 
@@ -26,7 +26,7 @@ for (const make of [makeMemory, makeSupabase, makeHttp] as const) {
     it("create, list, update and archive; archived debts disappear from the list but keep their payments", async () => {
       const h = make(); const s = await setup(h);
       expect(await h.repos.debts.list()).toEqual([{ ...s.debt, paid: 0 }]);
-      expect(s.debt).toMatchObject({ name: "PT Sinar Digital", principal: 10_000_000, monthlyPayment: 1_700_000, dueDay: 5, settled: false, paid: 0 });
+      expect(s.debt).toMatchObject({ name: "Laptop installment", principal: 10_000_000, monthlyPayment: 1_500_000, dueDay: 5, settled: false, paid: 0 });
       const u = await h.repos.debts.update(s.debt.id, { name: "  Renamed  ", settled: true });
       expect(u).toMatchObject({ name: "Renamed", settled: true });
       const pay = await s.exp(500_000, "Debt & Installments", "2026-11-06", { debtId: s.debt.id });
@@ -54,19 +54,19 @@ for (const make of [makeMemory, makeSupabase, makeHttp] as const) {
 
     it("a payment (expense with debtId) is counted in `paid`; remaining comes from the domain rule", async () => {
       const h = make(); const s = await setup(h);
-      const p1 = await s.exp(1_700_000, "Debt & Installments", "2026-10-05", { debtId: s.debt.id });
-      await s.exp(1_700_000, "Debt & Installments", "2026-11-05", { debtId: s.debt.id });
+      const p1 = await s.exp(1_500_000, "Debt & Installments", "2026-10-05", { debtId: s.debt.id });
+      await s.exp(1_500_000, "Debt & Installments", "2026-11-05", { debtId: s.debt.id });
       await s.exp(2_000_000, "Food"); // not a payment
       const d = (await h.repos.debts.list())[0];
-      expect(d.paid).toBe(3_400_000);
-      expect(debtProgress(d)).toMatchObject({ remaining: 6_600_000, pct: 34, cleared: false });
+      expect(d.paid).toBe(3_000_000);
+      expect(debtProgress(d)).toMatchObject({ remaining: 7_000_000, pct: 30, cleared: false });
       const pays = await h.repos.debts.payments(s.debt.id);
-      expect(pays.map((t) => t.amount)).toEqual([1_700_000, 1_700_000]);
+      expect(pays.map((t) => t.amount)).toEqual([1_500_000, 1_500_000]);
       expect(pays[0].date >= pays[1].date).toBe(true);
       expect(pays.every((t) => t.debtId === s.debt.id)).toBe(true);
       // archiving the payment transaction removes it from the total
       await h.repos.transactions.remove(p1.id);
-      expect((await h.repos.debts.list())[0].paid).toBe(1_700_000);
+      expect((await h.repos.debts.list())[0].paid).toBe(1_500_000);
     });
 
     it("overpayment gives remaining 0 and an overpaid amount, never negative", async () => {
@@ -217,7 +217,7 @@ describe("debts: ownership (database adapters)", () => {
       const theirTx: Record<string, unknown> = { ...t.find((r) => r.id === mine.id)!, id: "dddddddd-0000-4000-8000-000000000001", owner_id: other };
       t.push(theirTx);
       h.fake!.tbl("debts").push({ id: "dddddddd-0000-4000-8000-0000000000d1", owner_id: other, name: "Theirs", direction: "owed_by_me", principal: 5, status: "active", archived_at: null, created_at: "2026-01-01T00:00:00Z" });
-      expect((await h.repos.debts.list()).map((d) => d.name)).toEqual(["PT Sinar Digital"]);
+      expect((await h.repos.debts.list()).map((d) => d.name)).toEqual(["Laptop installment"]);
       expect(await h.repos.debts.link(s.debt.id, [theirTx.id as string, mine.id])).toEqual({ linked: 1, skipped: 1 });
       expect(theirTx.debt_id ?? null).toBeNull();
       await expect(h.repos.debts.link("dddddddd-0000-4000-8000-0000000000d1", [mine.id])).rejects.toBeInstanceOf(NotFoundError);
