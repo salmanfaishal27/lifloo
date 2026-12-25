@@ -12,9 +12,14 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export async function loadServerSnapshot(today: string = todayInJakarta()): Promise<Snapshot> {
   await requireUserId();
   const client = await createSupabaseServerClient();
+  const owner = client.rpc("is_owner");
   // Jendela transaksi + check-in: payload hidrasi kecil & kerja CPU Worker per permintaan rendah (lihat docs/PERF-REPORT.md).
   // Saldo akun tetap benar (saldo awal dikoreksi dari view v_account_balances); riwayat lama lewat GET /api/v1/transactions.
-  return loadSnapshot(createServerRepositories(client), {
+  const snapshot = loadSnapshot(createServerRepositories(client), {
     windowStart: windowStartFor(today), checkinsSince: addDays(today, -CHECKIN_WINDOW_DAYS),
   });
+  // Lapis di atas RLS: akun lain ditolak. Galat RPC tidak mengunci pemilik; RLS tetap berlaku.
+  const [data, { data: isOwner }] = await Promise.all([snapshot, owner]);
+  if (isOwner === false) throw new Error("NOT_OWNER");
+  return data;
 }

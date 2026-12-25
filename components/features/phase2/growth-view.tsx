@@ -20,13 +20,13 @@ export function GrowthView() {
           </div>
         </Widget>
         {demo && <Widget title="Learning plan" sub="Module progress">
-          <Metric label="Product Analytics course (6 of 10 modules)" value="60%" pct={60} />
+          <Metric label="Illustration course (6 of 10 modules)" value="60%" pct={60} />
           <div style={{ height: 12 }} />
-          <Metric label="Book: Thinking, Fast and Slow (210 of 499 pages)" value="42%" pct={42} />
+          <Metric label="Book on color theory (126 of 300 pages)" value="42%" pct={42} />
           <h3 style={{ fontSize: 14, margin: "16px 0 4px" }}>Certifications</h3>
           <div className="list">
-            <div className="li"><span className="grow t">Google Data Analytics</span><Badge kind="ok" icon="check">Completed Sep 2026</Badge></div>
-            <div className="li"><span className="grow t">AWS Cloud Practitioner</span><Badge kind="in" icon="clock">Target Feb 2027</Badge></div>
+            <div className="li"><span className="grow t">Drawing basics</span><Badge kind="ok" icon="check">Completed</Badge></div>
+            <div className="li"><span className="grow t">Project planning basics</span><Badge kind="in" icon="clock">In progress</Badge></div>
           </div>
         </Widget>}
         <Widget title="Job applications" sub="Process status (Could)" className="s2">

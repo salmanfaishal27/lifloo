@@ -241,6 +241,9 @@ const routes: Route[] = [
   ...agendaRoutes,
 ];
 
+/** Untuk tes: setiap rute harus menolak tanpa sesi. */
+export const API_ROUTES: readonly Pick<Route, "method" | "re">[] = routes;
+
 const PREFIX = "/api/v1/";
 
 export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> {

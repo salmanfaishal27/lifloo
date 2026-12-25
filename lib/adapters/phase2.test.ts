@@ -23,7 +23,7 @@ describe("createEmptySeed", () => {
     expect(e.workspace.top3).toEqual({ day: [], week: [] });
     expect([e.workspace.links, e.workspace.backups, e.workspace.devices, e.workspace.focusRefs]).toEqual([[], [], [], []]);
     expect(e.workspace.profile.displayName).toBe("Owner");
-    expect(JSON.stringify(e)).not.toMatch(/Safari|Vision 2027|PT Teknologi|Atomic Habits/);
+    expect(JSON.stringify(e)).not.toMatch(/Phone browser|Example Studio|Habits book|Main Bank/);
   });
   it("default widgets no longer include the hard-coded quote/vision/values", () => {
     const ids = defaultWidgets().map((w) => w.id);

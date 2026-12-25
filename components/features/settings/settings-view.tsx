@@ -15,7 +15,7 @@ import { userMessage } from "@/lib/repositories/errors";
 type STab = "pref" | "sec" | "priv" | "data" | "health";
 
 export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
-  const { data, repos, refresh, today, mode } = useApp();
+  const { data, repos, refresh, today, mode, showcase } = useApp();
   const toast = useToast();
   const openLayout = useLayoutDialog();
   const [tab, setTab] = useState<STab>(initialTab);
@@ -78,7 +78,12 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
           </Widget>
         </div>
       )}
-      {tab === "sec" && (
+      {tab === "sec" && showcase && (
+        <Widget title="Sign-in" sub="Demo">
+          <p style={{ color: "#e4e2d8" }}>You are viewing the demo without an account. Only the owner can sign in, with Google.</p>
+        </Widget>
+      )}
+      {tab === "sec" && !showcase && (
         <div className="cols">
           <Widget title="Sign-in" sub="Google account">
             <p style={{ color: "#e4e2d8" }}>You sign in with your Google account, so there is no LIFLOO password to change. Manage your password and two-step verification in your Google account.</p>
@@ -108,9 +113,9 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
             <Alert kind="wn" icon="alert" role="status">
               <div><b>This app does not back itself up.</b> Your data lives in the database. A weekly encrypted backup can be set up outside the app (a private GitHub repository; see docs/BACKUP.md). It is configured and checked there, not here, so this page cannot tell you whether it is running. Use Export data to keep your own copy now and then.</div>
             </Alert>
-            <p className="sub" style={{ marginTop: 10 }}>{mode === "supabase" ? "Finance, habits, goals, journal, health, assets, commitments and settings are stored in the database." : "You are viewing sample data in development mode; nothing here is stored."}</p>
+            <p className="sub" style={{ marginTop: 10 }}>{mode === "supabase" ? "Finance, habits, goals, journal, health, assets, commitments and settings are stored in the database." : showcase ? "This is a demo with invented data. Your changes are kept in this browser only." : "You are viewing sample data in development mode; nothing here is stored."}</p>
           </Widget>
-          <ExportPanel connected={mode === "supabase"} />
+          {showcase ? <Widget title="Export data" sub="Excel or CSV"><p className="sub">Off in the demo. When signed in, the owner can export everything to Excel or CSV here.</p></Widget> : <ExportPanel connected={mode === "supabase"} />}
         </div>
       )}
     </>

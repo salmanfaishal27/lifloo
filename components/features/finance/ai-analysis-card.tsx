@@ -21,7 +21,7 @@ const PERIOD_LABEL: Record<Period, string> = { month: "This month vs last month"
 
 /** Kartu "AI analysis" (Finance › Summary). Hasil terakhir hanya di localStorage browser ini; tidak disimpan di server. */
 export function AiAnalysisCard() {
-  const { data } = useApp();
+  const { data, showcase } = useApp();
   const dlg = useDialog();
   const api = useMemo(() => createCaller(), []);
   const prefs = data.workspace.prefs;
@@ -34,8 +34,8 @@ export function AiAnalysisCard() {
   const [result, setResult] = useState<Reply | null>(null);
   const [remaining, setRemaining] = useState<{ hour: number; day: number } | null>(null);
 
-  useEffect(() => { setResult(loadAnalysis(ls())); }, []);
-  useEffect(() => { api.call<Status>("GET", "/ai/status").then((s) => { setStatus(s); setStatusErr(""); }, (e) => setStatusErr(userMessage(e))); }, [api, prefs.aiEnabled, prefs.aiScope.tx, prefs.aiConsent]);
+  useEffect(() => { if (!showcase) setResult(loadAnalysis(ls())); }, [showcase]);
+  useEffect(() => { if (showcase) return; api.call<Status>("GET", "/ai/status").then((s) => { setStatus(s); setStatusErr(""); }, (e) => setStatusErr(userMessage(e))); }, [api, showcase, prefs.aiEnabled, prefs.aiScope.tx, prefs.aiConsent]);
 
   const on = aiConsented(prefs);
   const openPanel = () => dlg.open({ title: "AI Assistant", nofoot: true, render: (f) => <AiPanel onClose={f.close} /> });
@@ -56,6 +56,7 @@ export function AiAnalysisCard() {
 
   const parts = result ? splitReport(result.report) : null;
   const notConfigured = status && !status.configured;
+  if (showcase) return <p className="sub">Off in this demo. In the real app, Claude writes a short report about the owner&apos;s finances here. The demo sends nothing to any service.</p>;
   return (
     <div>
       <p className="sub" style={{ marginBottom: 8 }}>Claude reads your finance totals and writes a short report: condition, what changed, risks and suggestions. Read-only: it cannot change anything. One analysis uses one of your AI requests (limits: 20 per hour, 100 per day).</p>

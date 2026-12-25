@@ -12,6 +12,7 @@ import type {
 } from "../../repositories";
 import { RECATEGORIZE_MAX } from "../../repositories";
 import { createSeed } from "./seed";
+import { lastId } from "./ids";
 import { createMemoryAgenda } from "./agenda";
 import { createMemoryDismissals } from "./dismissals";
 import { createMemoryDebts, createMemorySavings } from "./debts";
@@ -23,7 +24,7 @@ export { NotFoundError };
 
 function memoryCrud<T extends { id: string }>(initial: T[], prefix: string): CrudRepository<T> {
   let items = structuredClone(initial);
-  let counter = 1000;
+  let counter = lastId(items);
   return {
     async list() {
       return structuredClone(items);
@@ -68,7 +69,7 @@ export function createMemoryRepositories(seed: Snapshot = createSeed(), deps: { 
   let checkins = structuredClone(seed.checkins);
   let health: HealthData = structuredClone(seed.health);
   let workspace: Workspace = structuredClone(seed.workspace);
-  let backupCounter = 1000;
+  let backupCounter = lastId(workspace.backups);
   const accounts = memoryCrud(seed.accounts, "a");
   const txCrud = memoryCrud(seed.transactions, "t");
   const debtsRaw = seed.debts, savingsRaw = seed.savings;

@@ -1,5 +1,6 @@
 import { DEMO_SESSION_COOKIE } from "./demo-session";
 import { resolveAuthMode, type AuthEnv, type AuthMode } from "./mode";
+import { isDemoPage } from "./visitor";
 import { safeNextPath } from "./safe-redirect";
 
 /** Rute yang boleh diakses tanpa sesi. */
@@ -19,6 +20,8 @@ export type GuardDecision =
 export interface GuardInput {
   env: AuthEnv;
   pathname: string;
+  /** Metode HTTP; bawaan GET. */
+  method?: string;
   search?: string;
   /** Nilai cookie `lifloo_demo_session` (hanya dipertimbangkan di mode demo). */
   demoCookie?: string | undefined;
@@ -26,6 +29,8 @@ export interface GuardInput {
   hasSupabaseSession: boolean;
   /** Ada cookie sesi Supabase tetapi tidak valid lagi → kedaluwarsa. */
   hadSupabaseCookie?: boolean;
+  /** Browser tanpa jejak sesi sama sekali (lib/auth/visitor.ts). Hanya ini yang boleh melihat demo. */
+  visitor?: boolean;
 }
 
 export function decideAccess(i: GuardInput): GuardDecision {
@@ -37,6 +42,8 @@ export function decideAccess(i: GuardInput): GuardDecision {
   }
   if (isPublicPath(i.pathname)) return { type: "next" };
   if (authed) return { type: "next" };
+  // Tanpa sesi: halaman aplikasi tampil sebagai demo (layout tidak memuat data apa pun dari database).
+  if (m.mode === "supabase" && i.visitor && isDemoPage(i.pathname) && ["GET", "HEAD"].includes(i.method ?? "GET")) return { type: "next" };
   const next = safeNextPath(i.pathname + (i.search ?? ""), "");
   const q = new URLSearchParams();
   if (i.hadSupabaseCookie && m.mode === "supabase") q.set("reason", "expired");

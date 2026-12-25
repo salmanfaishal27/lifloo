@@ -37,7 +37,7 @@ export function DebtsTab() {
       },
       render: () => (
         <>
-          <TextField name="name" label="Name" req placeholder="e.g. PT Sinar Digital Terdepan" />
+          <TextField name="name" label="Name" req placeholder="e.g. Laptop installment" />
           <TextField name="principal" label="Original amount owed (Rp)" req num hint="The full loan amount. Remaining = this minus the payments linked to the debt." />
           <div className="row2">
             <TextField name="monthly" label="Monthly payment (Rp)" num placeholder="Optional" />

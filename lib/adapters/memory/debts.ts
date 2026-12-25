@@ -3,6 +3,7 @@ import { DEBT_LINK_MAX, type DebtInput, type DebtWithProgress, type SavingsInput
 import type { Account, Transaction } from "../../domain/types";
 import { TX_PAGE_MAX, type CrudRepository, type DebtRepository, type SavingsRepository } from "../../repositories";
 import { InvalidInputError, NotFoundError } from "../../repositories/errors";
+import { lastId } from "./ids";
 
 interface Rec<T> { id: string; archived?: boolean; v: T }
 
@@ -21,7 +22,7 @@ function checkSavings(i: Partial<SavingsInput>, creating: boolean): void {
 
 export function createMemoryDebts(initial: DebtWithProgress[], txs: CrudRepository<Transaction>): DebtRepository {
   let items: Rec<DebtWithProgress>[] = initial.map((d) => ({ id: d.id, v: structuredClone(d) }));
-  let counter = 5000;
+  let counter = lastId(items, 5000);
   const live = (id: string) => { const r = items.find((x) => x.id === id && !x.archived); if (!r) throw new NotFoundError("Debt"); return r; };
   const withPaid = async (r: Rec<DebtWithProgress>): Promise<DebtWithProgress> => {
     const all = await txs.list();
@@ -78,7 +79,7 @@ export function createMemoryDebts(initial: DebtWithProgress[], txs: CrudReposito
 export function createMemorySavings(initial: SavingsWithProgress[], txs: CrudRepository<Transaction>, accounts: CrudRepository<Account>): SavingsRepository {
   const checkAccount = async (id?: string) => { if (id && !(await accounts.list()).some((a) => a.id === id && !a.archived)) throw new InvalidInputError("The account was not found."); };
   let items: Rec<SavingsWithProgress>[] = initial.map((d) => ({ id: d.id, v: structuredClone(d) }));
-  let counter = 6000;
+  let counter = lastId(items, 6000);
   const live = (id: string) => { const r = items.find((x) => x.id === id && !x.archived); if (!r) throw new NotFoundError("Savings goal"); return r; };
   const withSaved = async (r: Rec<SavingsWithProgress>): Promise<SavingsWithProgress> => {
     const saved = (await txs.list()).filter((t) => t.kind === "transfer" && t.savingsGoalId === r.id).reduce((s, t) => s + t.amount, 0);

@@ -8,12 +8,14 @@ import { SUBTASK_MAX, type BillRepository, type CrudRepository, type InboxReposi
 import { ConflictError, InvalidInputError, NotFoundError } from "../../repositories/errors";
 import { assertDateOrder, assertOptionalDate, assertRecurrence } from "../../repositories/task-rules";
 
+import { lastId } from "./ids";
+
 export interface MemoryActivityDeps { today?: () => string }
 
 export function createMemoryTasks(initial: Task[], deps: MemoryActivityDeps = {}): TaskRepository & { _all(): Task[]; _add(t: Task): void } {
   const today = deps.today ?? getToday;
   let items: Task[] = structuredClone(initial).map((t) => ({ ...t, subtasks: t.subtasks ?? [] }));
-  let n = 1000, sn = 1000;
+  let n = lastId(items), sn = lastId(items.flatMap((t) => t.subtasks ?? []));
   const find = (id: string): Task => {
     const t = items.find((x) => x.id === id);
     if (!t) throw new NotFoundError("Task");
@@ -116,7 +118,7 @@ export function createMemoryTasks(initial: Task[], deps: MemoryActivityDeps = {}
 
 export function createMemoryInbox(initial: InboxItem[], tasks: TaskRepository): InboxRepository {
   let items = structuredClone(initial);
-  let n = 1000;
+  let n = lastId(items);
   const find = (id: string): InboxItem => {
     const x = items.find((i) => i.id === id);
     if (!x) throw new NotFoundError("Inbox item");

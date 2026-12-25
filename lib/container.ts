@@ -17,6 +17,8 @@ import { createMemoryRepositories } from "./adapters/memory";
 import { createEmptySeed, createSeed } from "./adapters/memory/seed";
 import { createNotConnectedRepositories, guardLocalWorkspace } from "./adapters/not-connected";
 import type { DataMode } from "./data-mode";
+import { createShowcaseSeed } from "./showcase/seed";
+import { browserStorage } from "./showcase/store";
 import type { Snapshot } from "./domain/types";
 import type { Repositories } from "./repositories";
 
@@ -33,6 +35,8 @@ export interface ContainerOptions extends Pick<HttpOptions, "fetch" | "base" | "
   initial?: Snapshot;
   /** Check-in dibaca hanya sejak tanggal ini (sama dengan snapshot awal server). */
   checkinsSince?: string;
+  /** Demo portofolio: data contoh yang tanggalnya mengikuti hari ini (hanya mode memory). */
+  showcaseToday?: string;
 }
 
 export function createContainer(opts: ContainerOptions = {}): Container {
@@ -40,8 +44,9 @@ export function createContainer(opts: ContainerOptions = {}): Container {
   // Snooze/dismiss saran Financial Health: per perangkat (localStorage) dulu, lewat DismissalRepository
   // sehingga nanti dapat dipindah ke database tanpa mengubah UI.
   if (mode === "memory") {
-    const seed = createSeed();
-    return { mode, repositories: { ...createMemoryRepositories(seed), dismissals: createLocalStorageDismissals() }, initial: structuredClone(seed) };
+    const day = opts.showcaseToday;
+    const seed = day ? createShowcaseSeed(day) : createSeed();
+    return { mode, repositories: { ...createMemoryRepositories(seed, day ? { today: () => day } : {}), dismissals: createLocalStorageDismissals(day ? browserStorage(true) : undefined) }, initial: structuredClone(seed) };
   }
   // Mode supabase: dasar KOSONG (bukan seed contoh); modul tak-terhubung menolak tulis.
   const memory: Repositories = { ...createMemoryRepositories(createEmptySeed()), dismissals: createLocalStorageDismissals() };

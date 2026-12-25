@@ -86,3 +86,14 @@ Kerjakan di **`lifloo-staging` dulu**, ulangi untuk `lifloo-prod` hanya setelah 
 
 - `lib/container.ts` kini masih membuat adapter memory **di komponen klien** (`AppProvider`; temuan APP-002/K1). Tidak diubah di tahap ini karena perubahan itu memengaruhi semua halaman (data awal sinkron) dan bukan perubahan kecil.
 - Rencana minimal: (1) tambahkan `createServerContainer()` di sisi server yang memanggil `createSupabaseServerClient()` per request dan menyusun `Repositories` dari adapter Supabase (antarmuka repository tidak berubah); (2) `app/(app)/layout.tsx` menjadi komponen server yang memanggil `requireUserId()`, memuat `loadSnapshot(repos)` dan menyerahkan `Snapshot` ke `AppProvider` sebagai prop `initial`; (3) mutasi lewat Server Actions (per modul) yang memanggil `requireUserId()` ulang lalu `revalidatePath`; `AppProvider.refresh()` memanggil aksi pemuatan. Selama adapter belum ada, `AppProvider` tetap memakai memory + seed. Helper `lib/auth/session.ts` (`getSessionUserId`/`requireUserId`) sudah tersedia untuk titik pemeriksaan ulang itu.
+
+## Demo untuk pengunjung (alamat yang sama)
+
+Tanpa sesi, semua halaman aplikasi tampil dengan data karangan (`lib/showcase/seed.ts`). Setelah **Continue with Google** berhasil, halaman yang sama memakai database. **Sign out** kembali ke demo.
+
+- **Penentu:** server, per permintaan (`lib/auth/visitor.ts`, `middleware.ts`, `app/(app)/layout.tsx`). Demo hanya untuk browser tanpa cookie sesi `sb-*` dan tanpa penanda `lifloo_device`. Kedua cookie itu tidak memberi akses; keduanya hanya mematikan demo. Data nyata tetap menuntut sesi terverifikasi, `is_owner()`, dan RLS.
+- **Sesi habis atau database gagal:** halaman login atau pesan galat, tidak pernah demo. Untuk melihat demo di perangkat yang pernah masuk: **Sign out**, atau **Explore the demo** di halaman login.
+- **API, MCP, OAuth, AI, Notion, kalender:** tetap menolak tanpa sesi. Demo tidak memanggil API.
+- **Penyimpanan browser:** semua milik demo berawalan `demo:` di `localStorage` dan habis setelah 7 hari. Reset hanya menghapus awalan itu.
+- **Username/password di halaman login:** tampilan saja; tidak dikirim dan tidak disimpan.
+- **Tes:** `lib/showcase/access.test.ts`.
