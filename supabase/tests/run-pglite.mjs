@@ -518,9 +518,9 @@ console.log("== izin EXECUTE fungsi/RPC (DB-009) ==");
   const byName = Object.fromEntries(fns.map((f) => [f.n, f]));
   eq("tidak ada fungsi public yang dapat di-EXECUTE oleh PUBLIC", fns.filter((f) => f.pub).map((f) => f.n), []);
   eq("fungsi yang boleh anon = keepalive + capture_transaction (token-gated, migrasi 11)", fns.filter((f) => f.anon).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
-  eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","bill_next_due","complete_task","jakarta_today","keepalive","pay_bill","process_inbox_item","recategorize_transactions","record_transfer","task_next_due","unpay_bill"]);
+  eq("RPC untuk authenticated", fns.filter((f) => f.auth).map((f) => f.n).sort(), ["archive_transfer","bill_next_due","complete_task","is_owner","jakarta_today","keepalive","pay_bill","process_inbox_item","recategorize_transactions","record_transfer","task_next_due","unpay_bill"]);
   eq("hook hanya untuk supabase_auth_admin", [byName.hook_before_user_created.anon, byName.hook_before_user_created.auth, byName.hook_before_user_created.authadm], [false, false, true]);
-  eq("SECURITY DEFINER hanya keepalive + capture_transaction", fns.filter((f) => f.def).map((f) => f.n).sort(), ["capture_transaction", "keepalive"]);
+  eq("SECURITY DEFINER hanya capture_transaction + is_owner + keepalive (baca)", fns.filter((f) => f.def).map((f) => f.n).sort(), ["capture_transaction", "is_owner", "keepalive"]);
   eq("authenticated TIDAK bisa capture_transaction", byName.capture_transaction.auth, false);
   eq("semua fungsi memakai search_path kosong", fns.filter((f) => !(f.cfg ?? []).some((c) => c.startsWith("search_path="))).map((f) => f.n), []);
 }
@@ -729,7 +729,7 @@ console.log("== migrasi 13: Activities, subtugas, inbox, complete_task, pay_bill
   });
   eq("tabel baru: anon tanpa hak, authenticated tanpa delete", (await q(`select bool_or(has_table_privilege('anon', 'public.'||t, 'select') or has_table_privilege('anon', 'public.'||t, 'insert')) anon,
       bool_or(has_table_privilege('authenticated', 'public.'||t, 'delete')) del from unnest(array['tasks','task_subtasks','inbox_items']) t`))[0], { anon: false, del: false });
-  eq("tabel baru: tak ada policy delete, tiga policy owner-only", (await q(`select count(*)::int n, count(*) filter (where cmd='DELETE' or cmd='ALL')::int bad from pg_policies where tablename in ('tasks','task_subtasks','inbox_items')`))[0], { n: 9, bad: 0 });
+  eq("tabel baru: tak ada policy delete, tiga policy owner-only", (await q(`select count(*)::int n, count(*) filter (where cmd='DELETE' or cmd='ALL')::int bad from pg_policies where tablename in ('tasks','task_subtasks','inbox_items') and policyname not like 'oauth_ro_%'`))[0], { n: 9, bad: 0 });
 
   console.log("== complete_task ==");
   await as("authenticated", OWNER, async () => {
@@ -1074,6 +1074,32 @@ console.log("== migrasi 20261219000000: habits.goal_id (Phase 10 batch 8) ==");
   });
   await as("anon", null, async () => { await expectErr("anon tak bisa SELECT habits", "42501", () => q("select goal_id from public.habits")); });
   eq("habit pemilik tetap tertaut ke goal 2 setelah percobaan owner lain", (await q("select goal_id from public.habits where id=$1", [HH]))[0].goal_id, HG2);
+}
+
+console.log("== MCP: token OAuth baca-saja (migrasi 20261225) ==");
+{
+  const claims = (o) => db.exec(`select set_config('request.jwt.claims', '${JSON.stringify(o)}', false)`);
+  const unguarded = await q(`select relname from pg_class c where relnamespace='public'::regnamespace and relkind='r'
+    and (select count(*) from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname like 'oauth_ro_%' and p.permissive='RESTRICTIVE') <> 3`);
+  eq("semua tabel public punya 3 kebijakan baca-saja OAuth", unguarded.map((r) => r.relname), []);
+  const count = async () => (await q("select (select count(*) from public.accounts)::int a, (select count(*) from public.tasks)::int t, (select max(updated_at) from public.accounts)::text u"))[0];
+  const before = await count();
+  await as("authenticated", OWNER, async () => {
+    await claims({ client_id: "c1", email: "owner@example.test" });
+    eq("token OAuth tetap bisa membaca", (await q("select count(*)::int n from public.accounts"))[0].n > 0, true);
+    eq("is_owner benar untuk pemilik", (await q("select public.is_owner() o"))[0].o, true);
+    await expectErr("token OAuth tak bisa INSERT", "42501", () => q("insert into public.accounts(name,type,purpose,opening_balance) values ('x','cash','transaction',0)"));
+    eq("token OAuth tak bisa UPDATE", (await q("update public.accounts set name=name||'!' returning 1")).length, 0);
+    eq("token OAuth tak bisa UPDATE tugas", (await q("update public.tasks set title='x' returning 1")).length, 0);
+    await claims({ client_id: "c1", email: "x@example.test" });
+    eq("is_owner salah untuk email lain", (await q("select public.is_owner() o"))[0].o, false);
+  });
+  await claims({});
+  eq("data tidak berubah", await count(), before);
+  await as("authenticated", OWNER, async () => {
+    eq("sesi web (tanpa client_id) tetap bisa menulis", (await q("update public.accounts set name=name returning 1")).length > 0, true);
+  });
+  await expectErr("anon tak bisa memanggil is_owner", "42501", () => as("anon", null, () => q("select public.is_owner()")));
 }
 
 console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat supabase/README.md 'Staging test checklist') ==");
