@@ -9,6 +9,8 @@ import { useToast } from "@/components/providers/toast";
 import {
   buildReview, formatDate, monthLabel, monthOf, reviewPeriod, rp, shiftReviewPeriod, type Delta, type Review, type ReviewInput, type ReviewKind, type ReviewPeriod,
 } from "@/lib/domain";
+import { loadDraft, sameReflection, storeDraft } from "@/lib/review/draft";
+import { browserStorage } from "@/lib/showcase/store";
 import { findReflection, loadReviewInput, reflectionFromText, saveReflection, type Reflection } from "@/lib/review/load";
 
 /** Panah ▲▼ + teks (bukan hanya warna). Netral: naik tidak selalu baik (mis. pengeluaran). */
@@ -16,8 +18,8 @@ function Change({ d, unit = "", prevLabel = "previous period" }: { d: Delta | nu
   if (!d) return <span className="sub">vs {prevLabel}: n/a</span>;
   const icon = d.dir === "up" ? "up" : d.dir === "down" ? "down" : "eq";
   const word = d.dir === "up" ? "Up" : d.dir === "down" ? "Down" : "No change";
-  const amount = d.dir === "flat" ? "" : ` ${d.pct === null ? "(no baseline)" : `${Math.abs(d.pct)}%`}`;
-  return <span className="sub" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name={icon} size={12} />{word}{amount}{unit} vs {prevLabel}</span>;
+  const amount = d.dir === "flat" ? "" : unit ? ` ${Math.abs(d.diff)}${unit}` : ` ${d.pct === null ? "(no baseline)" : `${Math.abs(d.pct)}%`}`;
+  return <span className="sub" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name={icon} size={12} />{word}{amount} vs {prevLabel}</span>;
 }
 
 const NA = (reason: string) => <Empty>{reason}</Empty>;
@@ -75,7 +77,8 @@ export function ReviewView() {
                   <Stat label="Due in period" value={review.tasks.dueInPeriod} />
                   <Stat label="Still overdue" value={review.tasks.overdue} />
                 </div>
-                <Change d={review.tasks.completed === 0 && review.tasks.prevCompleted === 0 ? null : review.tasks.completedDelta} />
+                <Change d={review.tasks.completedDelta} />
+                {!review.tasks.completedDelta && <span className="sub" style={{ display: "block" }}>Previous period is outside the loaded task window.</span>}
                 <p className="sub" style={{ marginTop: 6 }}>{review.tasks.dueDone} of {review.tasks.dueInPeriod} tasks due in this period are done. Created tasks: not tracked (tasks have no created date).</p>
               </>
             ) : NA(review.tasks.reason)}
@@ -188,20 +191,30 @@ function Section({ title, sub, children }: { title: string; sub: string; childre
   return <Widget title={title} sub={sub}>{children}</Widget>;
 }
 
-function ReflectionForm({ period }: { period: ReviewPeriod }) {
-  const { data, repos, today, refresh } = useApp();
+export function ReflectionForm({ period }: { period: ReviewPeriod }) {
+  const { data, repos, today, refresh, showcase } = useApp();
   const toast = useToast();
   const saved = findReflection(data.journal, period);
-  const [r, setR] = useState<Reflection>(() => (saved ? reflectionFromText(saved.text) : { wentWell: "", learned: "", focusNext: "" }));
+  const base: Reflection = saved ? reflectionFromText(saved.text) : { wentWell: "", learned: "", focusNext: "" };
+  // Form hanya dirender setelah data dimuat di browser, jadi membaca penyimpanan di sini tidak mengganggu hidrasi.
+  const [r, setR] = useState<Reflection>(() => loadDraft(browserStorage(showcase), period) ?? base);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const empty = !r.wentWell.trim() && !r.learned.trim() && !r.focusNext.trim();
+  const unsaved = !sameReflection(r, base);
+  const edit = (next: Reflection) => { setR(next); storeDraft(browserStorage(showcase), period, sameReflection(next, base) ? null : next); };
   const field = (k: keyof Reflection, label: string) => (
-    <div className="fld"><label htmlFor={`rv-${k}`}>{label}</label><textarea id={`rv-${k}`} className="in" rows={3} maxLength={2000} value={r[k]} onChange={(e) => setR({ ...r, [k]: e.target.value })} /></div>
+    <div className="fld"><label htmlFor={`rv-${k}`}>{label}</label><textarea id={`rv-${k}`} className="in" rows={3} maxLength={2000} value={r[k]} onChange={(e) => edit({ ...r, [k]: e.target.value })} /></div>
   );
   const save = async () => {
     setBusy(true); setErr("");
-    try { await saveReflection(repos.journal, data.journal, period, r, today); await refresh(); toast("Review saved to Journal"); }
+    try {
+      await saveReflection(repos.journal, data.journal, period, r, today);
+      // Teks yang diketik selagi menyimpan belum ikut tersimpan: drafnya dipertahankan.
+      const draft = loadDraft(browserStorage(showcase), period);
+      if (draft && sameReflection(draft, r)) storeDraft(browserStorage(showcase), period, null);
+      await refresh(); toast("Review saved to Journal");
+    }
     catch (e) { setErr(e instanceof Error ? e.message : "Could not save the review."); }
     finally { setBusy(false); }
   };
@@ -211,8 +224,12 @@ function ReflectionForm({ period }: { period: ReviewPeriod }) {
       {field("learned", "What I learned")}
       {field("focusNext", "Focus next")}
       <p className="sub">Journal entries can be included in assistant requests if you turned on the Journal scope in Settings › Privacy.</p>
+      {unsaved && <p className="sub" style={{ marginTop: 6 }}>Unsaved draft, kept only in this browser.</p>}
       {err && <Alert role="alert">{err}</Alert>}
-      <button type="button" className="btn pri" disabled={busy || empty} onClick={save} style={{ marginTop: 8, alignSelf: "flex-start" }}>{busy ? "Saving…" : saved ? "Update review" : "Save review"}</button>
+      <div className="df" style={{ marginTop: 8, flexWrap: "wrap", justifyContent: "flex-start" }}>
+        <button type="button" className="btn pri" disabled={busy || empty} onClick={save}>{busy ? "Saving…" : saved ? "Update review" : "Save review"}</button>
+        {unsaved && !busy && <button type="button" className="btn" onClick={() => edit(base)}>Discard draft</button>}
+      </div>
     </Widget>
   );
 }

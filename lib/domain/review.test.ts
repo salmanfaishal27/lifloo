@@ -139,6 +139,11 @@ describe("buildReview", () => {
     expect(r.tasks).toMatchObject({ available: true, completed: 1, prevCompleted: 1, dueInPeriod: 2, dueDone: 1, overdue: 1 });
     const old = buildReview(reviewPeriod("weekly", "2026-09-01", today), base({ tasks, coverage: { txFrom: null, doneTasksFrom: "2026-10-17", checkinsFrom: null, activities: true, agenda: true } }), today);
     expect(old.tasks).toEqual({ available: false, reason: "n/a — outside the loaded window" });
+    // Periode dimuat, pembandingnya tidak: perbandingan tidak tersedia, bukan "No change".
+    const edge = buildReview(reviewPeriod("weekly", today, today), base({ tasks, coverage: { txFrom: "2026-12-14", doneTasksFrom: "2026-12-14", checkinsFrom: "2026-12-14", activities: true, agenda: true } }), today);
+    expect(edge.tasks).toMatchObject({ available: true, completed: 1, prevCompleted: null, completedDelta: null });
+    expect(edge.habits).toMatchObject({ available: true, prevPct: null });
+    expect(edge.money).toMatchObject({ available: true, incomeDelta: null, expenseDelta: null, netDelta: null });
     const off = buildReview(reviewPeriod("weekly", today, today), base({ coverage: { txFrom: null, doneTasksFrom: null, checkinsFrom: null, activities: false, agenda: false } }), today);
     expect(off.tasks.available).toBe(false);
     expect(off.agenda.available).toBe(false);
