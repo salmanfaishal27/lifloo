@@ -22,7 +22,7 @@ export function JournalView() {
 
   return (
     <>
-      <PageHead sub="Daily entries, mood, tags, and search. Journal content is never sent to AI services without permission.">
+      <PageHead sub="Daily entries, mood, tags, and search. Journal content is never sent to outside services without permission.">
         <button type="button" className="btn pri keep" onClick={() => journalDialog()}><Icon name="plus" size={15} /><span className="lb">New entry</span></button>
       </PageHead>
       <div className="card" style={{ marginBottom: 14, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>

@@ -207,28 +207,6 @@ function Suggestions({ view, onNavigate }: { view: FinancialHealthView; onNaviga
   );
 }
 
-/** Slot AI: nonaktif dan hanya-baca. Tidak membaca data apa pun dan tidak dapat mengubah data. */
-function AiSlot() {
-  return (
-    <section className="sec" aria-labelledby="ai-h">
-      <div className="ai">
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 id="ai-h" style={{ fontSize: 16, fontWeight: 600, margin: 0, display: "flex", gap: 6, alignItems: "center" }}><Icon name="spark" size={18} /> AI insights (optional)</h2>
-          <Badge kind="mu" icon="lock">Off</Badge>
-        </div>
-        <p style={{ fontSize: 13, color: "#e4e2d8", maxWidth: "80ch" }}>A plain-language summary of the numbers on this page. It is off and not available yet. The status and the suggestions above never depend on it, and it could only propose text: it could not change your data without your confirmation.</p>
-        <div className="sub" style={{ fontWeight: 600 }}>If it is turned on in a later version, it would read:</div>
-        <ul>
-          <li><Icon name="check" size={16} /><span>Totals per category and budget percentages for this period</span></li>
-          <li><Icon name="check" size={16} /><span>The indicator values and statuses shown above</span></li>
-          <li><Icon name="check" size={16} /><span>Balance totals by account purpose (spendable vs emergency)</span></li>
-          <li><Icon name="x" size={16} /><span>Never: transaction notes, account names or numbers, journal entries</span></li>
-        </ul>
-        <div><button type="button" className="btn" disabled aria-describedby="ai-d"><Icon name="spark" size={15} /> Generate summary</button><span className="sub" id="ai-d" style={{ marginLeft: 10 }}>Turned off. Not available yet.</span></div>
-      </div>
-    </section>
-  );
-}
 
 export function HealthTab({ view, onNavigate }: { view: FinancialHealthView; onNavigate: (t: SuggestionTarget, category?: string) => void }) {
   const { report } = view;
@@ -243,7 +221,6 @@ export function HealthTab({ view, onNavigate }: { view: FinancialHealthView; onN
         <IndicatorCards report={report} />
       </section>
       <Suggestions view={view} onNavigate={onNavigate} />
-      <AiSlot />
     </>
   );
 }

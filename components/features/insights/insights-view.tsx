@@ -93,7 +93,7 @@ function SummaryView() {
       const mv = e.filter((j) => j.mood);
       const av = moodAverage(e) ?? 0;
       sections.push(
-        <Widget key="jr" title="Journal & mood" sub="Calculated locally, never sent to AI">
+        <Widget key="jr" title="Journal & mood" sub="Calculated locally, never sent to outside services">
           <div className="stats"><Stat label="Entries" value={e.length} /><Stat label="Average mood" value={mv.length ? `${av.toFixed(1)} / 5` : "–"} /></div>
         </Widget>,
       );
@@ -130,9 +130,9 @@ function SummaryView() {
       )}
       {!Object.values(src).some(Boolean) ? <Empty>Select at least one data source.</Empty> : <div className="g">{sections}</div>}
       <div style={{ marginTop: 16 }} />
-      <Widget title="AI Assistant" sub="Optional · Anthropic Claude · opt-in" right={<Badge kind="mu" icon="lock">Opt-in</Badge>}>
-        <p style={{ color: "#e4e2d8" }}>Open the sparkle button in the header to ask questions about your finances. It is read-only: the AI <b>cannot create, change, or delete data</b>. Core features work without AI.</p>
-        <Link prefetch={false} href="/settings?tab=priv" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Manage AI permissions in Settings</Link>
+      <Widget title="Finance Assistant" sub="Optional · opt-in" right={<Badge kind="mu" icon="lock">Opt-in</Badge>}>
+        <p style={{ color: "#e4e2d8" }}>Open the sparkle button in the header to ask questions about your finances. It is read-only: it <b>cannot create, change, or delete data</b>. Core features work without it.</p>
+        <Link prefetch={false} href="/settings?tab=priv" className="btn sm" style={{ marginTop: 10, alignSelf: "flex-start" }}>Manage permissions in Settings</Link>
       </Widget>
     </>
   );
