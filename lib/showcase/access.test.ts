@@ -22,6 +22,9 @@ vi.mock("@/components/providers/app-provider", () => ({ AppProvider: () => null 
 vi.mock("@/components/providers/toast", () => ({ ToastProvider: () => null }));
 vi.mock("@/components/modal/dialog-provider", () => ({ DialogProvider: () => null }));
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import AboutPage from "@/app/about/page";
 import AppLayout, { generateMetadata } from "@/app/(app)/layout";
 import { middleware } from "@/middleware";
 import { API_ROUTES, handleApi } from "../api/router";
@@ -69,6 +72,24 @@ describe("signed out", () => {
     for (const p of ["/oauth/consent?authorization_id=a", "/admin"]) expect((await go(p)).headers.get("location"), p).toContain("/login?next=");
     expect((await go("/overview", {}, "POST")).headers.get("location")).toContain("/login");
     expect(isDemoPage("/overviewx")).toBe(false);
+  });
+});
+
+describe("about page", () => {
+  it("opens for everyone, while nearby paths and the API still need a session", async () => {
+    for (const c of [{}, { [OWNER_DEVICE_COOKIE]: "1" }] as Record<string, string>[]) {
+      expect(passes(await go("/about", c))).toBe(true);
+      for (const p of ["/about/x", "/aboutx"]) expect((await go(p, c)).headers.get("location"), p).toContain("/login?");
+      for (const p of ["/api/v1/finance/snapshot", "/api/v1/about"]) expect((await go(p, c)).status, p).toBe(401);
+    }
+  });
+  it("links back to the demo and to the code, and loads no data", () => {
+    const html = renderToStaticMarkup(createElement(AboutPage));
+    expect(html).toContain('href="/overview"');
+    expect(html).toContain('href="https://github.com/salmanfaishal27/lifloo"');
+    expect(html).not.toMatch(/@|\bAI\b|Claude|Anthropic/);
+    expect(h.created).not.toHaveBeenCalled();
+    expect(h.load).not.toHaveBeenCalled();
   });
 });
 
