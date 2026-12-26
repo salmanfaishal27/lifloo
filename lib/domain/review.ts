@@ -138,7 +138,9 @@ const OUTSIDE = "n/a — outside the loaded window";
 const covered = (from: string | null, needStart: string): boolean => from === null || needStart >= from;
 
 export interface TasksReview {
-  completed: number; prevCompleted: number; completedDelta: Delta;
+  completed: number;
+  /** null bila periode pembanding di luar jendela yang dimuat. */
+  prevCompleted: number | null; completedDelta: Delta | null;
   dueInPeriod: number; dueDone: number;
   /** Jatuh tempo dalam periode, belum selesai, dan sudah lewat hari ini. */
   overdue: number;
@@ -214,17 +216,15 @@ export function buildReview(period: ReviewPeriod, data: ReviewInput, today: stri
     else {
       const countDone = (r: DateRange) => data.tasks.filter((t) => t.doneOn && inRange(t.doneOn, r)).length;
       const completed = countDone(range);
-      const prevCompleted = prevDoneOk ? countDone(prevRange) : 0;
+      const prevCompleted = prevDoneOk ? countDone(prevRange) : null;
       const due = data.tasks.filter((t) => t.dueDate && inRange(t.dueDate, range));
       tasks = {
         available: true, completed, prevCompleted,
-        completedDelta: delta(completed, prevCompleted),
+        completedDelta: prevCompleted === null ? null : delta(completed, prevCompleted),
         dueInPeriod: due.length,
         dueDone: due.filter((t) => t.status === "Done").length,
         overdue: due.filter((t) => t.status !== "Done" && t.dueDate < today).length,
       };
-      // Pembanding di luar jendela: jangan tampilkan panah menyesatkan.
-      if (!prevDoneOk) tasks.completedDelta = { diff: 0, pct: null, dir: "flat" };
     }
   }
 

@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { AiPanel } from "@/components/features/ai/ai-panel";
+import { Badge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
 import { createCaller } from "@/lib/adapters/http/call";
 import { aiConsented } from "@/lib/ai/consent";
 import { clearAnalysis, loadAnalysis, saveAnalysis, sectionTitle, splitReport, type CachedAnalysis } from "@/lib/ai/analysis-cache";
+import { sampleReport } from "@/lib/showcase/sample-report";
 import { userMessage } from "@/lib/repositories/errors";
 
 type Status = { configured: boolean; enabled: boolean };
@@ -19,9 +21,25 @@ const ls = (): Storage | null => { try { return typeof window === "undefined" ? 
 const SCOPE_LABEL: Record<Scope, string> = { with_notes: "Notes included", summary: "Summary only" };
 const PERIOD_LABEL: Record<Period, string> = { month: "This month vs last month", quarter: "Last 3 months vs the 3 before" };
 
+/** Isi laporan (asli dan contoh demo). Selalu teks biasa berbahasa Indonesia. */
+function ReportBody({ report }: { report: string }) {
+  const parts = splitReport(report);
+  return (
+    <div lang="id">
+      {parts.intro && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{parts.intro}</p>}
+      {parts.sections.map((s) => (
+        <section key={s.title} style={{ marginTop: 10 }}>
+          <h4 style={{ margin: "0 0 2px", fontSize: 13 }}>{sectionTitle(s.title)}</h4>
+          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#f3eef9", margin: 0 }}>{s.body || "-"}</p>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /** Kartu "AI analysis" (Finance › Summary). Hasil terakhir hanya di localStorage browser ini; tidak disimpan di server. */
 export function AiAnalysisCard() {
-  const { data, showcase } = useApp();
+  const { data, showcase, today } = useApp();
   const dlg = useDialog();
   const api = useMemo(() => createCaller(), []);
   const prefs = data.workspace.prefs;
@@ -54,9 +72,14 @@ export function AiAnalysisCard() {
   }
   function clear() { clearAnalysis(ls()); setResult(null); setRemaining(null); }
 
-  const parts = result ? splitReport(result.report) : null;
   const notConfigured = status && !status.configured;
-  if (showcase) return <p className="sub">After logging in, the owner gets a short report here: how the month is going, what changed, what to watch, and what to do next.</p>;
+  if (showcase) return (
+    <div role="region" aria-label="Sample report">
+      <Badge kind="in">Sample report</Badge>
+      <p className="sub" style={{ margin: "8px 0" }}>An example written in advance, using this demo&apos;s figures. Reports are in Indonesian, the owner&apos;s language.</p>
+      <ReportBody report={sampleReport(data, today)} />
+    </div>
+  );
   return (
     <div>
       <p className="sub" style={{ marginBottom: 8 }}>Get a short report on your finances: condition, what changed, risks and suggestions. Read-only: it cannot change anything. One analysis uses one of your requests (limits: 20 per hour, 100 per day).</p>
@@ -83,16 +106,10 @@ export function AiAnalysisCard() {
       {busy && <p role="status" className="sub" style={{ marginTop: 8 }}>Writing the report. This can take up to 30 seconds.</p>}
       {err && <div className="al" role="alert" style={{ marginTop: 10 }}><Icon name="alert" size={16} /><div>{err}</div></div>}
       {remaining && <p className="sub" style={{ marginTop: 8 }}>Remaining requests: {remaining.hour} this hour, {remaining.day} today.</p>}
-      {result && parts && !busy && (
+      {result && !busy && (
         <div style={{ marginTop: 12 }} role="region" aria-label="Financial analysis report">
           {result.truncated && <div className="al wn" role="status" style={{ marginBottom: 8 }}><Icon name="alert" size={16} /><div>The report was cut off. Try again, or choose Summary only / Month.</div></div>}
-          {parts.intro && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{parts.intro}</p>}
-          {parts.sections.map((s) => (
-            <section key={s.title} style={{ marginTop: 10 }}>
-              <h4 style={{ margin: "0 0 2px", fontSize: 13 }}>{sectionTitle(s.title)}</h4>
-              <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#f3eef9", margin: 0 }}>{s.body || "-"}</p>
-            </section>
-          ))}
+          <ReportBody report={result.report} />
           <p className="sub" style={{ marginTop: 10 }}>{SCOPE_LABEL[result.scope]} · {PERIOD_LABEL[result.period]} · generated {new Date(result.generatedAt).toLocaleString()}{result.dataTruncated ? " · some older rows were not read" : ""}</p>
           <p className="sub" style={{ marginTop: 4 }}>Generated automatically from your data; may contain mistakes. Not financial advice.</p>
         </div>
