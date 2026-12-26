@@ -73,13 +73,6 @@ export function HealthSettings() {
             </div>
           </div>
         ))}
-        <div className="fg">
-          <h3>AI</h3>
-          <div className="sw">
-            <label htmlFor="fh-ai"><b>AI insights</b><br /><span className="sub">Not available yet. Off by default; the status and suggestions never depend on AI.</span></label>
-            <input id="fh-ai" type="checkbox" role="switch" disabled checked={false} readOnly />
-          </div>
-        </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
           <button type="submit" className="btn pri">Save thresholds</button>
           <button type="button" className="btn" onClick={() => { setDraft(toDraft(DEFAULT_THRESHOLDS)); setErrors({}); toast("Defaults restored in the form. Save to apply.", "reset"); }}>

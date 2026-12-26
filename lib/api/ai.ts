@@ -36,15 +36,15 @@ const analyzeV = object({}, { scope: oneOf("summary", "with_notes"), period: one
 const askV = object({ question: str({ min: 1, max: 500 }) }, { scope: oneOf("summary", "with_notes") });
 
 const MESSAGES: Record<ClaudeErrorCode, [number, string]> = {
-  timeout: [504, "The AI took too long to answer. Try again."],
-  provider_busy: [503, "The AI service is busy right now. Try again in a minute."],
-  provider_error: [502, "The AI service had a problem. Try again later."],
-  billing: [503, "The Anthropic account has no available credit or hit its spending limit. Check billing in the Anthropic Console."],
-  auth: [503, "AI is not configured correctly (the key was rejected). Check ANTHROPIC_API_KEY."],
-  bad_request: [502, "The AI request was rejected. Check ANTHROPIC_MODEL."],
-  blocked: [422, "The AI declined to answer this question. Try rephrasing it."],
-  bad_response: [502, "The AI returned an unreadable answer. Try again."],
-  network: [502, "Could not reach the AI service. Try again later."],
+  timeout: [504, "The service took too long to answer. Try again."],
+  provider_busy: [503, "The analysis service is busy right now. Try again in a minute."],
+  provider_error: [502, "The analysis service had a problem. Try again later."],
+  billing: [503, "The analysis service account has no available credit or hit its spending limit. Check its billing page."],
+  auth: [503, "The assistant is not configured correctly (the key was rejected). Check the service key."],
+  bad_request: [502, "The request was rejected. Check the model setting."],
+  blocked: [422, "The assistant declined to answer this question. Try rephrasing it."],
+  bad_response: [502, "The service returned an unreadable answer. Try again."],
+  network: [502, "Could not reach the analysis service. Try again later."],
 };
 
 function resolve(c: ApiContext) {
@@ -77,18 +77,18 @@ async function gather(c: ApiContext, today: string, scope: AiScope, question: st
 async function admit(c: ApiContext): Promise<{ res: Response } | { res: null; settings: Awaited<ReturnType<ApiContext["settings"]["get"]>>; r: NonNullable<ReturnType<typeof resolve>> & { key: string }; now: Date; gate: Extract<Awaited<ReturnType<typeof takeQuestion>>, { ok: true }> }> {
   const settings = await c.settings.get();
   if (!aiConsented(settings.prefs)) {
-    return { res: fail(403, "ai_disabled", "AI is turned off, or its data-sharing terms changed. Open the AI Assistant panel and confirm first.") };
+    return { res: fail(403, "ai_disabled", "The assistant is turned off, or its data-sharing terms changed. Open the Finance Assistant panel and confirm first.") };
   }
   const r = resolve(c);
-  if (!r || !r.key) return { res: fail(503, "ai_not_configured", "AI is not configured. The owner needs to add the ANTHROPIC_API_KEY secret.") };
-  if (!validModelName(r.model)) return { res: fail(503, "ai_not_configured", "AI is not configured correctly (invalid ANTHROPIC_MODEL).") };
+  if (!r || !r.key) return { res: fail(503, "ai_not_configured", "The assistant is not configured. The owner needs to add its service key.") };
+  if (!validModelName(r.model)) return { res: fail(503, "ai_not_configured", "The assistant is not configured correctly (invalid model setting).") };
   const now = (r.ai.now ?? (() => new Date()))();
   let gate;
   try { gate = await takeQuestion(r.ai.usage, now); } catch {
-    return { res: fail(503, "unavailable", "AI usage limits could not be checked, so the request was not sent. Try again later.") };
+    return { res: fail(503, "unavailable", "Usage limits could not be checked, so the request was not sent. Try again later.") };
   }
   if (!gate.ok) {
-    return { res: fail(429, "ai_limit", gate.scope === "hour" ? `You reached ${AI_LIMIT_HOUR} AI requests this hour. Try again later.` : `You reached ${AI_LIMIT_DAY} AI requests today. Try again tomorrow.`, undefined, { "Retry-After": String(gate.retryAfterSec) }) };
+    return { res: fail(429, "ai_limit", gate.scope === "hour" ? `You reached ${AI_LIMIT_HOUR} requests this hour. Try again later.` : `You reached ${AI_LIMIT_DAY} requests today. Try again tomorrow.`, undefined, { "Retry-After": String(gate.retryAfterSec) }) };
   }
   return { res: null, settings, r: { ...r, key: r.key }, now, gate };
 }

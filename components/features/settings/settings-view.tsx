@@ -53,7 +53,7 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
   return (
     <>
       <PageHead sub="Preferences, sign-in, privacy, and your data." />
-      <Tabs<STab> value={tab} onChange={setTab} tabs={[{ key: "pref", label: "Preferences" }, { key: "sec", label: "Account" }, { key: "priv", label: "Privacy & AI" }, { key: "data", label: "Data" }, { key: "health", label: "Financial health" }]} />
+      <Tabs<STab> value={tab} onChange={setTab} tabs={[{ key: "pref", label: "Preferences" }, { key: "sec", label: "Account" }, { key: "priv", label: "Privacy" }, { key: "data", label: "Data" }, { key: "health", label: "Financial health" }]} />
       {tab === "pref" && (
         <div className="cols">
           <Widget title="General preferences" sub="Saved automatically when changed">
@@ -92,16 +92,16 @@ export function SettingsView({ initialTab = "pref" }: { initialTab?: STab }) {
         </div>
       )}
       {tab === "priv" && (
-        <section className="w" style={{ maxWidth: 640 }} aria-label="Privacy and AI permissions">
-          <div className="wh"><div><h2>Privacy &amp; AI permissions</h2><p>Personal data is never sent to external services without consent</p></div></div>
+        <section className="w" style={{ maxWidth: 640 }} aria-label="Privacy permissions">
+          <div className="wh"><div><h2>Privacy permissions</h2><p>Personal data is never sent to external services without consent</p></div></div>
           <div className="sw">
-            <div><b>Enable AI assistant</b><div className="sub">Questions go to Anthropic (Claude API). Confirm in the AI panel before anything is sent. When off, no data is sent.</div></div>
-            <input type="checkbox" role="switch" aria-label="Enable AI assistant" checked={p.aiEnabled} onChange={(e) => setPref({ aiEnabled: e.target.checked })} />
+            <div><b>Enable Finance Assistant</b><div className="sub">Questions go to an external text service. Confirm in the assistant panel before anything is sent. When off, no data is sent.</div></div>
+            <input type="checkbox" role="switch" aria-label="Enable Finance Assistant" checked={p.aiEnabled} onChange={(e) => setPref({ aiEnabled: e.target.checked })} />
           </div>
           {scopeRows.map(([k, l]) => (
             <div className="sw" key={k} style={p.aiEnabled ? undefined : { opacity: 0.65 }}>
-              <div><b>{l}</b><div className="sub">{k === "jr" ? "Journal content is never sent without explicit permission." : "Allow the AI to read this category"}</div></div>
-              <input type="checkbox" role="switch" aria-label={`Allow AI to read ${l}`} checked={p.aiScope[k]} disabled={!p.aiEnabled} onChange={(e) => setPref({ aiScope: { ...p.aiScope, [k]: e.target.checked } })} />
+              <div><b>{l}</b><div className="sub">{k === "jr" ? "Journal content is never sent without explicit permission." : "Allow the assistant to read this category"}</div></div>
+              <input type="checkbox" role="switch" aria-label={`Allow the assistant to read ${l}`} checked={p.aiScope[k]} disabled={!p.aiEnabled} onChange={(e) => setPref({ aiScope: { ...p.aiScope, [k]: e.target.checked } })} />
             </div>
           ))}
         </section>

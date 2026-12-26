@@ -148,7 +148,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
         </div>
         <div className="cols">
           <Widget title="Net worth" sub="All active accounts, about the last 5 months"><NetWorthCard /></Widget>
-          <Widget title="AI analysis" sub="Condition, changes, risks and suggestions written by Claude"><AiAnalysisCard /></Widget>
+          <Widget title="Financial analysis" sub="Condition, changes, risks and suggestions"><AiAnalysisCard /></Widget>
           <Widget title="Weekly cash flow" sub={`Period 1–31 ${monthLabel(MONTH)}. Transfers between accounts are not counted.`}><WeekBars month={MONTH} /></Widget>
           <Widget title="Savings & debt" sub="Savings goals and loans you owe">
             <SavingsDebtSummary onOpen={setTab} legacyGoal={g1 && p ? { name: g1.name, label: p.label, pct: p.pct } : null} />

@@ -78,7 +78,7 @@ export function Header() {
 
   function aiDialog() {
     dlg.open({
-      title: "AI Assistant", nofoot: true,
+      title: "Finance Assistant", nofoot: true,
       render: (f) => <AiPanel onClose={f.close} />,
     });
   }
@@ -127,7 +127,7 @@ export function Header() {
           <Icon name="plus" size={16} /><span className="lb">Quick add</span>
         </button>
         <button type="button" className="ib sbtn" aria-label="Search" aria-expanded={searchOpen} aria-controls="gsearch" onClick={() => { setPop(null); setSearchOpen((x) => !x); }}><Icon name="search" size={18} /></button>
-        <button type="button" className="ib aib" aria-label="AI Assistant" onClick={aiDialog}><Icon name="spark" size={18} /></button>
+        <button type="button" className="ib aib" aria-label="Finance Assistant" onClick={aiDialog}><Icon name="spark" size={18} /></button>
         <button type="button" className="ib" aria-label={notifs.length ? `Notifications, ${notifs.length} new` : "Notifications"} aria-haspopup="true" aria-expanded={pop === "bell"} onClick={() => togglePop("bell")}>
           <Icon name="bell" size={18} />{notifs.length > 0 && <span className="dot">{notifs.length}</span>}
         </button>
@@ -155,7 +155,7 @@ export function Header() {
         {pop === "user" && (
           <div className="pop" role="menu">
             <h3>{displayName.toUpperCase()}</h3>
-            <button type="button" role="menuitem" className="it ph-only" onClick={quick(aiDialog)}><Icon name="spark" size={16} /><span>AI Assistant<small>Ask about your data</small></span></button>
+            <button type="button" role="menuitem" className="it ph-only" onClick={quick(aiDialog)}><Icon name="spark" size={16} /><span>Finance Assistant<small>Ask about your data</small></span></button>
             <button type="button" role="menuitem" className="it" onClick={() => go("settings")}><Icon name="sliders" size={16} /><span>Settings<small>Preferences, thresholds, layout</small></span></button>
             <button type="button" role="menuitem" className="it" onClick={logout}><Icon name="out" size={16} />{showcase ? <span>Log in<small>For the owner</small></span> : <span>Sign out<small>Ends the session on this device</small></span>}</button>
           </div>

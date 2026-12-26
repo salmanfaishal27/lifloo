@@ -132,7 +132,7 @@ export function ReviewView() {
             ) : NA(review.money.reason)}
           </Section>
 
-          <Section title="Journal & mood" sub={`${rangeText(review, f)} · source: Journal · calculated locally, never sent to AI`}>
+          <Section title="Journal & mood" sub={`${rangeText(review, f)} · source: Journal · calculated locally, never sent to outside services`}>
             {review.journal.available ? (
               <>
                 <div className="stats" style={{ marginBottom: 8 }}>
@@ -210,7 +210,7 @@ function ReflectionForm({ period }: { period: ReviewPeriod }) {
       {field("wentWell", "What went well")}
       {field("learned", "What I learned")}
       {field("focusNext", "Focus next")}
-      <p className="sub">Journal entries can be included in AI requests if you turned on the Journal scope in Settings › Privacy.</p>
+      <p className="sub">Journal entries can be included in assistant requests if you turned on the Journal scope in Settings › Privacy.</p>
       {err && <Alert role="alert">{err}</Alert>}
       <button type="button" className="btn pri" disabled={busy || empty} onClick={save} style={{ marginTop: 8, alignSelf: "flex-start" }}>{busy ? "Saving…" : saved ? "Update review" : "Save review"}</button>
     </Widget>
