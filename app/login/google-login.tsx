@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import { signInWithGoogle } from "./actions";
 import { DisplayLogin, ExploreDemo } from "./display-login";
@@ -23,6 +24,7 @@ export function GoogleLogin({ loggedOut, expired, failed, next }: { loggedOut: b
           <Icon name="shield" size={14} />Just looking? The demo uses invented data.
         </p>
         <ExploreDemo />
+        <Link prefetch={false} href="/about" className="ab-login">About this project</Link>
       </div>
     </main>
   );

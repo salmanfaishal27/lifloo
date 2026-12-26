@@ -22,6 +22,7 @@ export function ShowcaseBar() {
     <div className="demo" role="note" aria-label="Demo information">
       <Badge kind="wn">Demo data</Badge>
       <span className="demo-t"><span className="demo-x">Everything here is invented. Your changes stay in this browser.</span></span>
+      <Link prefetch={false} href="/about" className="btn sm">About<span className="demo-x"> this project</span></Link>
       <button type="button" className="btn sm" onClick={reset}>Reset</button>
       <Link prefetch={false} href={`/login?next=${encodeURIComponent(path)}`} className="btn sm pri">Log in</Link>
     </div>

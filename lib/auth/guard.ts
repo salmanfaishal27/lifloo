@@ -5,7 +5,7 @@ import { safeNextPath } from "./safe-redirect";
 
 /** Rute yang boleh diakses tanpa sesi. */
 export function isPublicPath(pathname: string): boolean {
-  return pathname === "/login" || pathname === "/auth/callback" || pathname === "/auth/signout"
+  return pathname === "/login" || pathname === "/about" || pathname === "/auth/callback" || pathname === "/auth/signout"
     // MCP: diautentikasi sendiri dengan Bearer token (lib/api/mcp.ts); metadata-nya memang publik.
     || pathname === "/api/mcp" || pathname === "/.well-known/oauth-protected-resource"
     || pathname === "/.well-known/oauth-protected-resource/api/mcp";

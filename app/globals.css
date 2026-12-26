@@ -370,7 +370,22 @@ body { background: none; }
 .demo { position: sticky; top: 8px; z-index: 16; display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 5px 6px 5px 12px; border: 1px solid var(--h-7a6232); border-radius: 16px; background: #2e2819; font-size: 12.5px; color: var(--tx); }
 .demo-t { flex: 1; min-width: 0; line-height: 1.35; }
 .demo .bdg, .demo .btn { flex: none; }
-@media (max-width: 640px) { .demo-x { display: none; } }
+@media (max-width: 640px) { .demo-x { display: none; } .demo { gap: 6px; padding-left: 8px; } .demo .btn { padding: 4px 8px; } }
+/* Halaman publik /about (tanpa dock) */
+.about { max-width: 860px; margin-bottom: 48px; font-size: 14.5px; }
+.about .sec > p { max-width: 70ch; }
+.about .sec a, .ab-login { text-decoration: underline; text-underline-offset: 3px; }
+.demo .btn { gap: 4px; }
+.ab-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); margin: 0; padding: 0; list-style: none; }
+.ab-grid h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 14.5px; font-weight: 600; }
+.ab-grid p { font-size: 14px; color: var(--h-d8d6cb); }
+.ab-note { margin-top: 10px; font-size: 13px; color: var(--mu); }
+.ab-tech { margin: 0; }
+.ab-tech div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--w-09); }
+.ab-tech dt { color: var(--mu); }
+.ab-tech dd { margin: 0; }
+.ab-end { display: flex; flex-wrap: wrap; gap: 10px; }
+.ab-login { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 4px; font-size: 13px; }
 .top { padding-bottom: 14px; border-bottom: 1px solid var(--bd); }
 .spill { background: var(--fi); box-shadow: none; }
 .ib { background: rgba(255,255,255,.08); }
