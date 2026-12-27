@@ -18,15 +18,15 @@ Semua fungsi murni: tanpa I/O, tanpa `Date.now`; "hari ini" selalu parameter (`g
 |---|---|
 | `thresholds.ts` | `FinancialHealthThresholds`, default, `validateThresholds`, `resolveThresholds`, definisi formulir Settings |
 | `facts.ts` | `buildHealthFacts(data, today)`: agregasi transaksi/akun/anggaran/tagihan menjadi fakta per kategori |
-| `indicators.ts` | `computeIndicators(facts, thresholds)`: 8 indikator |
+| `indicators.ts` | `computeIndicators(facts, thresholds)`: 9 indikator (8 terskor + tren) |
 | `overall.ts` | `computeOverall`: label keseluruhan |
-| `suggestions.ts` | `SUGGESTION_RULES` (16 baris) dan `computeSuggestions` |
+| `suggestions.ts` | `SUGGESTION_RULES` (17 baris) dan `computeSuggestions` |
 | `dismissals.ts` | `isHidden`, `snoozeOptions`, `splitByDismissals` |
 | `index.ts` | `evaluateFinancialHealth(facts, thresholds)` dan `buildFinancialHealth(snapshot, today, thresholds)` |
 
 ### Data yang dibaca
 
-- **Transaksi** (income/expense; transfer tidak pernah dihitung), **akun** (`purpose`: `spendable | emergency | other`; bawaan dari jenis: Bank/Cash/E-wallet = spendable), **kategori** (penanda `essential`, `fixed`, `debt`), **anggaran** bulan berjalan, **tagihan belum dibayar** (opsional berkategori).
+- **Transaksi** (income/expense; transfer tidak pernah dihitung), **akun** (`purpose`: `spendable | emergency | other`; bawaan dari jenis: Bank/Cash/E-wallet = spendable), **kategori** (penanda `essential`, `fixed`, `debt`), **anggaran** bulan berjalan, **tagihan belum dibayar** (opsional berkategori), **sisa utang** (`totalOutstandingDebt`; `null` bila modul utang tidak tersedia, bukan nol).
 - `historyDays` = hari sejak transaksi pertama (inklusif). Rata-rata pengeluaran bulanan = rata-rata sampai 3 bulan kalender penuh sebelum bulan ini yang seluruhnya tercakup riwayat.
 
 ## Label keseluruhan (dievaluasi dari atas, yang pertama cocok menang)
@@ -36,9 +36,9 @@ Semua fungsi murni: tanpa I/O, tanpa `Date.now`; "hari ini" selalu parameter (`g
 2. **Needs attention**: bukan At risk, dan ada indikator terskor yang *Needs attention* atau *At risk*.
 3. **Healthy**: semua indikator terskor *On track*.
 
-Dana darurat rendah, utang tinggi, atau porsi kebutuhan pokok tinggi **saja** hanya menghasilkan *Needs attention*, tidak pernah *At risk*.
+Dana darurat rendah, total saldo rendah (bahkan minus), utang tinggi, atau porsi kebutuhan pokok tinggi **saja** hanya menghasilkan *Needs attention*, tidak pernah *At risk*.
 
-## Delapan indikator dan ambang default
+## Sembilan indikator dan ambang default
 
 | Indikator | Rumus | Jendela | On track | Needs attention | At risk |
 |---|---|---|---|---|---|
@@ -46,12 +46,20 @@ Dana darurat rendah, utang tinggi, atau porsi kebutuhan pokok tinggi **saja** ha
 | Emergency fund | saldo akun *emergency* ÷ rata-rata pengeluaran bulanan | saldo hari ini; rata-rata 3 bulan penuh | ≥ 6 bln | 1 s/d < 6 bln | < 1 bln |
 | Budget adherence | belanja ÷ anggaran per kategori; kategori variabel punya penanda laju (belanja ÷ hari berjalan × hari dalam bulan); kategori tetap = belanja + tagihan jatuh tempo bulan ini | bulan kalender | tak ada ≥ 80% dan tak ada laju > 110% | ada 80–100% atau laju > 110% | ada yang > 100% |
 | Cash vs bills | saldo *spendable* ÷ tagihan belum dibayar jatuh tempo ≤ 14 hari (yang lewat jatuh tempo ikut) | hari ini → +14 hari | ≥ 1,5× atau tanpa tagihan | 1× s/d < 1,5× | < 1× |
+| Total balance | (saldo **semua** akun aktif − sisa utang − tagihan belum dibayar jatuh tempo ≤ 14 hari, yang lewat jatuh tempo ikut) ÷ rata-rata pengeluaran bulanan | saldo hari ini; rata-rata 3 bulan penuh | ≥ 3 bln | 1 s/d < 3 bln | < 1 bln, atau hasilnya ≤ 0 |
 | Debt payments | pembayaran kategori *debt* ÷ pemasukan × 100 | 30 hari bergulir | ≤ 15% | > 15% s/d 35% | > 35% |
 | Essential vs discretionary | belanja kategori *essential* ÷ pemasukan × 100 | 30 hari bergulir | ≤ 60% | > 60% s/d 75% | > 75% |
 | Projected month-end | Σ variabel: belanja ÷ hari berjalan × hari dalam bulan; Σ tetap: belanja + tagihan bulan ini; dibanding Σ anggaran | bulan kalender (proyeksi) | ≤ 100% | > 100% s/d 125% | > 125% |
 | Spending trend | (belanja sejak awal bulan − belanja pada hari yang sama bulan lalu) ÷ bulan lalu × 100, kategori variabel | bulan berjalan vs hari sama bulan lalu | hanya informasi: *Up* bila ≥ +25% **dan** ≥ Rp 100.000; *Down* bila ≤ −10%; *New* bila bulan lalu 0 dan ≥ Rp 100.000 | | |
 
 Syarat data: savings/debt/essential butuh pemasukan > 0 dan ≥ `minDays`; dana darurat butuh akun *emergency* dan satu bulan penuh pengeluaran; proyeksi butuh anggaran dan ≥ 7 hari dalam bulan; tren butuh bulan sebelumnya. Kas vs tagihan selalu dihitung.
+
+**Total balance**, rincian:
+- Akun arsip dan nilai aset perkiraan tidak ikut.
+- Bila ada sisa utang yang dikurangkan, tagihan berkategori *debt* dilewati agar cicilan tidak dihitung dua kali; kartu menyebut nominal yang dilewati.
+- Bila utang tidak dapat dimuat (`modules.debts` = false), utang **tidak** dianggap nol: kartu dan saran menulis bahwa utang tidak ikut dihitung.
+- Butuh minimal satu akun aktif. Hasil positif juga butuh satu bulan penuh pengeluaran; hasil ≤ 0 langsung *At risk* tanpa rata-rata.
+- Bukan aturan kritis: sendirian hanya menghasilkan *Needs attention*.
 
 ## Aturan saran (prioritas, lalu urutan tabel, lalu nominal terbesar)
 
@@ -69,6 +77,7 @@ Syarat data: savings/debt/essential butuh pemasukan > 0 dan ≥ `minDays`; dana 
 | `PROJECTION` | 3 (2 bila At risk) | proyeksi akhir bulan > 100% total anggaran | Budgets |
 | `SAVINGS_LOW` | 3 (2 bila At risk) | 0% ≤ savings rate < 20% | Budgets |
 | `DEBT_HIGH` | 3 (2 bila At risk) | utang > 15% pemasukan | Commitments |
+| `BALANCE_LOW` | 3 (2 bila At risk) | total saldo setelah utang dan tagihan < 3 bulan pengeluaran | Budgets |
 | `EMERGENCY` | 3 (2 bila At risk) | cakupan dana darurat < target | Goals |
 | `ESSENTIAL` | 3 (2 bila At risk) | kebutuhan pokok > 60% pemasukan | Categories |
 | `TREND` | 4 Low | kategori teratas naik ≥ 25% dan ≥ Rp 100.000, tanpa saran anggaran sendiri (maks. 1) | Transactions |
@@ -82,7 +91,7 @@ Dismiss menyembunyikan sampai dipulihkan; snooze menyembunyikan sampai besok / 7
 
 ## Pengaturan ambang
 
-Settings › Financial health: semua nilai di tabel di atas (plus `billDays`, `minDays`, `trendPct`, `trendMin`). Validasi: angka ≥ 0; ambang risiko harus di sisi yang benar dari ambang baik; `budNear` 1–100, `minDays` 1–90, `billDays` 1–60; ambang risiko kas ≤ 1×. Galat per kolom, fokus pindah ke kolom pertama yang salah. *Reset to defaults* mengisi formulir dengan default; tekan *Save thresholds* untuk menerapkan. Disimpan di `workspace.financeHealth` (data contoh; di Supabase nanti `app_settings` kunci `financeHealth`).
+Settings › Financial health: semua nilai di tabel di atas (plus `billDays`, `minDays`, `trendPct`, `trendMin`). Validasi: angka ≥ 0; ambang risiko harus di sisi yang benar dari ambang baik; `budNear` 1–100, `minDays` 1–90, `billDays` 1–60; ambang risiko kas ≤ 1×. Galat per kolom, fokus pindah ke kolom pertama yang salah. Data tersimpan yang belum punya `balGood`/`balRisk` dimuat dengan default (tanpa migrasi). *Reset to defaults* mengisi formulir dengan default; tekan *Save thresholds* untuk menerapkan. Disimpan di `workspace.financeHealth` (data contoh; di Supabase nanti `app_settings` kunci `financeHealth`).
 
 ## Data baru dan migrasi
 

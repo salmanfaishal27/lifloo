@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Chip } from "@/components/ui/blocks";
+import { Alert, Chip } from "@/components/ui/blocks";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, Meter, dayLabel, rangeLabel } from "./shared";
 import {
@@ -45,7 +45,7 @@ function TrendLine({ r }: { r: TrendRow }) {
   );
 }
 
-/** Delapan kartu indikator. Setiap kartu menampilkan angka, ambang, periode dan sumber data (FR-ANA-002). */
+/** Sembilan kartu indikator. Setiap kartu menampilkan angka, ambang, periode dan sumber data (FR-ANA-002). */
 export function IndicatorCards({ report }: { report: HealthReport }) {
   const { indicators: ind, thresholds: c, period: p } = report;
   const P30 = rangeLabel(p.rollingStart, p.today);
@@ -118,6 +118,33 @@ export function IndicatorCards({ report }: { report: HealthReport }) {
           {x.daysOfSpending !== null && x.left > 0 ? ` · about ${Math.round(x.daysOfSpending)} days of everyday spending` : ""}
           {x.laterTotal ? ` · another ${rp(x.laterTotal)} due later` : ""}
         </div>
+      </Card>,
+    );
+  }
+  {
+    const x = ind.balance;
+    const row = (label: string, value: string) => <div className="met"><dt>{label}</dt><dd>{value}</dd></div>;
+    out.push(
+      <Card key="balance" id="balance" name="Total balance after debts" status={x.status} period={`Balances today · bills due by ${dayLabel(ind.cash.horizon, true)}`}
+        source="All active accounts + debts + unpaid bills + transactions"
+        how={{ formula: "(all balances − debts − upcoming bills) ÷ average monthly expenses", note: "Average of the last 3 complete months (fewer if you have fewer, minimum 1). Overdue bills count. When debts are subtracted, bills in debt categories are left out so an installment is not counted twice. Estimated asset values are not included." }}>
+        {x.status === "no-data" ? <NoDataBody x={x} unlock="add an account and record a full month of spending" /> : (
+          <>
+            {x.months !== null && x.real > 0
+              ? <div className="val">{x.months.toFixed(1)} <small>months of spending</small></div>
+              : <div className="val">{rp(x.real)} <small>after debts and bills</small></div>}
+            {x.months !== null && <Meter label="Total balance after debts and bills" pct={(x.months / (c.balGood * 2)) * 100} status={x.status} marks={[[(c.balRisk / (c.balGood * 2)) * 100, `${c.balRisk} mo`], [50, `${c.balGood} mo`]]} />}
+            <div className="tgt">On track at {c.balGood} months or more · at risk below {c.balRisk}, or when nothing is left</div>
+            <dl className="sumup">
+              {row("All balances", rp(x.total))}
+              {row("Minus debts", x.debts === null ? "Not included" : rp(x.debts))}
+              {row("Minus upcoming bills", rp(x.bills))}
+              {row("Real balance", rp(x.real))}
+            </dl>
+            {x.debts === null && <Alert kind="wn"><b>Debts are not included</b> because they could not be loaded. The real balance may be lower.</Alert>}
+            {x.skippedBills > 0 && <div className="meta">{rp(x.skippedBills)} of debt bills is already part of your debts, so it is not subtracted again.</div>}
+          </>
+        )}
       </Card>,
     );
   }
@@ -199,7 +226,7 @@ export function IndicatorCards({ report }: { report: HealthReport }) {
 }
 
 export const INDICATOR_NAMES: Record<IndicatorKey, string> = {
-  savings: "Savings rate", emergency: "Emergency fund", budget: "Budget adherence", cash: "Cash vs bills",
+  savings: "Savings rate", emergency: "Emergency fund", budget: "Budget adherence", cash: "Cash vs bills", balance: "Total balance",
   debt: "Debt payments", essential: "Essential spending", projection: "Projected spending",
 };
 
@@ -212,6 +239,7 @@ export function indicatorValue(report: HealthReport, k: IndicatorKey): string {
     case "debt": return pc((x as { pct: number }).pct, 1);
     case "essential": case "projection": return pc((x as { pct: number }).pct);
     case "emergency": return `${(x as { months: number }).months.toFixed(1)} months`;
+    case "balance": { const y = x as { months: number | null; real: number }; return y.months !== null && y.real > 0 ? `${y.months.toFixed(1)} months` : rp(y.real); }
     case "cash": { const y = report.indicators.cash; return y.billsDue ? `${y.ratio.toFixed(1)}×` : "No bills"; }
     case "budget": { const y = report.indicators.budget; return y.status === "no-data" ? "" : `${y.over.length} over · ${y.near.length + y.pace.length} near`; }
   }

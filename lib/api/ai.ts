@@ -108,7 +108,7 @@ async function gatherAnalysis(c: ApiContext, today: string, period: AnalysisPeri
   }
   const [categories, budgets, bills, debts] = await Promise.all([
     c.finance.categories.list(), c.finance.budgets.list(), c.finance.bills.list(),
-    c.finance.debts.list().catch(() => []),   // utang opsional: gagal baca = dianggap tidak ada, bukan menggagalkan analisis
+    c.finance.debts.list().catch(() => null),   // utang opsional: gagal baca = tidak diketahui (dicatat di DATA LIMITS), bukan menggagalkan analisis
   ]);
   return { bal, txs, readTruncated, categories, budgets, bills, debts };
 }

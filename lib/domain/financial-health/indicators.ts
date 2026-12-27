@@ -33,7 +33,7 @@ export function categoryBudgetState(c: CategoryFacts, f: HealthFacts, p: HealthP
   };
 }
 
-/** Delapan indikator. Fungsi murni: tanpa I/O, tanpa jam sistem. */
+/** Sembilan indikator (delapan terskor + tren). Fungsi murni: tanpa I/O, tanpa jam sistem. */
 export function computeIndicators(f: HealthFacts, t: T): Indicators {
   const p = healthPeriod(f.today);
   const state = dataStateOf(f, t);
@@ -98,7 +98,24 @@ export function computeIndicators(f: HealthFacts, t: T): Indicators {
     dueBills, laterTotal, horizon,
   };
 
-  // 5. Debt payments vs income
+  // 5. Total balance: semua saldo − sisa utang − tagihan jatuh tempo (aset perkiraan tidak ikut)
+  const debtCats = new Set(cats.filter((c) => c.debt).map((c) => c.name));
+  // Cicilan sudah termasuk dalam sisa utang; jangan dikurangkan dua kali.
+  const skippedBills = f.debts ? dueBills.filter((b) => b.category && debtCats.has(b.category)).reduce((s, b) => s + b.amount, 0) : 0;
+  const total = f.accounts.reduce((s, a) => s + a.balance, 0);
+  const real = total - (f.debts ?? 0) - (billsDue - skippedBills);
+  let balance: Indicators["balance"];
+  if (!f.accounts.length) balance = noData("No active accounts yet.");
+  else if (real > 0 && !f.avgMonthlyExpense) balance = noData("Needs one full month of expenses to average.");
+  else {
+    const months = f.avgMonthlyExpense ? real / f.avgMonthlyExpense : null;
+    balance = {
+      status: real <= 0 || months === null || months < t.balRisk ? "risk" : months >= t.balGood ? "ok" : "attention",
+      total, debts: f.debts, bills: billsDue - skippedBills, skippedBills, real, months, avgMonthly: f.avgMonthlyExpense,
+    };
+  }
+
+  // 6. Debt payments vs income
   let debt: Indicators["debt"];
   if (state === "short") debt = noData(`Needs ${t.minDays} days of records.`);
   else if (income <= 0) debt = noData(needIncome);
@@ -108,7 +125,7 @@ export function computeIndicators(f: HealthFacts, t: T): Indicators {
     debt = { status: pct <= t.debtWatch ? "ok" : pct <= t.debtRisk ? "attention" : "risk", pct, debt: paid, income };
   }
 
-  // 6. Essential vs discretionary
+  // 7. Essential vs discretionary
   let essential: Indicators["essential"];
   if (state === "short") essential = noData(`Needs ${t.minDays} days of records.`);
   else if (income <= 0) essential = noData(needIncome);
@@ -122,7 +139,7 @@ export function computeIndicators(f: HealthFacts, t: T): Indicators {
     };
   }
 
-  // 7. Projected month-end spending
+  // 8. Projected month-end spending
   let projection: Indicators["projection"];
   if (state === "short") projection = noData(`Needs ${t.minDays} days of records.`);
   else if (!budgeted.length) projection = noData("Set budgets to compare against.");
@@ -139,7 +156,7 @@ export function computeIndicators(f: HealthFacts, t: T): Indicators {
     };
   }
 
-  // 8. Trend (informasi saja; tidak memengaruhi label)
+  // 9. Trend (informasi saja; tidak memengaruhi label)
   let trend: Indicators["trend"];
   if (state === "short" || !cats.some((c) => c.prev > 0)) trend = noData("Needs a previous month to compare.");
   else {
@@ -153,5 +170,5 @@ export function computeIndicators(f: HealthFacts, t: T): Indicators {
     trend = { status: "info", rows, anyUp: rows.some((r) => r.kind === "up") };
   }
 
-  return { savings, emergency, budget, cash, debt, essential, projection, trend };
+  return { savings, emergency, budget, cash, balance, debt, essential, projection, trend };
 }

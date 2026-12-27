@@ -15,6 +15,10 @@ export interface FinancialHealthThresholds {
   emTarget: number;
   /** Dana darurat: At risk bila < emRisk (bulan). */
   emRisk: number;
+  /** Total saldo setelah utang & tagihan: On track bila >= balGood (bulan pengeluaran). */
+  balGood: number;
+  /** Total saldo setelah utang & tagihan: At risk bila < balRisk (bulan). */
+  balRisk: number;
   /** Anggaran: peringatan "near limit" mulai (% dari anggaran). */
   budNear: number;
   /** Anggaran: peringatan laju bila proyeksi > budPace (% dari anggaran). */
@@ -47,6 +51,7 @@ export const DEFAULT_THRESHOLDS: Readonly<FinancialHealthThresholds> = Object.fr
   minDays: 14, billDays: 14,
   saveGood: 20, saveRisk: 5,
   emTarget: 6, emRisk: 1,
+  balGood: 3, balRisk: 1,
   budNear: 80, budPace: 110,
   projWatch: 100, projRisk: 125,
   cashGood: 1.5, cashRisk: 1,
@@ -65,6 +70,8 @@ export const THRESHOLD_GROUPS: readonly ThresholdGroup[] = [
     { key: "saveRisk", label: "Savings rate: at risk below", unit: "%" },
     { key: "emTarget", label: "Emergency fund target", unit: "months" },
     { key: "emRisk", label: "Emergency fund: at risk below", unit: "months" },
+    { key: "balGood", label: "Total balance after debts and bills: on track at or above", unit: "months" },
+    { key: "balRisk", label: "Total balance after debts and bills: at risk below", unit: "months" },
   ] },
   { title: "Budgets & projection", fields: [
     { key: "budNear", label: "Near-limit warning at", unit: "% of budget" },
@@ -122,6 +129,7 @@ export function validateThresholds(raw: Partial<Record<ThresholdKey, unknown>>):
   };
   lt("saveRisk", "saveGood", `Must be lower than the on-track rate (${fmtN(n.saveGood)}%).`);
   lt("emRisk", "emTarget", `Must be lower than the target (${fmtN(n.emTarget)} months).`);
+  lt("balRisk", "balGood", `Must be lower than the on-track level (${fmtN(n.balGood)} months).`);
   lt("debtWatch", "debtRisk", `Must be lower than the at-risk level (${fmtN(n.debtRisk)}%).`);
   lt("essWatch", "essRisk", `Must be lower than the at-risk level (${fmtN(n.essRisk)}%).`);
   lt("cashRisk", "cashGood", `Must be lower than the on-track level (${fmtN(n.cashGood)}×).`);

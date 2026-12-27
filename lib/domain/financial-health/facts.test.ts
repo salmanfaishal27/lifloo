@@ -31,6 +31,17 @@ describe("healthPeriod", () => {
 });
 
 describe("buildHealthFacts", () => {
+  it("debts: outstanding total, settled debts are 0, unknown when missing or the module is unavailable", () => {
+    const debts = [{ principal: 1_000, paid: 400, settled: false }, { principal: 9_000, paid: 0, settled: true }];
+    expect(buildHealthFacts(src([], { debts }), TODAY).debts).toBe(600);
+    expect(buildHealthFacts(src([], { debts: [] }), TODAY).debts).toBe(0);
+    expect(buildHealthFacts(src([], { debts: [], modules: { debts: false } }), TODAY).debts).toBeNull();
+    expect(buildHealthFacts(src([]), TODAY).debts).toBeNull();
+  });
+  it("total balance leaves archived accounts out", () => {
+    const x = buildFinancialHealth(src([], { accounts: [acc("a1", -5), acc("a2", 900, "other", true)], debts: [] }), TODAY).indicators.balance;
+    expect(x).toMatchObject({ status: "risk", total: -5, real: -5 });
+  });
   it("historyDays counts from the first transaction, inclusive", () => {
     expect(buildHealthFacts(src([tx("2026-12-12", "expense", 1)]), TODAY).historyDays).toBe(1);
     expect(buildHealthFacts(src([tx("2026-12-01", "expense", 1)]), TODAY).historyDays).toBe(12);

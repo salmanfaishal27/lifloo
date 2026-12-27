@@ -11,6 +11,56 @@ const MISC = (r30: number, over: Partial<ReturnType<typeof cat>> = {}) => ({ ...
 /** Income 1,000,000 and one category with the given 30-day spending. */
 const inc1m = (cats: ReturnType<typeof cat>[], extra: Partial<HealthFacts> = {}) => makeFacts({ income30: 1_000_000, categories: cats, ...extra });
 
+describe("Total balance = (all balances − debts − upcoming bills) ÷ average monthly expenses", () => {
+  /** Average 1,000,000 a month; one account of each purpose. */
+  const b = (balance: number, extra: Partial<HealthFacts> = {}) => ind(makeFacts({
+    avgMonthlyExpense: 1_000_000, bills: [],
+    accounts: [{ name: "S", purpose: "spendable", balance }, { name: "E", purpose: "emergency", balance: 0 }, { name: "O", purpose: "other", balance: 0 }], ...extra,
+  })).balance;
+  it("counts every active account, whatever its purpose", () => {
+    const accounts: HealthFacts["accounts"] = [{ name: "S", purpose: "spendable", balance: 1_000_000 }, { name: "E", purpose: "emergency", balance: 2_000_000 }, { name: "O", purpose: "other", balance: 4_000_000 }];
+    expect(b(0, { accounts, debts: 1_000_000 })).toMatchObject({ status: "ok", total: 7_000_000, debts: 1_000_000, bills: 0, real: 6_000_000, months: 6 });
+  });
+  it("just below, at and above 1 and 3 months", () => {
+    expect(b(999_999).status).toBe("risk");
+    expect(b(1_000_000).status).toBe("attention");
+    expect(b(2_999_999).status).toBe("attention");
+    expect(b(3_000_000).status).toBe("ok");
+  });
+  it("uses the custom limits", () => {
+    const f = makeFacts({ avgMonthlyExpense: 1_000_000, bills: [], accounts: [{ name: "S", purpose: "spendable", balance: 3_000_000 }] });
+    expect(ind(f, { ...T, balGood: 4 }).balance.status).toBe("attention");
+    expect(ind(f, { ...T, balGood: 6, balRisk: 4 }).balance.status).toBe("risk");
+  });
+  it("zero or negative is At risk, with or without a monthly average and even with a 0-month limit", () => {
+    for (const avgMonthlyExpense of [1_000_000, null]) {
+      expect(b(5, { debts: 5, avgMonthlyExpense })).toMatchObject({ status: "risk", real: 0 });
+      expect(b(5, { debts: 9, avgMonthlyExpense })).toMatchObject({ status: "risk", real: -4 });
+    }
+    expect(ind(makeFacts({ debts: 999_000_000 }), { ...T, balRisk: 0 }).balance.status).toBe("risk");
+  });
+  it("no accounts, or a positive balance without an average, is no data with a reason", () => {
+    expect(b(0, { accounts: [], debts: 5 })).toEqual({ status: "no-data", reason: "No active accounts yet." });
+    expect(b(5, { avgMonthlyExpense: null })).toEqual({ status: "no-data", reason: "Needs one full month of expenses to average." });
+  });
+  const bills = [
+    { name: "Overdue", amount: 10, dueDate: "2026-12-01" },
+    { name: "Installment", amount: 200, dueDate: "2026-12-20", category: "Loan" },
+    { name: "Last day", amount: 3_000, dueDate: "2026-12-26", category: "Food" },
+    { name: "Later", amount: 40_000, dueDate: "2026-12-27" },
+  ];
+  const categories = [cat("Loan", true, true, 0, 0, 0, 0, true), cat("Food", true, false, 0, 0, 0, 0)];
+  it("subtracts bills due within the window, overdue included", () => {
+    expect(b(9_000_000, { bills, categories })).toMatchObject({ bills: 3_210, skippedBills: 0, real: 8_996_790 });
+  });
+  it("does not subtract an installment twice when debts are subtracted", () => {
+    expect(b(9_000_000, { bills, categories, debts: 1_000_000 })).toMatchObject({ bills: 3_010, skippedBills: 200, real: 7_996_990 });
+  });
+  it("unavailable debts stay unknown (null), and debt bills are then subtracted", () => {
+    expect(b(9_000_000, { bills, categories, debts: null })).toMatchObject({ status: "ok", debts: null, bills: 3_210, skippedBills: 0 });
+  });
+});
+
 describe("1. Savings rate = (income − expenses) ÷ income × 100, last 30 days", () => {
   const s = (exp: number) => ind(inc1m([MISC(exp)])).savings;
   it("normal case from the needs-attention sample", () => {

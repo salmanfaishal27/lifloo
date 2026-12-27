@@ -311,6 +311,10 @@ pre { background: var(--k-35); border: 1px solid var(--bd); border-radius: 12px;
 .ic .val small { font-size: 13px; font-weight: 500; color: var(--mu); letter-spacing: 0; }
 .ic .meta { font-size: 12px; color: var(--mu); }
 .ic .tgt { font-size: 12.5px; color: var(--h-e4e2d8); }
+.sumup { margin: 0; }
+.sumup dt { color: var(--mu); }
+.sumup dd { margin: 0; font-weight: 600; text-align: right; }
+.sumup .met:last-child { border-top: 1px solid var(--w-09); padding-top: 5px; margin-bottom: 0; }
 .bar.ok i { background: linear-gradient(90deg, #4fb98a, var(--h-7fe0b0)); }
 .mt { position: relative; padding-bottom: 20px; }
 .mt u { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--tx); text-decoration: none; border-radius: 2px; }

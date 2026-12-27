@@ -1,4 +1,5 @@
 import { accountBalance, activeAccounts } from "../finance";
+import { totalOutstandingDebt, type DebtWithProgress } from "../debts";
 import { addDays, diffDays, parseDate, toIso } from "../time";
 import type { Account, Bill, Budget, Category, Goal, HistoryMeta, Transaction } from "../types";
 import type { AccountFacts, BillFacts, CategoryFacts, HealthFacts, HealthPeriod } from "./types";
@@ -11,6 +12,9 @@ export interface HealthSource {
   budgets: readonly Budget[];
   bills: readonly Bill[];
   goals?: readonly Goal[];
+  /** Tanpa daftar ini, atau bila `modules.debts` false, sisa utang dianggap tidak diketahui. */
+  debts?: readonly Pick<DebtWithProgress, "principal" | "paid" | "settled">[];
+  modules?: { debts?: boolean };
   /** Snapshot berjendela: tanggal transaksi tertua yang sebenarnya (riwayat penuh) dipakai untuk historyDays & cakupan bulan. */
   history?: Pick<HistoryMeta, "firstTxDate">;
 }
@@ -95,6 +99,7 @@ export function buildHealthFacts(src: HealthSource, today: string): HealthFacts 
 
   return {
     today, historyDays, income30, avgMonthlyExpense, categories, accounts, bills,
+    debts: src.debts && src.modules?.debts !== false ? totalOutstandingDebt(src.debts) : null,
     counts: { transactions: txs.length, budgets: budgets.length, bills: unpaid.length, goals: (src.goals ?? []).filter((g) => g.status === "Active" && !!g.linkedAccountId).length },
     goalName: goal?.name ?? null,
   };

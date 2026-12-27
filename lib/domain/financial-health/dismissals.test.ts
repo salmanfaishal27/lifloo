@@ -35,7 +35,7 @@ describe("splitByDismissals", () => {
   const today = "2026-12-12";
   it("hides dismissed and active snoozes, keeps the order of the rest", () => {
     const { visible, hidden } = splitByDismissals(list, [{ key: "PROJECTION" }, { key: "EMERGENCY", until: "2026-12-13" }], today);
-    expect(visible.map((s) => s.key)).toEqual(["BUDGET_NEAR:Dining out", "BUDGET_PACE:Groceries", "TREND:Shopping"]);
+    expect(visible.map((s) => s.key)).toEqual(["BUDGET_NEAR:Dining out", "BUDGET_PACE:Groceries", "BALANCE_LOW", "TREND:Shopping"]);
     expect(hidden.map((s) => s.key)).toEqual(["PROJECTION", "EMERGENCY"]);
     expect(hidden[1].dismissal).toEqual({ key: "EMERGENCY", until: "2026-12-13" });
   });

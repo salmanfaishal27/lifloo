@@ -38,7 +38,8 @@ export interface AnalysisInput {
   categories: readonly Category[];
   budgets: readonly Budget[];
   bills: readonly Bill[];
-  debts: readonly DebtWithProgress[];
+  /** null = gagal dibaca (tidak diketahui, bukan nol). */
+  debts: readonly DebtWithProgress[] | null;
   thresholds?: Partial<FinancialHealthThresholds> | null;
 }
 export interface AnalysisFacts { text: string; chars: number; rows: number; truncated: boolean; limits: string[] }
@@ -98,6 +99,7 @@ function healthLines(r: HealthReport): string[] {
   if (i.emergency.status !== "no-data") out.push(`emergency fund: ${percent1(i.emergency.months).replace("%", "")} months of average spending [${i.emergency.status}]`);
   if (i.budget.status !== "no-data") out.push(`budget: ${i.budget.over.length} over, ${i.budget.near.length} near limit, ${i.budget.safe} safe of ${i.budget.total}; used ${pct1(i.budget.usedPct)} [${i.budget.status}]${i.budget.over.length ? ` over: ${i.budget.over.map((c) => sanitizeLabel(c.name)).join(", ")}` : ""}`);
   out.push(`cash vs unpaid bills due soon: spendable ${rpn(i.cash.spendable)}, bills due ${rpn(i.cash.billsDue)}, left after bills ${rpn(i.cash.left)} [${i.cash.status}]`);
+  if (i.balance.status !== "no-data") out.push(`total balance after ${i.balance.debts === null ? "bills due soon (debts not included)" : "debts and bills due soon"}: ${rpn(i.balance.real)}${i.balance.months === null ? "" : `, ${percent1(i.balance.months).replace("%", "")} months of average spending`} [${i.balance.status}]`);
   if (i.debt.status !== "no-data") out.push(`debt payments vs income: ${pct1(i.debt.pct)} [${i.debt.status}]`);
   if (i.essential.status !== "no-data") out.push(`essential spending share: ${pct1(i.essential.pct)} of income [${i.essential.status}]`);
   if (i.projection.status !== "no-data") out.push(`month-end projection: ${pct1(i.projection.pct)} of budget, projected ${rpn(i.projection.projected)} vs budget ${rpn(i.projection.budget)} [${i.projection.status}]`);
@@ -178,12 +180,13 @@ export function buildAnalysisFacts(i: AnalysisInput): AnalysisFacts {
   if (unpaid.length > MAX_LIST) out.push(`(+${unpaid.length - MAX_LIST} more not listed)`);
 
   // Utang + net worth.
-  const nw = computeNetWorth({ accounts: i.accounts, transactions: i.balanceTxs, debts: i.debts, today: i.today, months: 1 });
-  const activeDebts = i.debts.filter((d) => totalOutstandingDebt([d]) > 0);
+  const nw = computeNetWorth({ accounts: i.accounts, transactions: i.balanceTxs, debts: i.debts ?? [], today: i.today, months: 1 });
+  const activeDebts = (i.debts ?? []).filter((d) => totalOutstandingDebt([d]) > 0);
   if (activeDebts.length) {
     out.push("", `[DEBTS] count ${activeDebts.length}, total outstanding ${rpn(nw.debtsTotal)}; name | amount owed | paid | outstanding | monthly payment`);
     for (const d of activeDebts.slice(0, MAX_LIST)) out.push(`${sanitizeLabel(d.name)} | ${rpn(d.principal)} | ${rpn(d.paid)} | ${rpn(totalOutstandingDebt([d]))} | ${rpn(d.monthlyPayment ?? 0)}`);
-  } else out.push("", "[DEBTS] none recorded");
+  } else out.push("", i.debts ? "[DEBTS] none recorded" : "[DEBTS] could not be read");
+  if (!i.debts) limits.push("debts could not be read, so they are not subtracted anywhere");
   out.push("", `[NET_WORTH] accounts total ${rpn(nw.accountsTotal)} | debts outstanding ${rpn(nw.debtsTotal)} | net worth ${rpn(nw.netWorth)} (estimated assets are not included)`);
 
   out.push("", "[ACCOUNT_BALANCES] name | type | purpose | balance");
@@ -191,7 +194,7 @@ export function buildAnalysisFacts(i: AnalysisInput): AnalysisFacts {
 
   // Financial Health (fungsi domain yang ada). Akun dibasiskan ulang agar saldo benar untuk transaksi jendela baca.
   const rebased = i.accounts.map((a) => ({ ...a, openingBalance: accountBalance(a, i.balanceTxs) - accountBalance({ ...a, openingBalance: 0 }, i.txs) }));
-  const report = buildFinancialHealth({ accounts: rebased, transactions: i.txs.filter((t) => t.date <= i.today), categories: i.categories, budgets: i.budgets, bills: i.bills }, i.today, resolveThresholds(i.thresholds));
+  const report = buildFinancialHealth({ accounts: rebased, transactions: i.txs.filter((t) => t.date <= i.today), categories: i.categories, budgets: i.budgets, bills: i.bills, debts: i.debts ?? undefined }, i.today, resolveThresholds(i.thresholds));
   out.push("", "[FINANCIAL_HEALTH] results of LIFLOO's own rules (do not recompute)");
   for (const l of healthLines(report)) out.push(l);
 

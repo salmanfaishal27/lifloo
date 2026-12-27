@@ -67,6 +67,9 @@ export const SUGGESTION_RULES: readonly SuggestionRule[] = [
   R("DEBT_HIGH", "3 Medium (2 High if at risk)", "commitments", "Debt payments ÷ income > {debtWatch}%.",
     "Hold off on new installments until payments are below {watch}", "Debt and installment payments are {debt} a month, {pct} of your income.",
     "Every {step} of installments cleared frees about {free} of income."),
+  R("BALANCE_LOW", "3 Medium (2 High if at risk)", "budgets", "All balances − debts − bills due within {billDays} days < {balGood} months of average spending.",
+    "Build {gap} more to have {goal} after debts and bills", "All your accounts hold {total}. After {minus}, {real} is left{cov}.",
+    "Paying off a debt lowers your balance and the debt equally, so this only improves when you spend less than you earn."),
   R("EMERGENCY", "3 Medium (2 High if at risk)", "goals", "Emergency coverage < target months ({emTarget}).",
     "Build your emergency fund toward {next} months", "Your emergency fund covers {cov} of spending (target {target}) at an average {avg} a month.",
     "Setting aside {contrib} a month (10% of income) gets you to {next} months in about {n} months."),
@@ -160,6 +163,15 @@ export function computeSuggestions(f: HealthFacts, ind: Indicators, overall: Ove
       perDay: rpr(pj.gap / left), proj: rpr(pj.projected), budget: rp(pj.budget), pct: pc(pj.pct), gap: rpr(pj.gap),
       drivers: pj.drivers.map((d) => `${d.name} (+${rpr(d.over)})`).join(", ") || "none",
     }, pj.gap);
+  }
+  const bl = ind.balance;
+  if (bl.status === "attention" || bl.status === "risk") {
+    const goal = bl.avgMonthly ? Math.ceil(t.balGood * bl.avgMonthly) : 1;
+    push("BALANCE_LOW", "", bl.status === "risk" ? 2 : 3, {
+      gap: rp(goal - bl.real), goal: bl.avgMonthly ? `${t.balGood} months of spending` : "a positive balance", total: rp(bl.total), real: rp(bl.real),
+      minus: bl.debts === null ? `${rp(bl.bills)} in upcoming bills (debts not included)` : `${rp(bl.debts)} in debts and ${rp(bl.bills)} in upcoming bills`,
+      cov: bl.months !== null && bl.real > 0 ? `, about ${bl.months.toFixed(1)} months of average spending` : "",
+    }, goal - bl.real);
   }
   const em = ind.emergency;
   if (em.status === "attention" || em.status === "risk") {
