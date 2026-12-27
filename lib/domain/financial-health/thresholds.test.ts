@@ -11,7 +11,7 @@ const err = (patch: Partial<Record<ThresholdKey, unknown>>) => {
 describe("default thresholds (owner-approved)", () => {
   it("match the approved values", () => {
     expect(DEFAULT_THRESHOLDS).toMatchObject({
-      saveGood: 20, saveRisk: 5, emTarget: 6, emRisk: 1, budNear: 80, budPace: 110, projWatch: 100, projRisk: 125,
+      saveGood: 20, saveRisk: 5, emTarget: 6, emRisk: 1, balGood: 3, balRisk: 1, budNear: 80, budPace: 110, projWatch: 100, projRisk: 125,
       cashGood: 1.5, cashRisk: 1, debtWatch: 15, debtRisk: 35, essWatch: 60, essRisk: 75, trendPct: 25, trendMin: 100_000,
       minDays: 14, billDays: 14,
     });
@@ -46,6 +46,7 @@ describe("validateThresholds", () => {
     expect(err({ saveRisk: 20 }).saveRisk).toMatch(/lower than the on-track rate \(20%\)/);
     expect(err({ saveRisk: 25 }).saveRisk).toBeDefined();
     expect(err({ emRisk: 6 }).emRisk).toMatch(/lower than the target \(6 months\)/);
+    expect(err({ balRisk: 3 }).balRisk).toMatch(/on-track level \(3 months\)/);
     expect(err({ debtWatch: 35 }).debtWatch).toMatch(/at-risk level \(35%\)/);
     expect(err({ essWatch: 75 }).essWatch).toMatch(/at-risk level \(75%\)/);
     expect(err({ cashRisk: 1.5 }).cashRisk).toMatch(/on-track level \(1.5×\)/);
@@ -80,6 +81,13 @@ describe("resolveThresholds", () => {
   it("fills missing keys with defaults", () => {
     expect(resolveThresholds({ saveGood: 30 })).toEqual({ ...DEFAULT_THRESHOLDS, saveGood: 30 });
     expect(resolveThresholds(null)).toEqual({ ...DEFAULT_THRESHOLDS });
+  });
+  it("settings saved before the total balance limits existed keep the owner's values and can be saved again", () => {
+    const old: Partial<typeof DEFAULT_THRESHOLDS> = { ...DEFAULT_THRESHOLDS, saveGood: 30, emTarget: 9 };
+    delete (old as Record<string, unknown>).balGood; delete (old as Record<string, unknown>).balRisk;
+    const loaded = resolveThresholds(old);
+    expect(loaded).toEqual({ ...DEFAULT_THRESHOLDS, saveGood: 30, emTarget: 9 });
+    expect(validateThresholds(Object.fromEntries(THRESHOLD_KEYS.map((k) => [k, String(loaded[k])])))).toEqual({ ok: true, value: loaded });
   });
   it("falls back to full defaults when the stored value is invalid", () => {
     expect(resolveThresholds({ saveGood: 3, saveRisk: 9 })).toEqual({ ...DEFAULT_THRESHOLDS });

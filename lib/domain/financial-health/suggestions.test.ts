@@ -17,10 +17,10 @@ const inc = (cats: ReturnType<typeof cat>[], over: Partial<HealthFacts> = {}) =>
   makeFacts({ income30: 1_000_000, categories: cats, bills: [], accounts: [{ name: "S", purpose: "spendable", balance: 5_000_000 }, { name: "EF", purpose: "emergency", balance: 99_000_000 }], ...over });
 
 describe("rule registry", () => {
-  it("has the 16 specified rules, in the specified order", () => {
+  it("has the 17 specified rules, in the specified order", () => {
     expect(SUGGESTION_RULES.map((r) => r.id)).toEqual([
       "BILL_OVERDUE", "CASH_SHORT", "NO_INCOME", "FEW_DAYS", "OVERSPEND", "BUDGET_OVER", "BUDGET_NEAR", "BUDGET_FIXED",
-      "BUDGET_PACE", "PROJECTION", "SAVINGS_LOW", "DEBT_HIGH", "EMERGENCY", "ESSENTIAL", "TREND", "ALL_GOOD",
+      "BUDGET_PACE", "PROJECTION", "SAVINGS_LOW", "DEBT_HIGH", "BALANCE_LOW", "EMERGENCY", "ESSENTIAL", "TREND", "ALL_GOOD",
     ]);
   });
   it("every rule has a trigger, title, reason, impact and a target screen", () => {
@@ -79,9 +79,9 @@ describe("NO_INCOME and FEW_DAYS (1 Critical, data gaps)", () => {
     expect(s.title).toBe("Record your income to complete this picture");
     expect(s.impact).toBe("Unlocks 3 more indicators and an overall status.");
   });
-  it("no income: still gets budget, projection and emergency suggestions, but no savings/debt/essential/trend/all-good", () => {
+  it("no income: still gets budget, projection, total balance and emergency suggestions, but no savings/debt/essential/trend/all-good", () => {
     const list = ids(sg(noIncome()));
-    expect(list).toEqual(["NO_INCOME", "BUDGET_NEAR", "BUDGET_PACE", "PROJECTION", "EMERGENCY"]);
+    expect(list).toEqual(["NO_INCOME", "BUDGET_NEAR", "BUDGET_PACE", "PROJECTION", "BALANCE_LOW", "EMERGENCY"]);
   });
   it("FEW_DAYS: counts the days still needed and the earliest date", () => {
     const s = find(sg(notEnoughData()), "FEW_DAYS");
@@ -311,7 +311,7 @@ describe("ALL_GOOD (4 Low)", () => {
     const list = sg(healthy());
     expect(ids(list)).toEqual(["ALL_GOOD"]);
     expect(list[0]).toMatchObject({ priority: 4, target: "settings", title: "No action needed right now" });
-    expect(list[0].why).toBe("All 7 scored indicators are within your thresholds.");
+    expect(list[0].why).toBe("All 8 scored indicators are within your thresholds.");
   });
   it("is absent whenever any other suggestion applies, and when data is incomplete", () => {
     expect(ids(sg(needsAttention()))).not.toContain("ALL_GOOD");
@@ -320,17 +320,35 @@ describe("ALL_GOOD (4 Low)", () => {
   });
 });
 
+describe("BALANCE_LOW (3 Medium, 2 High if at risk)", () => {
+  it("states what is left after debts and bills, and the gap to the target", () => {
+    const s = find(sg(needsAttention()), "BALANCE_LOW"); // 33,080,000 − 536,000 = 32,544,000; target 3 × 15,100,000
+    expect(s).toMatchObject({ priority: 3, target: "budgets", amount: 12_756_000 });
+    expect(s.title).toBe("Build Rp 12,756,000 more to have 3 months of spending after debts and bills");
+    expect(s.why).toBe("All your accounts hold Rp 33,080,000. After Rp 0 in debts and Rp 536,000 in upcoming bills, Rp 32,544,000 is left, about 2.2 months of average spending.");
+  });
+  it("is High when nothing is left, also without a monthly average", () => {
+    const s = find(sg(makeFacts({ debts: 40_000_000, avgMonthlyExpense: null })), "BALANCE_LOW");
+    expect(s).toMatchObject({ priority: 2, amount: 7_456_001 });
+    expect(s.title).toBe("Build Rp 7,456,001 more to have a positive balance after debts and bills");
+    expect(s.why).toContain("−Rp 7,456,000 is left.");
+  });
+  it("says so when debts are not included", () => {
+    expect(find(sg(makeFacts({ debts: null })), "BALANCE_LOW").why).toContain("(debts not included)");
+  });
+});
+
 describe("ordering", () => {
   it("needs-attention sample: priority 3 rules in rule order, then the Low trend", () => {
     expect(sg(needsAttention()).map((s) => s.key)).toEqual([
-      "BUDGET_NEAR:Dining out", "BUDGET_PACE:Groceries", "PROJECTION", "EMERGENCY", "TREND:Shopping",
+      "BUDGET_NEAR:Dining out", "BUDGET_PACE:Groceries", "PROJECTION", "BALANCE_LOW", "EMERGENCY", "TREND:Shopping",
     ]);
   });
   it("at-risk sample: Critical, then High, then Medium, in rule order", () => {
     const list = sg(atRisk());
     expect(list.map((s) => `${s.priority}:${s.id}`)).toEqual([
       "1:BILL_OVERDUE", "1:CASH_SHORT", "1:OVERSPEND",
-      "2:BUDGET_OVER", "2:BUDGET_OVER", "2:BUDGET_OVER", "2:PROJECTION", "2:DEBT_HIGH", "2:EMERGENCY", "2:ESSENTIAL",
+      "2:BUDGET_OVER", "2:BUDGET_OVER", "2:BUDGET_OVER", "2:PROJECTION", "2:DEBT_HIGH", "2:BALANCE_LOW", "2:EMERGENCY", "2:ESSENTIAL",
       "3:BUDGET_NEAR", "3:BUDGET_FIXED", "3:BUDGET_PACE", "3:BUDGET_PACE",
     ]);
   });

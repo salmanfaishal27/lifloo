@@ -73,6 +73,15 @@ describe("buildAnalysisFacts", () => {
     expect(g.text).toContain("[FINANCIAL_HEALTH]");
     expect(g.text).toMatch(/overall: (Healthy|Needs attention|At risk|Not enough data yet)/);
   });
+  it("debts that could not be read are reported, never shown as none", () => {
+    const low = (debts: AnalysisInput["debts"]) => buildAnalysisFacts(base(txs, { accounts: [{ ...acc, openingBalance: -90_000_000 }], debts }));
+    expect(low([]).text).toMatch(/total balance after debts and bills due soon: .*\[risk\]/);
+    const g = low(null);
+    expect(g.text).toContain("[DEBTS] could not be read");
+    expect(g.text).not.toContain("none recorded");
+    expect(g.text).toContain("total balance after bills due soon (debts not included)");
+    expect(g.limits.join()).toContain("debts could not be read");
+  });
   it("empty data does not crash and reports limits", () => {
     const e = buildAnalysisFacts(base([]));
     expect(e.text).toContain("income | Rp 0 | Rp 0 | no change");

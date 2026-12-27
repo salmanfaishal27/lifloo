@@ -42,13 +42,15 @@ export interface HealthFacts {
   accounts: AccountFacts[];
   /** Tagihan yang belum dibayar. */
   bills: BillFacts[];
+  /** Sisa seluruh utang; null bila modul utang tidak tersedia (tidak diketahui, bukan nol). */
+  debts: number | null;
   counts: { transactions: number; budgets: number; bills: number; goals: number };
   goalName?: string | null;
 }
 
 export type IndicatorStatus = "ok" | "attention" | "risk" | "no-data";
-export type IndicatorKey = "savings" | "emergency" | "budget" | "cash" | "debt" | "essential" | "projection";
-export const SCORED_KEYS: readonly IndicatorKey[] = ["savings", "emergency", "budget", "cash", "debt", "essential", "projection"];
+export type IndicatorKey = "savings" | "emergency" | "budget" | "cash" | "balance" | "debt" | "essential" | "projection";
+export const SCORED_KEYS: readonly IndicatorKey[] = ["savings", "emergency", "budget", "cash", "balance", "debt", "essential", "projection"];
 
 export interface NoData { status: "no-data"; reason: string }
 
@@ -95,6 +97,21 @@ export interface CashIndicator {
   laterTotal: number;
   horizon: string;
 }
+export interface BalanceIndicator {
+  /** Saldo semua akun aktif. */
+  total: number;
+  /** Sisa utang; null bila modul utang tidak tersedia. */
+  debts: number | null;
+  /** Tagihan jatuh tempo yang dikurangkan (tanpa tagihan kategori utang bila `debts` > 0). */
+  bills: number;
+  /** Tagihan kategori utang yang dilewati agar cicilan tidak dihitung dua kali. */
+  skippedBills: number;
+  /** total − debts − bills. */
+  real: number;
+  /** real ÷ rata-rata pengeluaran bulanan; null bila belum ada rata-rata (hanya saat real <= 0). */
+  months: number | null;
+  avgMonthly: number | null;
+}
 export interface DebtIndicator { pct: number; debt: number; income: number }
 export interface EssentialIndicator { pct: number; essential: number; discretionary: number; total: number; income: number; top: { name: string; amount: number }[] }
 export interface ProjectionIndicator { pct: number; projected: number; budget: number; gap: number; drivers: { name: string; over: number }[] }
@@ -109,6 +126,7 @@ export interface Indicators {
   budget: Scored<BudgetIndicator>;
   /** Selalu dinilai (juga saat data belum cukup). */
   cash: { status: Exclude<IndicatorStatus, "no-data"> } & CashIndicator;
+  balance: Scored<BalanceIndicator>;
   debt: Scored<DebtIndicator>;
   essential: Scored<EssentialIndicator>;
   projection: Scored<ProjectionIndicator>;
@@ -133,7 +151,7 @@ export interface Overall {
 
 export type SuggestionRuleId =
   | "BILL_OVERDUE" | "CASH_SHORT" | "NO_INCOME" | "FEW_DAYS" | "OVERSPEND" | "BUDGET_OVER" | "BUDGET_NEAR"
-  | "BUDGET_FIXED" | "BUDGET_PACE" | "PROJECTION" | "SAVINGS_LOW" | "DEBT_HIGH" | "EMERGENCY" | "ESSENTIAL"
+  | "BUDGET_FIXED" | "BUDGET_PACE" | "PROJECTION" | "SAVINGS_LOW" | "DEBT_HIGH" | "BALANCE_LOW" | "EMERGENCY" | "ESSENTIAL"
   | "TREND" | "ALL_GOOD";
 export type SuggestionPriority = 1 | 2 | 3 | 4;
 export type SuggestionTarget = "commitments" | "accounts" | "transactions" | "budgets" | "categories" | "goals" | "settings";

@@ -123,7 +123,7 @@ function Ladder({ report }: { report: HealthReport }) {
         </li>
       </ol>
       <p className="sub" style={{ marginTop: 10 }}>
-        {ready ? "Seven indicators are scored. The spending trend is shown for information and never changes the label." : "With too little data, no label is given. Nothing is guessed."}{" "}
+        {ready ? "Eight indicators are scored. The spending trend is shown for information and never changes the label." : "With too little data, no label is given. Nothing is guessed."}{" "}
         Thresholds are common rules of thumb, not standards, and you can change them in <Link prefetch={false} href="/settings?tab=health">Settings</Link>.
       </p>
     </section>

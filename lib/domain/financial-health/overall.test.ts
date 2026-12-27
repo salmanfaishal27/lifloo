@@ -10,12 +10,12 @@ describe("overall label (checked top to bottom, first match wins)", () => {
   it("Healthy: every scored indicator is OK (scenario: healthy)", () => {
     const r = ev(healthy());
     expect(r.overall).toMatchObject({ key: "healthy", label: "Healthy", critical: [], flagged: [] });
-    expect(r.overall.scored).toHaveLength(7);
+    expect(r.overall.scored).toHaveLength(8);
   });
   it("Needs attention: no critical rule, some indicators outside threshold (scenario: needs-attention)", () => {
     const r = ev(needsAttention());
     expect(r.overall).toMatchObject({ key: "attention", label: "Needs attention", critical: [] });
-    expect(r.overall.flagged).toEqual(["emergency", "budget", "projection"]);
+    expect(r.overall.flagged).toEqual(["emergency", "budget", "balance", "projection"]);
   });
   it("At risk: critical rules trigger (scenario: at-risk)", () => {
     const r = ev(atRisk());
@@ -52,6 +52,11 @@ describe("overall label (checked top to bottom, first match wins)", () => {
       expect(r.indicators.emergency.status).toBe("risk");
       expect(r.overall.key).toBe("attention");
       expect(r.overall.critical).toEqual([]);
+    });
+    it("a total balance at risk alone is only Needs attention, never At risk", () => {
+      const r = ev({ ...healthy(), debts: 200_000_000 });
+      expect(r.indicators.balance.status).toBe("risk");
+      expect(r.overall).toMatchObject({ key: "attention", flagged: ["balance"], critical: [] });
     });
     it("high debt or essential share at risk level alone is only Needs attention", () => {
       const f = healthy();
@@ -121,6 +126,6 @@ describe("overall label (checked top to bottom, first match wins)", () => {
   it("custom thresholds change the label", () => {
     const f = needsAttention();
     expect(ev(f).overall.key).toBe("attention");
-    expect(ev(f, { ...T, emTarget: 1.5, emRisk: 1, projWatch: 120, projRisk: 130, budNear: 95, budPace: 250 }).overall.key).toBe("healthy");
+    expect(ev(f, { ...T, emTarget: 1.5, emRisk: 1, balGood: 2, projWatch: 120, projRisk: 130, budNear: 95, budPace: 250 }).overall.key).toBe("healthy");
   });
 });

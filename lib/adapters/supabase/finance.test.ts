@@ -185,6 +185,17 @@ describe("Supabase settings store", () => {
     h.fake!.tbl("app_settings")[0].value = { saveGood: -5, junk: true };
     expect((await s.get()).financeHealth).toEqual(DEFAULT_THRESHOLDS);
   });
+  it("a row saved without the total balance limits loads with defaults and saves again", async () => {
+    const h = makeSupabase();
+    const s = createSupabaseSettings(h.fake!.client);
+    await s.update({ financeHealth: { ...DEFAULT_THRESHOLDS, saveGood: 30 } });
+    const row = h.fake!.tbl("app_settings")[0];
+    row.value = Object.fromEntries(Object.entries(row.value as object).filter(([k]) => k !== "balGood" && k !== "balRisk"));
+    const loaded = (await s.get()).financeHealth!;
+    expect(loaded).toEqual({ ...DEFAULT_THRESHOLDS, saveGood: 30 });
+    await s.update({ financeHealth: { ...loaded, balGood: 4 } });
+    expect((await s.get()).financeHealth).toEqual({ ...DEFAULT_THRESHOLDS, saveGood: 30, balGood: 4 });
+  });
   it("a failing save is an error (never silently ignored)", async () => {
     const h = makeSupabase({ failOn: { "app_settings.update": { code: "42501", message: "permission denied for table app_settings" } } });
     const s = createSupabaseSettings(h.fake!.client);
