@@ -181,6 +181,17 @@ select.in { appearance: auto; }
 .li .t { font-size: 13.5px; overflow-wrap: anywhere; }
 .li .s { font-size: 12px; color: var(--mu); }
 .li.done .t { text-decoration: line-through; color: var(--mu); }
+.amt { text-align: right; }
+.amt b { font-size: 14px; white-space: nowrap; }
+/* Ponsel: judul baris daftar mendapat minimal 130px; isi di kanannya turun ke baris berikut (rata kanan), bukan menjepit judul. */
+@media (max-width: 640px) {
+  .li:has(> .grow) { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
+  .li > .grow { flex-basis: 130px; }
+  /* Transaksi: judul selebar baris, lalu nominal di kiri dan tombol di kanan. 44px = ikon 34 + gap 10. Judul penuh ada di dialog Edit. */
+  .tx > .grow { flex-basis: calc(100% - 44px); }
+  .tx .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .tx > .amt { flex: 1; min-width: 0; text-align: left; }
+}
 .cb { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--h-a5a398); background: none; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--h-10231a); padding: 0; }
 .cb[data-on] { background: var(--ok); border-color: var(--ok); }
 .hit { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; background: none; border: 0; padding: 0; }
