@@ -5,6 +5,7 @@ import { Alert, Empty, Stat, Widget } from "@/components/ui/blocks";
 import { Icon } from "@/components/ui/icon";
 import { Metric } from "@/components/ui/metric";
 import { useApp } from "@/components/providers/app-provider";
+import { LoanNote, SharedRow } from "@/components/features/finance/loan-note";
 import { useToast } from "@/components/providers/toast";
 import {
   buildReview, formatDate, monthLabel, monthOf, reviewPeriod, rp, shiftReviewPeriod, type Delta, type Review, type ReviewInput, type ReviewKind, type ReviewPeriod,
@@ -104,7 +105,7 @@ export function ReviewView() {
             ) : NA(review.habits.reason)}
           </Section>
 
-          <Section title="Money" sub={`${rangeText(review, f)} · source: Transactions, budgets, bills · transfers not counted`}>
+          <Section title="Money" sub={`${rangeText(review, f)} · source: Transactions, budgets, bills · transfers and loans not counted`}>
             {review.money.available ? (
               <>
                 <div className="stats" style={{ marginBottom: 8 }}>
@@ -117,11 +118,13 @@ export function ReviewView() {
                   <span className="sub">Expenses: <Change d={review.money.expenseDelta} /></span>
                   {!review.money.prev.available && <span className="sub">Previous period is outside the loaded transaction window.</span>}
                 </div>
+                <LoanNote x={{ ...review.money.loans, shared: 0 }} />
                 {review.money.topCategories.length ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                     {review.money.topCategories.map((c) => <Metric key={c.category} label={`${c.category} (${rp(c.amount)}${review.money.available && review.money.prev.available ? `, before: ${rp(c.prevAmount)}` : ""})`} value={`${c.sharePct}%`} pct={c.sharePct} />)}
                   </div>
                 ) : <Empty>No expenses in this period.</Empty>}
+                <SharedRow shared={review.money.loans.shared} />
                 <div className="lbl" style={{ margin: "12px 0 4px" }}>Budgets · {monthLabel(review.money.budgetMonth)}</div>
                 {review.money.budgets === null ? <p className="sub">{"n/a — outside the loaded window"}</p>
                   : review.money.budgets.length === 0 ? <p className="sub">No budgets set for this month.</p>

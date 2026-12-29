@@ -36,13 +36,18 @@ const MONTHLY: Row[] = [
   [25, "expense", 445_000, "a1", "", "Food & Drink", "Groceries", "Weekly groceries"],
   [27, "expense", 165_000, "a1", "", "Transport", "Fuel", "Scooter fuel"],
 ];
-const FIXED = new Set(["Monthly salary", "Room rent", "Phone installment", "Home internet"]);
+/** Sekali saja, per bulan (0 = tertua, 3 = bulan ini): contoh pinjaman, cicilan pengembaliannya, dan patungan yang diganti. */
+const ONCE: Record<number, Row[]> = {
+  2: [[13, "expense", 500_000, "a1", "", "Loans given", "", "Loan to Friend A"]],
+  3: [[1, "income", 200_000, "a1", "", "Loans repaid", "", "Partial repayment from Friend A"], [2, "income", 40_000, "a3", "", "Shared costs repaid", "", "Friend B's share of the team lunch"]],
+};
+const FIXED = new Set(["Monthly salary", "Room rent", "Phone installment", "Home internet", ...Object.values(ONCE).flat().map((r) => r[7])]);
 
 function transactions(today: string): Transaction[] {
   const months = [monthOf(today)];
   while (months.length < 4) months.unshift(prevMonth(months[0]));
   let n = 0;
-  return months.flatMap((m, mi) => MONTHLY.map(([day, kind, base, accountId, to, category, subcategory, note], i): Transaction => {
+  return months.flatMap((m, mi) => [...MONTHLY, ...(ONCE[mi] ?? [])].map(([day, kind, base, accountId, to, category, subcategory, note], i): Transaction => {
     // Variasi kecil yang tetap (bukan acak): server dan browser harus menghasilkan angka yang sama.
     const factor = kind === "transfer" || FIXED.has(note) ? 100 : 88 + ((i * 7 + mi * 5) % 25);
     return { id: `t${++n}`, date: `${m}-${String(day).padStart(2, "0")}`, kind, amount: Math.round((base * factor) / 100_000) * 1000, accountId, toAccountId: to || undefined, category, subcategory, note, ...(note === "Phone installment" ? { debtId: "d1" } : note === "Emergency fund deposit" ? { savingsGoalId: "s1" } : {}) };
@@ -64,7 +69,8 @@ export function createShowcaseSeed(today: string): Snapshot {
   return {
     ...s,
     transactions: txs,
-    categories: [...s.categories, { name: UNCATEGORIZED, kind: "expense", subcategories: [], essential: false, fixed: false, debt: false }],
+    categories: [...s.categories, ...([[UNCATEGORIZED, "expense"], ["Loans given", "expense"], ["Loans repaid", "income"], ["Shared costs repaid", "income"]] as const)
+      .map(([name, kind]) => ({ name, kind, subcategories: [], essential: false, fixed: false, debt: false }))],
     bills: s.bills.map((b) => (b.name.startsWith("Phone installment") ? { ...b, name: "Laptop installment (1/12)", amount: 650_000 } : b)),
     debts: [
       { id: "d1", name: "Phone installment", principal: 8_700_000, monthlyPayment: 725_000, installmentCount: 12, dueDay: 10, startDate: txs[0].date, settled: false, paid: sum((t) => t.debtId === "d1") },

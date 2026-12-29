@@ -125,7 +125,7 @@ describe("mapping and totals", () => {
     expect(t.rows.map((r) => r[6])).toEqual([5_550_000, 330_000]);
   });
   it("transaction totals", () => {
-    expect(transactionTotals(txs)).toEqual({ income: 5_000_000, expense: 170_000, transferCount: 1, count: 4, firstDate: "2022-03-01", lastDate: "2026-12-01" });
+    expect(transactionTotals(txs)).toEqual({ income: 5_000_000, expense: 170_000, loans: { given: 0, repaid: 0, shared: 0 }, transferCount: 1, count: 4, firstDate: "2022-03-01", lastDate: "2026-12-01" });
   });
   it("scopes pick the right datasets; unconnected modules are named, not exported", () => {
     expect(buildTables(data, { kind: "range", from: "2022-03-01" }).map((t) => t.key)).toEqual(["transactions"]);

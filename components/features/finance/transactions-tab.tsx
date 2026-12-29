@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Empty, Stat } from "@/components/ui/blocks";
 import { useApp } from "@/components/providers/app-provider";
-import { addDays, monthLabel, monthOf, prevMonth, rp, type Transaction } from "@/lib/domain";
+import { addDays, loanTotals, monthLabel, monthOf, prevMonth, rp, sumByKind, type Transaction } from "@/lib/domain";
 import { userMessage } from "@/lib/repositories/errors";
+import { LoanNote } from "./loan-note";
 import { TxRow } from "./tx-row";
 
 export interface TxFilters { p: string; a: string; t: string; c: string; q: string }
@@ -72,8 +73,8 @@ export function TransactionsTab({ f, setF, head }: { f: TxFilters; setF: Dispatc
     .filter((t) => (needsApi || f.p === "semua" || monthOf(t.date) === f.p) && (!f.a || t.accountId === f.a || t.toAccountId === f.a) && (!f.t || t.kind === f.t) && (!f.c || t.category === f.c)
       && (!f.q || (t.note + t.category + t.subcategory).toLowerCase().includes(f.q.toLowerCase())))
     .sort((a, b) => b.date.localeCompare(a.date)), [src, needsApi, f]);
-  const i = l.filter((t) => t.kind === "income").reduce((a, t) => a + t.amount, 0);
-  const e = l.filter((t) => t.kind === "expense").reduce((a, t) => a + t.amount, 0);
+  const i = sumByKind(l, "income");
+  const e = sumByKind(l, "expense");
   const partial = needsApi && cursor !== null;
   const loadedOnly = needsApi ? (partial ? "Loaded so far" : "Filtered results") : "Filtered results";
 
@@ -109,6 +110,7 @@ export function TransactionsTab({ f, setF, head }: { f: TxFilters; setF: Dispatc
       <div className="stats" style={{ marginBottom: 12 }}>
         <Stat label={loadedOnly} value={state === "loading" ? "Loading…" : `${l.length} ${l.length === 1 ? "transaction" : "transactions"}${partial ? "+" : ""}`} /><Stat label="Income" value={rp(i)} /><Stat label="Expenses" value={rp(e)} />
       </div>
+      <LoanNote x={loanTotals(l)} />
       <section className="w" aria-label="Transaction list" aria-busy={state === "loading" || state === "more"}>
         <div className="list">
           {l.map((t) => <TxRow key={t.id} t={t} />)}

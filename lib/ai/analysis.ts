@@ -4,7 +4,7 @@
  * accountBalance, billStatus) dan tidak menghitung ulang aturannya.
  */
 import { totalOutstandingDebt, type DebtWithProgress } from "../domain/debts";
-import { accountBalance, activeAccounts, billStatus } from "../domain/finance";
+import { accountBalance, activeAccounts, billStatus, loanTotals, moneyRole, sumByKind } from "../domain/finance";
 import { buildFinancialHealth, resolveThresholds, type FinancialHealthThresholds, type HealthReport } from "../domain/financial-health";
 import { computeNetWorth } from "../domain/networth";
 import { diffDays, prevMonth } from "../domain/time";
@@ -68,17 +68,12 @@ export function monthKeysBack(month: string, n: number): string[] {
 
 interface Totals { inc: number; exp: number }
 function totalsFor(txs: readonly Transaction[], from: string, to: string): Totals {
-  const t = { inc: 0, exp: 0 };
-  for (const x of txs) {
-    if (x.kind === "transfer" || x.date < from || x.date > to) continue;
-    if (x.kind === "income") t.inc += x.amount; else t.exp += x.amount;
-  }
-  return t;
+  return { inc: sumByKind(txs, "income", [from, to]), exp: sumByKind(txs, "expense", [from, to]) };
 }
 function expenseByCategory(txs: readonly Transaction[], from: string, to: string): Map<string, number> {
   const m = new Map<string, number>();
   for (const x of txs) {
-    if (x.kind !== "expense" || x.date < from || x.date > to) continue;
+    if (moneyRole(x) !== "expense" || x.date < from || x.date > to) continue;
     const k = sanitizeLabel(x.category || "Uncategorized");
     m.set(k, (m.get(k) ?? 0) + x.amount);
   }
@@ -130,7 +125,7 @@ export function buildAnalysisFacts(i: AnalysisInput): AnalysisFacts {
 
   const out: string[] = [];
   out.push(`CURRENCY: rupiah, already formatted as Rp with dot thousands separators | TIMEZONE: ${sanitizeLabel(i.timezone, 40)} | TODAY: ${i.today} | PERIOD MODE: ${i.period}`);
-  out.push("All figures below were computed by code from the owner's records. Transfers between accounts are excluded from income and expense.");
+  out.push("All figures below were computed by code from the owner's records. Transfers between accounts and loans (given or repaid) are excluded from income and expense. Shared costs repaid by others are not income; they are already subtracted from expense.");
 
   out.push("", `[COMPARISON] current = ${curLabel}; previous = ${prevLabel}`);
   out.push("metric | current | previous | change");
@@ -139,9 +134,14 @@ export function buildAnalysisFacts(i: AnalysisInput): AnalysisFacts {
   out.push(`expense | ${rpn(cur.exp)} | ${rpn(prev.exp)} | ${fmtChange(cur.exp, prev.exp)}`);
   out.push(`net (income - expense) | ${rpn(cur.inc - cur.exp)} | ${rpn(prev.inc - prev.exp)} | ${rpn(cur.inc - cur.exp - (prev.inc - prev.exp))} absolute difference`);
   out.push(`savings rate | ${sr(cur)} | ${sr(prev)} |`);
+  const cl = loanTotals(i.txs, [curFrom, curTo]), pl = loanTotals(i.txs, [prevFrom, prevTo]);
+  for (const [label, k] of [["loans given (not counted above)", "given"], ["loans repaid (not counted above)", "repaid"], ["shared costs repaid (already subtracted from expense, not from any category)", "shared"]] as const) {
+    if (cl[k] || pl[k]) out.push(`${label} | ${rpn(cl[k])} | ${rpn(pl[k])} | ${fmtChange(cl[k], pl[k])}`);
+  }
   if (!q) out.push(`NOTE: the current month is only ${daysElapsed} of ${daysInMonth} days old, so compare totals with that in mind; the previous month is complete.`);
-  if (prev.inc === 0 && prev.exp === 0) limits.push("no records in the comparison period");
-  if (cur.inc === 0 && cur.exp === 0) limits.push("no records in the current period");
+  const none = (from: string, to: string) => !i.txs.some((t) => t.kind !== "transfer" && t.date >= from && t.date <= to);
+  if (none(prevFrom, prevTo)) limits.push("no records in the comparison period");
+  if (none(curFrom, curTo)) limits.push("no records in the current period");
 
   // Tren.
   const months = monthKeysBack(nowMonth, ANALYSIS_TREND_MONTHS[i.period]);
@@ -201,7 +201,7 @@ export function buildAnalysisFacts(i: AnalysisInput): AnalysisFacts {
   // Transaksi terbesar (hanya with_notes).
   let rows = 0;
   if (i.scope === "with_notes") {
-    const big = i.txs.filter((t) => t.kind === "expense" && t.date >= curFrom && t.date <= curTo).sort((a, b) => b.amount - a.amount || b.date.localeCompare(a.date)).slice(0, TOP_TX);
+    const big = i.txs.filter((t) => moneyRole(t) === "expense" && t.date >= curFrom && t.date <= curTo).sort((a, b) => b.amount - a.amount || b.date.localeCompare(a.date)).slice(0, TOP_TX);
     const names2 = new Map(i.accounts.map((a) => [a.id, sanitizeLabel(a.name)]));
     out.push("", "[LARGEST_EXPENSES_CURRENT_PERIOD] date | amount | category | account | note");
     if (!big.length) out.push("(none)");

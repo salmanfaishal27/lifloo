@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useMemo, type ReactNode } from "react";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { useApp } from "@/components/providers/app-provider";
+import { LoanNote } from "@/components/features/finance/loan-note";
 import {
-  budgetPercent, computeNetWorth, dueLabel, hasCheckin, isScheduled, monthRange, rp, spentInCategory, sumByKind, totalBalance,
+  budgetPercent, computeNetWorth, dueLabel, hasCheckin, isScheduled, loanTotals, monthRange, rp, spentInCategory, sumByKind, totalBalance,
 } from "@/lib/domain";
 
 /** Ring gauge; `total` 0 = belum ada data, tampil "–" (bukan 0% palsu). */
@@ -85,6 +86,7 @@ export function OverviewTiles({ inbox }: { inbox: boolean }) {
           </Tile>
         )}
       </div>
+      <LoanNote x={loanTotals(data.transactions, range)} />
     </>
   );
 }

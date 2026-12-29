@@ -52,6 +52,9 @@ export function buildSummary(data: ExportData, scope: ExportScope, tables: reado
   kv("Transactions: count", tot.count);
   kv("Transactions: total income (IDR)", tot.income);
   kv("Transactions: total expense (IDR)", tot.expense);
+  if (tot.loans.given) kv("Transactions: loans given, not in total expense (IDR)", tot.loans.given);
+  if (tot.loans.repaid) kv("Transactions: loans repaid, not in total income (IDR)", tot.loans.repaid);
+  if (tot.loans.shared) kv("Transactions: shared costs repaid, already taken off total expense (IDR)", tot.loans.shared);
   kv("Transactions: transfers (count)", tot.transferCount);
   kv("Currency", "IDR (whole rupiah, numbers)");
   for (const t of tables) kv(`Rows: ${t.title}`, t.rows.length);

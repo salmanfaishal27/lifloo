@@ -41,7 +41,8 @@ export function computeIndicators(f: HealthFacts, t: T): Indicators {
   const needDays = `Needs ${t.minDays} days of records (${f.historyDays} so far).`;
   const needIncome = "Needs income recorded in the last 30 days.";
   const cats = f.categories;
-  const expenses30 = cats.reduce((s, c) => s + c.r30, 0);
+  const spent30 = cats.reduce((s, c) => s + c.r30, 0);
+  const expenses30 = spent30 - f.loans30.shared;
   const budgeted = cats.filter((c) => c.budget > 0).map((c) => categoryBudgetState(c, f, p, t));
 
   // 1. Savings rate
@@ -52,7 +53,7 @@ export function computeIndicators(f: HealthFacts, t: T): Indicators {
     const saved = income - expenses30;
     const rate = percentOf(saved, income);
     const status = rate >= t.saveGood ? "ok" : rate >= t.saveRisk ? "attention" : "risk";
-    savings = { status, rate, income, expenses: expenses30, saved };
+    savings = { status, rate, income, expenses: expenses30, saved, loans: f.loans30 };
   }
 
   // 2. Emergency fund coverage
@@ -134,7 +135,7 @@ export function computeIndicators(f: HealthFacts, t: T): Indicators {
     const pct = percentOf(e, income);
     essential = {
       status: pct <= t.essWatch ? "ok" : pct <= t.essRisk ? "attention" : "risk",
-      pct, essential: e, discretionary: expenses30 - e, total: expenses30, income,
+      pct, essential: e, discretionary: spent30 - e, total: spent30, shared: f.loans30.shared, income,
       top: cats.filter((c) => c.essential).sort((a, b) => b.r30 - a.r30).slice(0, 2).map((c) => ({ name: c.name, amount: c.r30 })),
     };
   }

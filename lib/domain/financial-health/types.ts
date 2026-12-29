@@ -1,3 +1,4 @@
+import type { LoanTotals } from "../finance";
 import type { FinancialHealthThresholds } from "./thresholds";
 
 /** Fakta teragregasi per kategori pengeluaran (bilangan bulat rupiah). */
@@ -36,7 +37,9 @@ export interface HealthFacts {
   historyDays: number;
   /** Pemasukan 30 hari bergulir. */
   income30: number;
-  /** Rata-rata pengeluaran bulanan dari sampai 3 bulan penuh terakhir; null bila belum ada satu bulan penuh. */
+  /** Pinjaman (tidak dihitung) dan patungan yang diganti (pengurang total pengeluaran), 30 hari bergulir. */
+  loans30: LoanTotals;
+  /** Rata-rata pengeluaran bulanan dari sampai 3 bulan penuh terakhir; null bila belum ada satu bulan penuh atau hasilnya tidak positif. */
   avgMonthlyExpense: number | null;
   categories: CategoryFacts[];
   accounts: AccountFacts[];
@@ -72,7 +75,7 @@ export interface CategoryBudgetState {
 
 export type Scored<T> = NoData | ({ status: Exclude<IndicatorStatus, "no-data"> } & T);
 
-export interface SavingsIndicator { rate: number; income: number; expenses: number; saved: number }
+export interface SavingsIndicator { rate: number; income: number; expenses: number; saved: number; loans: LoanTotals }
 export interface EmergencyIndicator { months: number; balance: number; avgMonthly: number }
 export interface BudgetIndicator {
   categories: CategoryBudgetState[];
@@ -113,7 +116,7 @@ export interface BalanceIndicator {
   avgMonthly: number | null;
 }
 export interface DebtIndicator { pct: number; debt: number; income: number }
-export interface EssentialIndicator { pct: number; essential: number; discretionary: number; total: number; income: number; top: { name: string; amount: number }[] }
+export interface EssentialIndicator { pct: number; essential: number; discretionary: number; /** essential + discretionary, sebelum `shared`. */ total: number; shared: number; income: number; top: { name: string; amount: number }[] }
 export interface ProjectionIndicator { pct: number; projected: number; budget: number; gap: number; drivers: { name: string; over: number }[] }
 
 export type TrendKind = "up" | "down" | "flat" | "new";

@@ -6,9 +6,10 @@ import { Badge } from "@/components/ui/badge";
 import { Alert, Empty, PageHead, Stat, Tabs, Widget } from "@/components/ui/blocks";
 import { Metric } from "@/components/ui/metric";
 import { useApp } from "@/components/providers/app-provider";
+import { LoanNote, SharedRow } from "@/components/features/finance/loan-note";
 import { ReviewView } from "./review-view";
 import {
-  accountBalance, addDays, adherenceInRange, diffDays, goalProgress, inRange, isOverdue, isValidDate, moodAverage, prevMonth, rp, sumByKind,
+  accountBalance, addDays, adherenceInRange, diffDays, expenseByCategory, goalProgress, inRange, isOverdue, isValidDate, loanTotals, moodAverage, prevMonth, rp, sumByKind,
   type DateRange,
 } from "@/lib/domain";
 
@@ -42,14 +43,15 @@ function SummaryView() {
   if (!bad) {
     if (src.tx) {
       const inc = sumByKind(data.transactions, "income", r), ex = sumByKind(data.transactions, "expense", r);
-      const by: Record<string, number> = {};
-      data.transactions.filter((t) => t.kind === "expense" && inRange(t.date, r)).forEach((t) => { by[t.category] = (by[t.category] ?? 0) + t.amount; });
-      const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const loans = loanTotals(data.transactions, r), spent = ex + loans.shared; // bagian kategori dihitung sebelum patungan yang diganti
+      const top = expenseByCategory(data.transactions, r).slice(0, 4);
       const n = data.transactions.filter((t) => inRange(t.date, r)).length;
       sections.push(
-        <Widget key="tx" title="Finance" sub={`${n} ${n === 1 ? "transaction" : "transactions"} · transfers not counted`}>
+        <Widget key="tx" title="Finance" sub={`${n} ${n === 1 ? "transaction" : "transactions"} · transfers and loans not counted`}>
           <div className="stats" style={{ marginBottom: 12 }}><Stat label="Income" value={rp(inc)} /><Stat label="Expenses" value={rp(ex)} /><Stat label="Net cash flow" value={rp(inc - ex)} /></div>
-          {top.length ? <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{top.map(([c, v]) => <Metric key={c} label={`${c} (${rp(v)})`} value={`${Math.round((v / ex) * 100)}%`} pct={(v / ex) * 100} />)}</div> : <Empty>No expenses in this period.</Empty>}
+          <LoanNote x={{ ...loans, shared: 0 }} />
+          {top.length ? <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{top.map(({ category: c, amount: v }) => <Metric key={c} label={`${c} (${rp(v)})`} value={`${Math.round((v / spent) * 100)}%`} pct={(v / spent) * 100} />)}</div> : <Empty>No expenses in this period.</Empty>}
+          <SharedRow shared={loans.shared} />
         </Widget>,
       );
     }

@@ -1,4 +1,4 @@
-import { accountBalance, activeAccounts } from "../finance";
+import { accountBalance, activeAccounts, loanTotals, moneyRole, sumByKind } from "../finance";
 import { totalOutstandingDebt, type DebtWithProgress } from "../debts";
 import { addDays, diffDays, parseDate, toIso } from "../time";
 import type { Account, Bill, Budget, Category, Goal, HistoryMeta, Transaction } from "../types";
@@ -46,7 +46,7 @@ const sum = (xs: readonly Transaction[]) => xs.reduce((s, t) => s + t.amount, 0)
 /**
  * Mengagregasi data mentah menjadi `HealthFacts` untuk satu "hari ini".
  * - `historyDays`: hari sejak transaksi pertama (inklusif).
- * - Pemasukan/pengeluaran memakai transaksi income/expense saja; transfer tidak pernah dihitung.
+ * - Pemasukan/pengeluaran mengikuti `sumByKind`: transfer dan pinjaman tidak dihitung, patungan yang diganti mengurangi total pengeluaran.
  * - Rata-rata pengeluaran bulanan: sampai 3 bulan kalender penuh sebelum bulan ini, hanya bulan
  *   yang seluruhnya tercakup riwayat (transaksi pertama jatuh pada atau sebelum tanggal 1 bulan itu).
  */
@@ -59,9 +59,8 @@ export function buildHealthFacts(src: HealthSource, today: string): HealthFacts 
   const historyDays = first ? diffDays(today, first) + 1 : 0;
 
   const inRange = (t: Transaction, a: string, b: string) => t.date >= a && t.date <= b;
-  const incomes = txs.filter((t) => t.kind === "income");
-  const expenses = txs.filter((t) => t.kind === "expense");
-  const income30 = sum(incomes.filter((t) => inRange(t, p.rollingStart, today)));
+  const expenses = txs.filter((t) => moneyRole(t) === "expense");
+  const income30 = sumByKind(txs, "income", [p.rollingStart, today]);
 
   const prevStart = shiftMonth(p.monthStart, -1);
   const prevEnd = addDays(p.monthStart, -1);
@@ -85,9 +84,11 @@ export function buildHealthFacts(src: HealthSource, today: string): HealthFacts 
     const ms = shiftMonth(p.monthStart, -i);
     if (!first || first > ms) continue;
     const me = addDays(shiftMonth(ms, 1), -1);
-    monthTotals.push(sum(expenses.filter((t) => inRange(t, ms, me))));
+    monthTotals.push(sumByKind(txs, "expense", [ms, me]));
   }
-  const avgMonthlyExpense = monthTotals.length ? Math.round(monthTotals.reduce((a, b) => a + b, 0) / monthTotals.length) : null;
+  // Rata-rata <= 0 (penggantian patungan melebihi belanja) tidak bisa menjadi pembagi: dianggap belum ada.
+  const avg = monthTotals.length ? Math.round(monthTotals.reduce((a, b) => a + b, 0) / monthTotals.length) : 0;
+  const avgMonthlyExpense = avg > 0 ? avg : null;
 
   const accounts: AccountFacts[] = activeAccounts([...src.accounts]).map((a) => ({
     name: a.name, purpose: a.purpose, balance: accountBalance(a, txs),
@@ -98,7 +99,7 @@ export function buildHealthFacts(src: HealthSource, today: string): HealthFacts 
   const goal = (src.goals ?? []).find((g) => g.status === "Active" && g.linkedAccountId && emergencyIds.has(g.linkedAccountId));
 
   return {
-    today, historyDays, income30, avgMonthlyExpense, categories, accounts, bills,
+    today, historyDays, income30, loans30: loanTotals(txs, [p.rollingStart, today]), avgMonthlyExpense, categories, accounts, bills,
     debts: src.debts && src.modules?.debts !== false ? totalOutstandingDebt(src.debts) : null,
     counts: { transactions: txs.length, budgets: budgets.length, bills: unpaid.length, goals: (src.goals ?? []).filter((g) => g.status === "Active" && !!g.linkedAccountId).length },
     goalName: goal?.name ?? null,
