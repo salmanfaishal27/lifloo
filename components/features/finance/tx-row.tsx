@@ -21,7 +21,7 @@ export function TxRow({ t }: { t: Transaction }) {
   const tr = t.kind === "transfer";
   const sign = t.kind === "income" ? "+" : t.kind === "expense" ? "−" : "⇄";
   return (
-    <div className="li">
+    <div className="li tx">
       <span style={{ width: 34, height: 34, borderRadius: 11, background: "rgba(255,255,255,.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ac2)", flex: "none" }}>
         <Icon name={tr ? "swap" : t.kind === "income" ? "trend" : "wallet"} size={17} />
       </span>
@@ -29,8 +29,8 @@ export function TxRow({ t }: { t: Transaction }) {
         <div className="t">{t.note || "(no note)"}</div>
         <div className="s">{fmt(t.date)} · {tr ? `${accName(t.accountId)} → ${accName(t.toAccountId)}` : `${accName(t.accountId)} · ${t.category}${t.subcategory ? ` › ${t.subcategory}` : ""}`}</div>
       </div>
-      <div style={{ textAlign: "right" }}>
-        <b style={{ fontSize: 14 }}>{sign} {formatNumber(t.amount)}</b>
+      <div className="amt">
+        <b>{sign} {formatNumber(t.amount)}</b>
         <div className="s">{ROLE_TEXT[moneyRole(t)]}</div>
       </div>
       <button type="button" className="ibtn" onClick={() => txDialog(t.id, undefined, t)} aria-label={`Edit transaction ${t.note}`}><Icon name="edit" size={16} /></button>
