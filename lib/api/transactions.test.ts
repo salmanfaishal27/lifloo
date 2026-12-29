@@ -59,6 +59,7 @@ describe("GET /api/v1/transactions", () => {
     const s = await seeded();
     expect((await s.get("/transactions")).json.data.items).toHaveLength(26);
     expect((await s.get("/transactions?limit=500")).status).toBe(200);
+    for (const q of ["id=x", `text=${"x".repeat(101)}`]) expect((await s.get(`/transactions?${q}`)).status).toBe(400);
     const bad = await s.get("/transactions?limit=501");
     expect(bad.status).toBe(400);
     expect(bad.json.error.fields.limit).toBeTruthy();

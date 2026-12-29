@@ -36,6 +36,10 @@ export interface TxPageQuery {
   kind?: TxKind;
   /** Nama kategori induk (termasuk subkategorinya). */
   category?: string;
+  /** Catatan memuat teks ini (huruf besar/kecil diabaikan). */
+  text?: string;
+  /** Satu transaksi atau transfer. */
+  id?: string;
   /** 1..TX_PAGE_MAX. */
   limit: number;
   /** Dari `nextCursor` halaman sebelumnya. */

@@ -291,12 +291,15 @@ export function createSupabaseFinance(client: SupabaseClient, deps: SupabaseFina
       if (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > TX_PAGE_MAX) throw new InvalidInputError(`Limit must be between 1 and ${TX_PAGE_MAX}.`);
       if ((q.from && !isDate(q.from)) || (q.to && !isDate(q.to))) throw new InvalidInputError("Invalid date.");
       if (q.cursor !== undefined && !/^\d{1,7}$/.test(q.cursor)) throw new InvalidInputError("Invalid cursor.");
+      if (q.id !== undefined && !isUuid(q.id)) throw new InvalidInputError("Invalid transaction.");
       const off = q.cursor ? Number(q.cursor) : 0;
       const idx = await loadCategories();
       let qb = db.from("transactions").select("*").is("archived_at", null);
       if (q.from) qb = qb.gte("tx_date", q.from);
       if (q.to) qb = qb.lte("tx_date", q.to);
       if (q.kind) qb = qb.eq("type", q.kind);
+      if (q.text) qb = qb.ilike("note", `%${q.text.replace(/[\\%_]/g, "\\$&")}%`);
+      if (q.id) qb = qb.or(`id.eq.${q.id},transfer_group_id.eq.${q.id}`);
       if (q.accountId) qb = qb.eq("account_id", q.accountId); // kedua sisi transfer cocok; pasangannya diambil di bawah
       else qb = qb.or("transfer_direction.is.null,transfer_direction.eq.out"); // satu baris per transfer
       if (q.category) {

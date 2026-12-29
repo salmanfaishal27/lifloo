@@ -11,6 +11,7 @@ import type { SettingsStore } from "../adapters/supabase/settings";
 import { ensureFinanceDefaults } from "../finance-setup";
 import { RECATEGORIZE_MAX, TX_PAGE_MAX, type FinanceRepositories, type TxPageQuery } from "../repositories";
 import { isValidDate, todayInJakarta } from "../domain/time";
+import { isUuid } from "../uuid";
 import { lifeRoutes } from "./life";
 import { activitiesRoutes } from "./activities";
 import { agendaRoutes } from "./agenda";
@@ -144,7 +145,7 @@ const unknownKeys = (q: URLSearchParams, allowed: readonly string[], f: Fields) 
 
 export function parseTxQuery(q: URLSearchParams): { ok: true; value: TxPageQuery } | { ok: false; fields: Fields } {
   const f: Fields = {};
-  unknownKeys(q, ["from", "to", "limit", "cursor", "accountId", "kind", "category"], f);
+  unknownKeys(q, ["from", "to", "limit", "cursor", "accountId", "kind", "category", "text", "id"], f);
   const from = parseDateParam(q, "from", f), to = parseDateParam(q, "to", f);
   if (from && to && from > to) f.to = "End date must not be before the start date.";
   const one = (k: string): string | undefined => {
@@ -160,14 +161,17 @@ export function parseTxQuery(q: URLSearchParams): { ok: true; value: TxPageQuery
   }
   const cursor = one("cursor");
   if (cursor !== undefined && !/^\d{1,7}$/.test(cursor)) f.cursor = "Invalid cursor.";
-  const accountId = one("accountId");
-  if (accountId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId)) f.accountId = "Invalid account.";
+  const accountId = one("accountId"), id = one("id");
+  if (accountId !== undefined && !isUuid(accountId)) f.accountId = "Invalid account.";
+  if (id !== undefined && !isUuid(id)) f.id = "Invalid transaction.";
   const kind = one("kind");
   if (kind !== undefined && !["income", "expense", "transfer"].includes(kind)) f.kind = "Use income, expense or transfer.";
   const category = one("category");
   if (category !== undefined && (category.length < 1 || category.length > 80)) f.category = "Use 1 to 80 characters.";
+  const text = one("text");
+  if (text !== undefined && (text.length < 1 || text.length > 100)) f.text = "Use 1 to 100 characters.";
   if (Object.keys(f).length) return { ok: false, fields: f };
-  return { ok: true, value: { from, to, limit, cursor, accountId, kind: kind as TxPageQuery["kind"], category } };
+  return { ok: true, value: { from, to, limit, cursor, accountId, kind: kind as TxPageQuery["kind"], category, text, id } };
 }
 
 const routes: Route[] = [
