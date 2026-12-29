@@ -14,7 +14,7 @@ import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
 import {
   accountBalance, budgetPercent, budgetStatus, goalProgress, rp,
-  monthLabel, savingsProgress, spentInCategory, sumByKind, totalBalance, totalOutstandingDebt,
+  loanTotals, monthLabel, savingsProgress, spentInCategory, sumByKind, totalBalance, totalOutstandingDebt,
 } from "@/lib/domain";
 import { userMessage } from "@/lib/repositories/errors";
 import { PURPOSE_LABELS, useFinanceDialogs } from "./dialogs";
@@ -25,6 +25,7 @@ import { AiAnalysisCard } from "./ai-analysis-card";
 import { CleanupTab } from "./cleanup-tab";
 import { DebtsTab } from "./debts-tab";
 import { SavingsTab } from "./savings-tab";
+import { LoanNote } from "./loan-note";
 
 export type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori" | "debts" | "savings" | "cleanup" | "health";
 const range = (m: string) => [`${m}-01`, `${m}-31`] as const;
@@ -146,10 +147,11 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
           <Stat label={`Expenses ${monthLabel(MONTH)}`} value={rp(ex)} />
           <Stat label="Net cash flow" value={`${inc - ex >= 0 ? "+ " : ""}${rp(inc - ex)}`} />
         </div>
+        <LoanNote x={loanTotals(data.transactions, r)} />
         <div className="cols">
           <Widget title="Net worth" sub="All active accounts, about the last 5 months"><NetWorthCard /></Widget>
           <Widget title="Financial analysis" sub="Condition, changes, risks and suggestions"><AiAnalysisCard /></Widget>
-          <Widget title="Weekly cash flow" sub={`Period 1–31 ${monthLabel(MONTH)}. Transfers between accounts are not counted.`}><WeekBars month={MONTH} /></Widget>
+          <Widget title="Weekly cash flow" sub={`Period 1–31 ${monthLabel(MONTH)}. Transfers between accounts and loans are not counted.`}><WeekBars month={MONTH} /></Widget>
           <Widget title="Savings & debt" sub="Savings goals and loans you owe">
             <SavingsDebtSummary onOpen={setTab} legacyGoal={g1 && p ? { name: g1.name, label: p.label, pct: p.pct } : null} />
           </Widget>

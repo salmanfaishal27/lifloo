@@ -4,7 +4,7 @@
  * Angka memakai fungsi domain yang sudah dites (finance/habits/goals/journal); bagian yang datanya tidak
  * dimuat (di luar jendela snapshot atau modul tidak tersedia) ditandai `available:false`, bukan angka palsu.
  */
-import { budgetPercent, budgetStatus, spentInCategory, type BudgetStatus } from "./finance";
+import { budgetPercent, budgetStatus, loanTotals, moneyRole, spentInCategory, sumByKind, type BudgetStatus, type LoanTotals } from "./finance";
 import { goalProgress } from "./goals";
 import { hasCheckin, isScheduled, adherenceInRange, streak, type CheckinSet } from "./habits";
 import { moodAverage, moodCounts } from "./journal";
@@ -102,10 +102,10 @@ export function delta(cur: number, prev: number): Delta {
   return { diff, pct: prev === 0 ? null : Math.round((diff / Math.abs(prev)) * 100), dir: diff > 0 ? "up" : diff < 0 ? "down" : "flat" };
 }
 
-/** Pengeluaran per kategori dalam rentang (transfer & income tidak dihitung), urut jumlah turun lalu nama (stabil saat seri). */
+/** Pengeluaran per kategori dalam rentang (transfer, income & pinjaman tidak dihitung; jumlahnya = total pengeluaran + `loanTotals().shared`), urut jumlah turun lalu nama (stabil saat seri). */
 export function expenseByCategory(txs: readonly Transaction[], range: DateRange): { category: string; amount: number }[] {
   const by = new Map<string, number>();
-  for (const t of txs) if (t.kind === "expense" && inRange(t.date, range)) by.set(t.category, (by.get(t.category) ?? 0) + t.amount);
+  for (const t of txs) if (moneyRole(t) === "expense" && inRange(t.date, range)) by.set(t.category, (by.get(t.category) ?? 0) + t.amount);
   return [...by].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount || a.category.localeCompare(b.category));
 }
 
@@ -147,6 +147,7 @@ export interface TasksReview {
 }
 export interface HabitRow { id: string; name: string; done: number; scheduled: number; pct: number | null; prevPct: number | null; longestStreak: number; currentStreak: number | null }
 export interface HabitsReview { rows: HabitRow[]; done: number; scheduled: number; pct: number | null; prevPct: number | null }
+/** `sharePct` = bagian dari belanja sebelum patungan yang diganti, supaya tidak pernah melebihi 100%. */
 export interface CategoryRow { category: string; amount: number; sharePct: number; prevAmount: number }
 export interface BudgetRow { category: string; budget: number; spent: number; pct: number; status: BudgetStatus }
 export interface MoneyReview {
@@ -154,6 +155,7 @@ export interface MoneyReview {
   prev: { available: boolean; income: number; expense: number; net: number };
   incomeDelta: Delta | null; expenseDelta: Delta | null; netDelta: Delta | null;
   topCategories: CategoryRow[];
+  loans: LoanTotals;
   txCount: number;
   budgetMonth: string;
   /** null bila transaksi bulan anggaran tidak lengkap dimuat. */
@@ -256,17 +258,18 @@ export function buildReview(period: ReviewPeriod, data: ReviewInput, today: stri
   else if (!covered(cov.txFrom, period.start)) money = { available: false, reason: OUTSIDE };
   else {
     const prevOk = covered(cov.txFrom, period.prev.start);
-    const sum = (kind: "income" | "expense", r: DateRange) => data.transactions.filter((t) => t.kind === kind && inRange(t.date, r)).reduce((s, t) => s + t.amount, 0);
+    const sum = (kind: "income" | "expense", r: DateRange) => sumByKind(data.transactions, kind, r);
+    const loans = loanTotals(data.transactions, range);
     const income = sum("income", range), expense = sum("expense", range);
     const pIncome = prevOk ? sum("income", prevRange) : 0, pExpense = prevOk ? sum("expense", prevRange) : 0;
-    const cats = expenseByCategory(data.transactions, range);
+    const cats = expenseByCategory(data.transactions, range), spent = expense + loans.shared;
     const prevCats = prevOk ? new Map(expenseByCategory(data.transactions, prevRange).map((c) => [c.category, c.amount])) : new Map<string, number>();
     const budgetMonth = monthOf(period.effEnd);
     const budgetsOk = covered(cov.txFrom, `${budgetMonth}-01`);
     const budgetRows = data.budgets.filter((b) => b.month === budgetMonth && b.amount > 0).map<BudgetRow>((b) => {
-      const spent = spentInCategory(data.transactions, b.category, budgetMonth);
-      const pct = budgetPercent(spent, b.amount);
-      return { category: b.category, budget: b.amount, spent, pct: Math.round(pct), status: budgetStatus(pct) };
+      const used = spentInCategory(data.transactions, b.category, budgetMonth);
+      const pct = budgetPercent(used, b.amount);
+      return { category: b.category, budget: b.amount, spent: used, pct: Math.round(pct), status: budgetStatus(pct) };
     }).sort((a, b) => b.pct - a.pct || a.category.localeCompare(b.category));
     const paid = data.bills.filter((b) => b.paid && b.paidOn && inRange(b.paidOn, range));
     const unpaid = data.bills.filter((b) => !b.paid && inRange(b.dueDate, range));
@@ -276,7 +279,8 @@ export function buildReview(period: ReviewPeriod, data: ReviewInput, today: stri
       incomeDelta: prevOk ? delta(income, pIncome) : null,
       expenseDelta: prevOk ? delta(expense, pExpense) : null,
       netDelta: prevOk ? delta(income - expense, pIncome - pExpense) : null,
-      topCategories: cats.slice(0, REVIEW_TOP_CATEGORIES).map((c) => ({ ...c, sharePct: expense ? Math.round((c.amount / expense) * 100) : 0, prevAmount: prevCats.get(c.category) ?? 0 })),
+      topCategories: cats.slice(0, REVIEW_TOP_CATEGORIES).map((c) => ({ ...c, sharePct: Math.round((c.amount / spent) * 100), prevAmount: prevCats.get(c.category) ?? 0 })),
+      loans,
       txCount: data.transactions.filter((t) => t.kind !== "transfer" && inRange(t.date, range)).length,
       budgetMonth,
       budgets: budgetsOk ? budgetRows : null,

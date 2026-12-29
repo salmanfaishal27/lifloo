@@ -4,8 +4,13 @@ import { Icon } from "@/components/ui/icon";
 import { useApp } from "@/components/providers/app-provider";
 import { useDialog } from "@/components/modal/dialog-provider";
 import { useToast } from "@/components/providers/toast";
-import { formatNumber, rp, type Transaction } from "@/lib/domain";
+import { formatNumber, moneyRole, rp, type MoneyRole, type Transaction } from "@/lib/domain";
 import { useFinanceDialogs } from "./dialogs";
+
+const ROLE_TEXT: Record<MoneyRole, string> = {
+  transfer: "Transfer · not income/expense", income: "Income", expense: "Expense",
+  lent: "Loan given", repaid: "Loan repaid", shared: "Cost repaid",
+};
 
 export function TxRow({ t }: { t: Transaction }) {
   const { fmt } = useApp();
@@ -26,7 +31,7 @@ export function TxRow({ t }: { t: Transaction }) {
       </div>
       <div style={{ textAlign: "right" }}>
         <b style={{ fontSize: 14 }}>{sign} {formatNumber(t.amount)}</b>
-        <div className="s">{tr ? "Transfer · not income/expense" : t.kind === "income" ? "Income" : "Expense"}</div>
+        <div className="s">{ROLE_TEXT[moneyRole(t)]}</div>
       </div>
       <button type="button" className="ibtn" onClick={() => txDialog(t.id, undefined, t)} aria-label={`Edit transaction ${t.note}`}><Icon name="edit" size={16} /></button>
       <button type="button" className="ibtn" aria-label={`Delete transaction ${t.note}`}

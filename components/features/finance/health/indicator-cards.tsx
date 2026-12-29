@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Alert, Chip } from "@/components/ui/blocks";
 import { Icon } from "@/components/ui/icon";
+import { LoanNote } from "../loan-note";
 import { StatusBadge, Meter, dayLabel, rangeLabel } from "./shared";
 import {
   addDays, pc, rp, rpr, type HealthReport, type IndicatorKey, type IndicatorStatus, type NoData, type TrendRow,
@@ -55,14 +56,15 @@ export function IndicatorCards({ report }: { report: HealthReport }) {
   {
     const x = ind.savings;
     out.push(
-      <Card key="savings" id="savings" name="Savings rate" status={x.status} period={`Last 30 days · ${P30}`} source="Transactions (income and expenses; transfers excluded)"
-        how={{ formula: "(income − expenses) ÷ income × 100", note: `Income ${rp(x.status === "no-data" ? 0 : x.income)}, expenses ${rp(x.status === "no-data" ? 0 : x.expenses)}.` }}>
+      <Card key="savings" id="savings" name="Savings rate" status={x.status} period={`Last 30 days · ${P30}`} source="Transactions (income and expenses; transfers and loans excluded)"
+        how={{ formula: "(income − expenses) ÷ income × 100", note: `Income ${rp(x.status === "no-data" ? 0 : x.income)}, expenses ${rp(x.status === "no-data" ? 0 : x.expenses)}. Loans given and repaid are not counted. Shared costs repaid are not income; they lower expenses.` }}>
         {x.status === "no-data" ? <NoDataBody x={x} unlock={`record income and daily expenses for ${c.minDays} days`} /> : (
           <>
             <div className="val">{pc(x.rate, 1)} <small>of income kept</small></div>
             <Meter label="Savings rate" pct={(x.rate / 40) * 100} status={x.status} marks={[[(c.saveRisk / 40) * 100, `${c.saveRisk}%`], [(c.saveGood / 40) * 100, `${c.saveGood}%`]]} />
             <div className="tgt">On track at {c.saveGood}% or more · at risk below {c.saveRisk}%</div>
             <div className="meta">{rp(x.saved)} kept from {rp(x.income)} income</div>
+            <LoanNote x={x.loans} />
           </>
         )}
       </Card>,
@@ -73,7 +75,7 @@ export function IndicatorCards({ report }: { report: HealthReport }) {
     out.push(
       <Card key="emergency" id="emergency" name="Emergency fund coverage" status={x.status} period="Balances today · average of the last 3 full months"
         source="Accounts (Emergency fund) + transactions"
-        how={{ formula: "emergency balance ÷ average monthly expenses", note: "Average of the last 3 complete months (fewer if you have fewer, minimum 1)." }}>
+        how={{ formula: "emergency balance ÷ average monthly expenses", note: "Average of the last 3 complete months (fewer if you have fewer, minimum 1). Loans given and repaid are not counted; shared costs repaid lower the total." }}>
         {x.status === "no-data" ? <NoDataBody x={x} unlock="mark an account as Emergency fund and record a full month of spending" /> : (
           <>
             <div className="val">{x.months.toFixed(1)} <small>months of spending</small></div>
@@ -89,7 +91,7 @@ export function IndicatorCards({ report }: { report: HealthReport }) {
     const x = ind.budget;
     out.push(
       <Card key="budget" id="budget" name="Budget adherence" status={x.status} period={`${MTD} (month to date)`} source="Budgets + transactions"
-        how={{ formula: "category spent ÷ category budget × 100; pace = spent ÷ days elapsed × days in month", note: "Fixed categories (bills, rent) use spent + unpaid bills due this month instead of pace." }}>
+        how={{ formula: "category spent ÷ category budget × 100; pace = spent ÷ days elapsed × days in month", note: "Fixed categories (bills, rent) use spent + unpaid bills due this month instead of pace. Shared costs repaid are not taken off a budget, because the record does not say which category they belong to." }}>
         {x.status === "no-data" ? <NoDataBody x={x} unlock="set a monthly budget" /> : (
           <>
             <div className="val">{x.safe} <small>of {x.total} categories safe</small></div>
@@ -127,7 +129,7 @@ export function IndicatorCards({ report }: { report: HealthReport }) {
     out.push(
       <Card key="balance" id="balance" name="Total balance after debts" status={x.status} period={`Balances today · bills due by ${dayLabel(ind.cash.horizon, true)}`}
         source="All active accounts + debts + unpaid bills + transactions"
-        how={{ formula: "(all balances − debts − upcoming bills) ÷ average monthly expenses", note: "Average of the last 3 complete months (fewer if you have fewer, minimum 1). Overdue bills count. When debts are subtracted, bills in debt categories are left out so an installment is not counted twice. Estimated asset values are not included." }}>
+        how={{ formula: "(all balances − debts − upcoming bills) ÷ average monthly expenses", note: "Average of the last 3 complete months (fewer if you have fewer, minimum 1). Loans given and repaid are not counted; shared costs repaid lower the total. Overdue bills count. When debts are subtracted, bills in debt categories are left out so an installment is not counted twice. Estimated asset values are not included." }}>
         {x.status === "no-data" ? <NoDataBody x={x} unlock="add an account and record a full month of spending" /> : (
           <>
             {x.months !== null && x.real > 0
@@ -180,6 +182,7 @@ export function IndicatorCards({ report }: { report: HealthReport }) {
             <div className="chips">
               <Chip icon="home">Essential {rp(x.essential)} ({x.total ? pc((x.essential / x.total) * 100) : "0%"} of spending)</Chip>
               <Chip icon="spark">Discretionary {rp(x.discretionary)} ({x.total ? pc((x.discretionary / x.total) * 100) : "0%"})</Chip>
+              {x.shared > 0 && <Chip icon="swap">Shared costs repaid {rp(-x.shared)}</Chip>}
             </div>
             <div className="tgt">On track up to {c.essWatch}% of income · at risk above {c.essRisk}%</div>
           </>

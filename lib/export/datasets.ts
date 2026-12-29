@@ -1,4 +1,4 @@
-import { accountBalance } from "../domain/finance";
+import { accountBalance, loanTotals, sumByKind, type LoanTotals } from "../domain/finance";
 import type { Account, AgendaItem, Asset, Bill, Budget, Category, Goal, Habit, HabitCheckin, HealthData, InboxItem, JournalEntry, Task, Transaction } from "../domain/types";
 import type { Cell } from "./csv";
 
@@ -122,13 +122,14 @@ export function healthTable(h: HealthData): Table {
   return { key: "health", title: "Health", columns: ["kind", "date", "value", "unit", "label"], rows };
 }
 
-export interface Totals { income: number; expense: number; transferCount: number; count: number; firstDate: string | null; lastDate: string | null }
+/** `income`/`expense` mengikuti `sumByKind`; baris mentah dan pergerakan per akun tetap apa adanya. */
+export interface Totals { income: number; expense: number; loans: LoanTotals; transferCount: number; count: number; firstDate: string | null; lastDate: string | null }
 export interface AccountTotal { accountId: string; name: string; opening: number; income: number; expense: number; transferIn: number; transferOut: number; closing: number }
 
 export function transactionTotals(txs: readonly Transaction[]): Totals {
-  const t: Totals = { income: 0, expense: 0, transferCount: 0, count: txs.length, firstDate: null, lastDate: null };
+  const t: Totals = { income: sumByKind(txs, "income"), expense: sumByKind(txs, "expense"), loans: loanTotals(txs), transferCount: 0, count: txs.length, firstDate: null, lastDate: null };
   for (const x of txs) {
-    if (x.kind === "income") t.income += x.amount; else if (x.kind === "expense") t.expense += x.amount; else t.transferCount++;
+    if (x.kind === "transfer") t.transferCount++;
     if (t.firstDate === null || x.date < t.firstDate) t.firstDate = x.date;
     if (t.lastDate === null || x.date > t.lastDate) t.lastDate = x.date;
   }

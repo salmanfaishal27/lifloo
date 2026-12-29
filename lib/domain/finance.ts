@@ -26,21 +26,40 @@ export function totalBalance(accounts: readonly Account[], txs: readonly Transac
 }
 
 /**
- * Jumlah per jenis dalam rentang. Hanya `income` dan `expense` yang dijumlahkan;
- * transfer antar-akun tidak pernah dihitung sebagai pemasukan/pengeluaran.
+ * Arti sebuah transaksi untuk SEMUA total (saldo akun tetap memakai `kind`): `lent`/`repaid` = pinjaman, tidak masuk total mana pun;
+ * `shared` = teman mengganti patungan, bukan pemasukan melainkan pengurang total pengeluaran.
  */
-export function sumByKind(txs: readonly Transaction[], kind: Exclude<TxKind, "transfer">, range: DateRange): number {
-  return txs.filter((t) => t.kind === kind && inRange(t.date, range)).reduce((s, t) => s + t.amount, 0);
+export type MoneyRole = TxKind | "lent" | "repaid" | "shared";
+// shortcut: dikenali dari NAMA kategori, jadi mengganti nama kategori mematikan aturan; ganti dengan penanda kategori saat langkah 2 menambah migrasi.
+const ROLE_BY_CATEGORY: Record<string, MoneyRole> = {
+  "expense|loans given": "lent", "income|loans repaid": "repaid", "income|shared costs repaid": "shared",
+};
+export const moneyRole = (t: Pick<Transaction, "kind" | "category">): MoneyRole => ROLE_BY_CATEGORY[`${t.kind}|${t.category.trim().toLowerCase()}`] ?? t.kind;
+
+const sumRole = (txs: readonly Transaction[], role: MoneyRole, range?: DateRange): number =>
+  txs.reduce((s, t) => (moneyRole(t) === role && (!range || inRange(t.date, range)) ? s + t.amount : s), 0);
+
+/**
+ * Total pemasukan atau pengeluaran (tanpa rentang = semua `txs`). Transfer dan pinjaman tidak dihitung; patungan yang diganti
+ * mengurangi pengeluaran, sehingga pengeluaran bisa NEGATIF bila penggantian melebihi belanja pada rentang itu.
+ */
+export function sumByKind(txs: readonly Transaction[], kind: Exclude<TxKind, "transfer">, range?: DateRange): number {
+  return sumRole(txs, kind, range) - (kind === "expense" ? sumRole(txs, "shared", range) : 0);
 }
+
+/** Nominal yang diperlakukan khusus oleh `sumByKind`, untuk ditampilkan di samping total. */
+export interface LoanTotals { given: number; repaid: number; shared: number }
+export const loanTotals = (txs: readonly Transaction[], range?: DateRange): LoanTotals =>
+  ({ given: sumRole(txs, "lent", range), repaid: sumRole(txs, "repaid", range), shared: sumRole(txs, "shared", range) });
 
 export function netCashFlow(txs: readonly Transaction[], range: DateRange): number {
   return sumByKind(txs, "income", range) - sumByKind(txs, "expense", range);
 }
 
-/** Pengeluaran satu kategori pada satu bulan (`YYYY-MM`). */
+/** Pengeluaran satu kategori pada satu bulan (`YYYY-MM`), sebelum patungan yang diganti (catatannya tidak menyebut kategori asal). */
 export function spentInCategory(txs: readonly Transaction[], category: string, month: string): number {
   return txs
-    .filter((t) => t.kind === "expense" && t.category === category && monthOf(t.date) === month)
+    .filter((t) => moneyRole(t) === "expense" && t.category === category && monthOf(t.date) === month)
     .reduce((s, t) => s + t.amount, 0);
 }
 

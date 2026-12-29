@@ -26,8 +26,24 @@ Semua fungsi murni: tanpa I/O, tanpa `Date.now`; "hari ini" selalu parameter (`g
 
 ### Data yang dibaca
 
-- **Transaksi** (income/expense; transfer tidak pernah dihitung), **akun** (`purpose`: `spendable | emergency | other`; bawaan dari jenis: Bank/Cash/E-wallet = spendable), **kategori** (penanda `essential`, `fixed`, `debt`), **anggaran** bulan berjalan, **tagihan belum dibayar** (opsional berkategori), **sisa utang** (`totalOutstandingDebt`; `null` bila modul utang tidak tersedia, bukan nol).
-- `historyDays` = hari sejak transaksi pertama (inklusif). Rata-rata pengeluaran bulanan = rata-rata sampai 3 bulan kalender penuh sebelum bulan ini yang seluruhnya tercakup riwayat.
+- **Transaksi** (income/expense; transfer dan pinjaman tidak pernah dihitung, lihat *Pinjaman dan patungan*), **akun** (`purpose`: `spendable | emergency | other`; bawaan dari jenis: Bank/Cash/E-wallet = spendable), **kategori** (penanda `essential`, `fixed`, `debt`), **anggaran** bulan berjalan, **tagihan belum dibayar** (opsional berkategori), **sisa utang** (`totalOutstandingDebt`; `null` bila modul utang tidak tersedia, bukan nol).
+- `historyDays` = hari sejak transaksi pertama (inklusif). Rata-rata pengeluaran bulanan = rata-rata sampai 3 bulan kalender penuh sebelum bulan ini yang seluruhnya tercakup riwayat. Bila hasilnya ≤ 0 (patungan yang diganti melebihi belanja), rata-rata dianggap belum ada.
+
+### Pinjaman dan patungan
+
+Berlaku untuk **semua** total di LIFLOO, bukan hanya di sini. Aturannya ada di satu tempat: `moneyRole` dan `sumByKind` di `lib/domain/finance.ts`.
+
+| Catatan | Saldo akun | Total |
+|---|---|---|
+| Pengeluaran berkategori **Loans given** | berkurang | tidak dihitung di mana pun |
+| Pemasukan berkategori **Loans repaid** | bertambah | tidak dihitung di mana pun |
+| Pemasukan berkategori **Shared costs repaid** | bertambah | bukan pemasukan; mengurangi total pengeluaran pada tanggal diterima |
+
+- Nama dicocokkan bersama jenisnya, tanpa membedakan huruf besar/kecil dan spasi di awal/akhir. **Mengganti nama kategori mematikan aturan ini.**
+- Patungan yang diganti tidak bisa dibagi ke satu kategori, karena catatannya tidak menyebut kategori asal. Rincian kategori menampilkannya sebagai baris negatif sendiri, dan persentase kategori dihitung dari belanja sebelum penggantian.
+- Anggaran, proyeksi akhir bulan, tren, porsi *essential*, dan hari belanja pada *Cash vs bills* dihitung per kategori, jadi memakai belanja **sebelum** penggantian. Savings rate dan rata-rata bulanan memakai total **sesudah** penggantian.
+- Total pengeluaran bisa negatif bila penggantian melebihi belanja pada periode itu; savings rate kemudian bisa di atas 100%.
+- View SQL `v_monthly_cashflow` dan `v_budget_realization` tetap mentah. Aplikasi tidak memakainya untuk total; `v_monthly_cashflow` hanya dipakai verifikasi backup/restore.
 
 ## Label keseluruhan (dievaluasi dari atas, yang pertama cocok menang)
 

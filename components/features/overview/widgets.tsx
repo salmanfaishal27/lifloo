@@ -194,7 +194,7 @@ export function FinanceWidget() {
       <Stat label={`Total balance (${activeAccounts(data.accounts).length} ${activeAccounts(data.accounts).length === 1 ? "account" : "accounts"})`} value={rp(total)} style={{ marginBottom: 10 }} valueStyle={{ fontSize: 24 }} />
       <div className="stats" style={{ marginBottom: 12 }}>
         <Stat label="Income" value={`+ ${rp(inc)}`} valueStyle={{ color: "var(--ok)" }} />
-        <Stat label="Expenses" value={`− ${rp(ex)}`} />
+        <Stat label="Expenses" value={ex < 0 ? `+ ${rp(-ex)}` : `− ${rp(ex)}`} />
       </div>
       <Metric label={`Budget used: ${rp(bs)} of ${rp(bt)}`} value={`${Math.round(p)}%`} pct={p} kind={st.level === "melebihi" ? "er" : st.level === "hampir" ? "wn" : ""} />
       <p className="sub" style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 5 }}><BudgetBadge status={st} /></p>

@@ -2,7 +2,7 @@
  * Konteks keuangan ringkas untuk satu pertanyaan. Murni (tanpa I/O): dipanggil dengan data yang sudah diambil
  * lewat panggilan berhalaman. Tidak pernah memuat id, owner id, nomor akun, atau pengaturan selain mata uang/zona waktu.
  */
-import { accountBalance } from "../domain/finance";
+import { accountBalance, loanTotals, moneyRole, sumByKind, type MoneyRole } from "../domain/finance";
 import type { Account, Transaction } from "../domain/types";
 import { sanitizeLabel, sanitizeNote } from "./sanitize";
 
@@ -14,6 +14,10 @@ export const AI_MONTHS = 12;
 export const AI_PAGE_SIZE = 500;
 export const AI_MAX_PAGES = 6;
 const TOP_CATEGORIES_PER_MONTH = 12;
+/** Label baris transaksi, supaya pinjaman dan patungan tidak dijumlahkan sebagai pemasukan/pengeluaran. */
+const KIND_LABEL: Record<MoneyRole, string> = {
+  income: "income", expense: "expense", transfer: "transfer", lent: "loan given (not expense)", repaid: "loan repaid (not income)", shared: "shared cost repaid (not income, lowers expense)",
+};
 
 export type AiScope = "summary" | "with_notes";
 
@@ -54,15 +58,16 @@ export function buildContext(i: ContextInput): ContextResult {
     out.push(`${sanitizeLabel(a.name)} | ${a.type} | ${money(accountBalance(a, i.balanceTxs))}`);
   }
 
-  // Agregat: hanya income/expense (transfer bukan pemasukan/pengeluaran).
-  const monthly = new Map<string, { inc: number; exp: number }>();
+  // Agregat mengikuti `sumByKind`; pinjaman dan patungan yang diganti ditulis terpisah.
+  const monthly = new Map<string, Transaction[]>();
   const byCat = new Map<string, Map<string, number>>();
   for (const t of i.txs) {
     if (t.kind === "transfer") continue;
     const m = t.date.slice(0, 7);
-    const mm = monthly.get(m) ?? { inc: 0, exp: 0 };
-    if (t.kind === "income") mm.inc += t.amount; else mm.exp += t.amount;
-    monthly.set(m, mm);
+    const list = monthly.get(m);
+    if (list) list.push(t); else monthly.set(m, [t]);
+    const role = moneyRole(t);
+    if (role !== "income" && role !== "expense") continue;
     const key = `${t.kind} | ${sanitizeLabel(t.category || "Uncategorized")}`;
     const cm = byCat.get(m) ?? new Map<string, number>();
     cm.set(key, (cm.get(key) ?? 0) + t.amount);
@@ -70,10 +75,12 @@ export function buildContext(i: ContextInput): ContextResult {
   }
   const months = [...monthly.keys()].sort().reverse();
   out.push("", `[MONTHLY_TOTALS] month | income | expense | net${i.readTruncated ? " (oldest months may be partial)" : ""}`);
-  for (const m of months) { const v = monthly.get(m)!; out.push(`${m} | ${money(v.inc)} | ${money(v.exp)} | ${money(v.inc - v.exp)}`); }
+  for (const m of months) { const l = monthly.get(m)!, inc = sumByKind(l, "income"), exp = sumByKind(l, "expense"); out.push(`${m} | ${money(inc)} | ${money(exp)} | ${money(inc - exp)}`); }
+  const loans = months.map((m) => ({ m, ...loanTotals(monthly.get(m)!) })).filter((x) => x.given || x.repaid || x.shared);
+  if (loans.length) out.push("", "[LOANS_AND_SHARED_COSTS] month | loans given (not in expense) | loans repaid (not in income) | shared costs repaid (not in income, already subtracted from expense)", ...loans.map((x) => `${x.m} | ${money(x.given)} | ${money(x.repaid)} | ${money(x.shared)}`));
   out.push("", "[CATEGORY_TOTALS] month | kind | category | total (top categories per month)");
   for (const m of months) {
-    const top = [...byCat.get(m)!.entries()].sort((a, b) => b[1] - a[1]).slice(0, TOP_CATEGORIES_PER_MONTH);
+    const top = [...(byCat.get(m) ?? [])].sort((a, b) => b[1] - a[1]).slice(0, TOP_CATEGORIES_PER_MONTH);
     for (const [k, v] of top) out.push(`${m} | ${k} | ${money(v)}`);
   }
 
@@ -98,7 +105,7 @@ export function buildContext(i: ContextInput): ContextResult {
     for (const t of chosen) {
       const acc = names.get(t.accountId) ?? "?";
       const to = t.kind === "transfer" && t.toAccountId ? ` -> ${names.get(t.toAccountId) ?? "?"}` : "";
-      const line = `${t.date} | ${money(t.amount)} | ${t.kind} | ${sanitizeLabel(t.category || (t.kind === "transfer" ? "-" : "Uncategorized"))} | ${acc}${to} | ${sanitizeNote(t.note)}`;
+      const line = `${t.date} | ${money(t.amount)} | ${KIND_LABEL[moneyRole(t)]} | ${sanitizeLabel(t.category || (t.kind === "transfer" ? "-" : "Uncategorized"))} | ${acc}${to} | ${sanitizeNote(t.note)}`;
       if (size + line.length + 1 > AI_MAX_CHARS - 200) { truncated = true; break; }
       out.push(line); size += line.length + 1; rows++;
     }

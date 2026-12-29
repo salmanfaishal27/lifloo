@@ -37,7 +37,7 @@ const BILLS: BillFacts[] = [
 /** Dasar semua skenario; setiap tes menimpa bagian yang berbeda. */
 export function makeFacts(over: Partial<HealthFacts> = {}): HealthFacts {
   return structuredClone({
-    today: TODAY, historyDays: 120, income30: 21_250_000, avgMonthlyExpense: 15_100_000,
+    today: TODAY, historyDays: 120, income30: 21_250_000, loans30: { given: 0, repaid: 0, shared: 0 }, avgMonthlyExpense: 15_100_000,
     categories: CATS, accounts: ACCOUNTS, bills: BILLS, debts: 0,
     counts: { transactions: 96, budgets: 10, bills: 3, goals: 1 }, goalName: "Emergency fund (6 months)", ...over,
   });
