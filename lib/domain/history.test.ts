@@ -68,5 +68,7 @@ describe("history window: balance equivalence (random property)", () => {
     expect(xs.filter((x) => matchesTxFilter(x, { accountId: "a" })).map((x) => x.id)).toEqual(["1", "2", "3"]);
     expect(xs.filter((x) => matchesTxFilter(x, { from: "2026-02-01", to: "2026-02-28" })).map((x) => x.id)).toEqual(["3"]);
     expect(xs.filter((x) => matchesTxFilter(x, { kind: "transfer" })).map((x) => x.id)).toEqual(["2"]);
+    expect(xs.filter((x) => matchesTxFilter({ ...x, note: x.id === "2" ? "Kopi Susu" : "" }, { text: "kopi" })).map((x) => x.id)).toEqual(["2"]);
+    expect(xs.filter((x) => matchesTxFilter(x, { id: "3" })).map((x) => x.id)).toEqual(["3"]);
   });
 });

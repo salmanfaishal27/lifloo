@@ -1076,8 +1076,16 @@ console.log("== migrasi 20261219000000: habits.goal_id (Phase 10 batch 8) ==");
   eq("habit pemilik tetap tertaut ke goal 2 setelah percobaan owner lain", (await q("select goal_id from public.habits where id=$1", [HH]))[0].goal_id, HG2);
 }
 
-console.log("== MCP: token OAuth (migrasi 20261225 + 20261226) ==");
+// SQL rollback yang sama dengan docs/MCP.md: kembali ke batas 20261226 (= keadaan sebelum 20261230).
+const MCP_ROLLBACK = `drop policy if exists oauth_ro_delete on public.habit_checkins;
+create policy oauth_ro_delete on public.habit_checkins as restrictive for delete to authenticated
+  using (((select auth.jwt() ->> 'client_id') is null));`;
+const mcpMigration = (f) => db.exec(readFileSync(join(sdir, "migrations", f), "utf8"));
+console.log("== MCP: token OAuth sebelum 20261230 (= setelah rollback) ==");
 {
+  eq("docs/MCP.md memuat SQL rollback yang diuji", readFileSync(join(sdir, "../docs/MCP.md"), "utf8").replace(/\r\n/g, "\n").includes(MCP_ROLLBACK), true);
+  await db.exec(MCP_ROLLBACK);
+  await mcpMigration("20261226000000_mcp_oauth_write.sql");
   const claims = (o) => db.exec(`select set_config('request.jwt.claims', '${JSON.stringify(o)}', false)`);
   const WRITABLE = ["accounts","agenda_items","app_settings","assets","bills","budgets","categories","debts","goal_logs","goals","habit_checkins","habits","health_logs","inbox_items","journal_entries","milestones","savings_goals","task_subtasks","tasks","transactions"];
   const state = await q(`select c.relname t,
@@ -1143,7 +1151,115 @@ console.log("== MCP: token OAuth (migrasi 20261225 + 20261226) ==");
     eq("transaksi lama (nominal/tanggal/akun/arsip) tidak berubah", after.tx.filter((x) => old.some((o) => o.id === x.id)), old);
   });
   await claims({});
+  await mcpMigration("20261230000000_mcp_oauth_full.sql");
+  await mcpMigration("20261230000000_mcp_oauth_full.sql");
+  ok("20261230 dua kali setelah rollback tidak error");
   await expectErr("anon tak bisa memanggil is_owner", "42501", () => as("anon", null, () => q("select public.is_owner()")));
+}
+
+console.log("== MCP: token OAuth setelah 20261230 ==");
+{
+  const claims = (o) => db.exec(`select set_config('request.jwt.claims', '${JSON.stringify(o)}', false)`);
+  const nodel = await q(`select c.relname t from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r'
+    and not exists (select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname='oauth_ro_delete') order by 1`);
+  eq("DELETE hanya terbuka untuk habit_checkins", nodel.map((r) => r.t), ["habit_checkins"]);
+  const CLOSED = (await q(`select c.relname t from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r'
+    and (select count(*) from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname in ('oauth_ro_insert','oauth_ro_update','oauth_ro_delete')) = 3 order by 1`)).map((r) => r.t);
+  for (const t of ["profiles", "owner_allowlist", "backup_runs", "capture_tokens", "capture_events"]) eq(`tabel tertutup penuh: ${t}`, CLOSED.includes(t), true);
+  const one = async (sql, params) => (await q(sql, params))[0].id;
+  const arch = (t, id, v = "now()") => q(`update public.${t} set archived_at = ${v} where id=$1 returning 1`, [id]);
+
+  // Data dibuat sebagai sesi web, lalu dihapus sebagai token OAuth.
+  let R, acc, acc2, tx, grp, cat, sub, usedCat, bill, habit;
+  await as("authenticated", OWNER, async () => {
+    acc = await one("insert into public.accounts(name,type,purpose,opening_balance) values ('Penuh A','cash','other',100) returning id");
+    acc2 = await one("insert into public.accounts(name,type,purpose,opening_balance) values ('Penuh B','cash','other',0) returning id");
+    usedCat = await one("insert into public.categories(name,kind) values ('Penuh dipakai','expense') returning id");
+    cat = await one("insert into public.categories(name,kind) values ('Penuh kosong','expense') returning id");
+    sub = await one("insert into public.categories(name,kind,parent_id) values ('Anak','expense',$1) returning id", [cat]);
+    const incCat = await one("insert into public.categories(name,kind) values ('Penuh masuk','income') returning id");
+    tx = await one("insert into public.transactions(tx_date,type,account_id,category_id,amount) values ('2026-12-12','expense',$1,$2,5000) returning id", [acc, usedCat]);
+    await q("insert into public.transactions(tx_date,type,account_id,category_id,amount) values ('2026-12-13','expense',$1,$2,7)", [acc, usedCat]);
+    grp = (await q("select public.record_transfer(gen_random_uuid(),$1,$2,1000,'2026-12-12','x') g", [acc, acc2]))[0].g;
+    bill = await one("insert into public.bills(name,amount,due_date,frequency,category_id) values ('Penuh tagihan',900,'2026-12-20','monthly',$1) returning id", [usedCat]);
+    const goal = await one("insert into public.goals(name,method,target_value) values ('G','milestone',null) returning id");
+    habit = await one("insert into public.habits(name) values ('Penuh habit') returning id");
+    await q("insert into public.habit_checkins(habit_id,checkin_date) values ($1,'2026-12-12'),($1,'2026-12-13')", [habit]);
+    const task = await one("insert into public.tasks(title) values ('T') returning id");
+    R = {
+      debts: await one("insert into public.debts(name,principal,installment_amount,installment_count,due_day,start_date) values ('D',100,10,10,1,'2026-12-01') returning id"),
+      savings_goals: await one("insert into public.savings_goals(name,target_amount) values ('S',10) returning id"),
+      task_subtasks: await one("insert into public.task_subtasks(task_id,title) values ($1,'st') returning id", [task]),
+      tasks: task,
+      inbox_items: await one("insert into public.inbox_items(title) values ('i') returning id"),
+      agenda_items: await one("insert into public.agenda_items(item_date,item_time,title) values ('2026-12-12','09:00','a') returning id"),
+      milestones: await one("insert into public.milestones(goal_id,title) values ($1,'m') returning id", [goal]),
+      goals: goal,
+      journal_entries: await one("insert into public.journal_entries(entry_date,body) values ('2026-12-12','a') returning id"),
+      assets: await one("insert into public.assets(name) values ('laptop') returning id"),
+    };
+    void incCat;
+  });
+  await as("authenticated", OWNER, async () => {
+    await claims({ client_id: "c1", email: "owner@example.test" });
+    // Satu catatan per perintah.
+    for (const t of ["transactions", "accounts", "tasks", "habits", "journal_entries", "categories", "assets"]) {
+      await expectErr(`arsip massal ditolak: ${t}`, "42501", () => q(`update public.${t} set archived_at = now() where archived_at is null`));
+    }
+    await expectErr("ubah nominal massal ditolak", "one record at a time", () => q("update public.transactions set amount = 1 where account_id=$1 and type='expense'", [acc]));
+    await expectErr("ubah nama akun massal ditolak", "one record at a time", () => q("update public.accounts set name = 'x' || id"));
+    await expectErr("hapus check-in massal ditolak", "one record at a time", () => q("delete from public.habit_checkins where habit_id=$1", [habit]));
+    eq("catatan beberapa transaksi tetap boleh", (await q("update public.transactions set note='n' where account_id=$1 and type='expense' returning 1", [acc])).length, 2);
+    // Arsip dengan perubahan lain / barang yang masih dipakai.
+    await expectErr("kategori terpakai tak bisa diarsipkan", "category in use", () => arch("categories", usedCat));
+    eq("kategori + subkategori sekaligus boleh", (await q("update public.categories set archived_at=now() where id = any($1) returning 1", [[cat, sub]])).length, 2);
+    await expectErr("satu sisi transfer tak bisa diarsipkan", "*", async () => {
+      await db.exec("begin");
+      try { await q("update public.transactions set archived_at=now() where transfer_group_id=$1 and transfer_direction='in'", [grp]); await db.exec("commit"); }
+      catch (e) { await db.exec("rollback"); throw e; }
+    });
+    // Koreksi & hapus transaksi.
+    eq("boleh mengubah nominal, tanggal, akun satu transaksi", (await q("update public.transactions set amount=1, tx_date='2026-12-11', account_id=$2 where id=$1 returning 1", [tx, acc2])).length, 1);
+    eq("boleh mengubah saldo awal", (await q("update public.accounts set opening_balance=5 where id=$1 returning 1", [acc])).length, 1);
+    eq("boleh menghapus transaksi", (await arch("transactions", tx)).length, 1);
+    await expectErr("transaksi terhapus tak bisa dipulihkan", "cannot restore", () => arch("transactions", tx, "null"));
+    eq("boleh menghapus transfer (dua sisi)", (await q("select public.archive_transfer($1) n", [grp]))[0].n, 2);
+    // Bayar -> batal bayar -> bayar lagi (penerus dihidupkan kembali) -> hapus.
+    await q("select public.pay_bill(gen_random_uuid(),$1,$2,'2026-12-20')", [bill, acc]);
+    eq("batal bayar tagihan", (await q("select public.unpay_bill(gen_random_uuid(),$1) r", [bill]))[0].r.undone, true);
+    eq("pembayaran terarsip", (await q("select count(*)::int n from public.transactions where bill_id=$1 and archived_at is null", [bill]))[0].n, 0);
+    await q("select public.pay_bill(gen_random_uuid(),$1,$2,'2026-12-20')", [bill, acc]);
+    eq("boleh menghapus tagihan", (await arch("bills", bill)).length, 1);
+    for (const [t, id] of Object.entries(R)) {
+      eq(`boleh menghapus satu: ${t}`, (await arch(t, id)).length, 1);
+      await expectErr(`tak bisa memulihkan: ${t}`, "42501", () => arch(t, id, "null"));
+    }
+    for (const [t, id] of [["accounts", acc], ["habits", habit]]) {
+      eq(`boleh mengarsipkan: ${t}`, (await arch(t, id)).length, 1);
+      eq(`boleh memulihkan: ${t}`, (await arch(t, id, "null")).length, 1);
+    }
+    eq("boleh membatalkan satu check-in", (await q("delete from public.habit_checkins where habit_id=$1 and checkin_date='2026-12-12' returning 1", [habit])).length, 1);
+    // Tetap tertutup.
+    for (const t of ["tasks", "transactions", "accounts", "journal_entries"]) await expectErr(`DELETE permanen tetap ditolak: ${t}`, "42501", () => q(`delete from public.${t}`));
+    eq("DELETE pengaturan tetap ditolak (RLS)", (await q("delete from public.app_settings returning 1")).length, 0);
+    for (const k of ["prefs", "notion", "ai_usage"]) await expectErr(`pengaturan tertutup: ${k}`, "42501", () => q("insert into public.app_settings(key,value) values ($1,'{}')", [k]));
+    eq("profil tetap tertutup", (await q("update public.profiles set display_name='x' returning 1")).length, 0);
+    await expectErr("anggaran tak bisa diarsipkan", "42501", () => q("update public.budgets set archived_at=now()"));
+    await expectErr("owner_id tak bisa diganti", "42501", () => q("update public.accounts set owner_id=$2 where id=$1", [acc, OTHER]));
+    await expectErr("tak bisa membuat baris yang langsung terarsip", "42501", () => q("insert into public.tasks(title,archived_at) values ('x',now())"));
+  });
+  await as("authenticated", OTHER, async () => {
+    await claims({ client_id: "c1", email: "x@example.test" });
+    eq("token pengguna lain: tak bisa menghapus", (await arch("accounts", acc)).length, 0);
+    eq("token pengguna lain: tak bisa menghapus check-in", (await q("delete from public.habit_checkins where habit_id=$1 returning 1", [habit])).length, 0);
+  });
+  await claims({});
+  await as("authenticated", OWNER, async () => {
+    await db.exec("begin");
+    eq("sesi web tetap boleh mengubah banyak baris", (await q("update public.accounts set sort_order = sort_order + 1 returning 1")).length > 1, true);
+    eq("sesi web tetap boleh menghapus banyak check-in", (await q("delete from public.habit_checkins returning 1")).length > 0, true);
+    await db.exec("rollback");
+  });
 }
 
 console.log("== TIDAK bisa diuji di PGlite (wajib di Supabase staging; lihat supabase/README.md 'Staging test checklist') ==");

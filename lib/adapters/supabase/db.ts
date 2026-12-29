@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isValidDate } from "../../domain/time";
 import { isUuid } from "../../uuid";
 import {
-  ACTIVITIES_UNAVAILABLE_MESSAGE, AGENDA_UNAVAILABLE_MESSAGE, HABIT_GOAL_LINK_UNAVAILABLE_MESSAGE, RECATEGORIZE_UNAVAILABLE_MESSAGE, ConflictError, DataIntegrityError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnavailableError,
+  ACTIVITIES_UNAVAILABLE_MESSAGE, AGENDA_UNAVAILABLE_MESSAGE, CONNECTOR_ACCESS_UNAVAILABLE_MESSAGE, HABIT_GOAL_LINK_UNAVAILABLE_MESSAGE, RECATEGORIZE_UNAVAILABLE_MESSAGE, ConflictError, DataIntegrityError, InvalidInputError, NotConnectedError, NotFoundError, RepoError, UnavailableError,
 } from "../../repositories/errors";
 
 export interface PgError { code?: string | null; message?: string | null }
@@ -27,6 +27,8 @@ export const isMissingFunction = (err: PgError | null | undefined): boolean => e
  */
 export function toRepoError(err: PgError, ctx: string): RepoError {
   const code = err.code ?? "";
+  // Hanya token OAuth yang bisa menerima teks ini (penjaga migrasi 20261226 dan 20261230); 42501 lain tetap "tidak tersedia".
+  if (code === "42501" && /^A connected app cannot (archive records|change that field)/.test(err.message ?? "")) return new NotConnectedError(CONNECTOR_ACCESS_UNAVAILABLE_MESSAGE);
   if (ctx === "rpc.recategorize_transactions" && isMissingFunction(err)) return new NotConnectedError(RECATEGORIZE_UNAVAILABLE_MESSAGE);
   if (isMissingColumn(err) && /^habits\./.test(ctx)) return new NotConnectedError(HABIT_GOAL_LINK_UNAVAILABLE_MESSAGE);
   if (code !== "23505" && code !== "23503" && code !== "23514" && code !== "P0002" && code !== "55006" && !(isMissingTable(err) && /^(tasks|task_subtasks|inbox|agenda_items|activities|rpc\.)/.test(ctx))) {

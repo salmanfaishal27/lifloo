@@ -261,6 +261,8 @@ export function createFakeSupabase(opts: FakeOptions = {}) {
     gt(c: string, v: unknown) { this.filters.push((r) => (r[c] as string | number) > (v as string | number)); return this; }
     lt(c: string, v: unknown) { this.filters.push((r) => (r[c] as string | number) < (v as string | number)); return this; }
     lte(c: string, v: unknown) { this.filters.push((r) => (r[c] as string | number) <= (v as string | number)); return this; }
+    /** Hanya pola "%teks%" dengan escape \\ (yang dipakai adapter). */
+    ilike(c: string, p: string) { const s = lc(p.slice(1, -1).replace(/\\(.)/g, "$1")); this.filters.push((r) => lc(r[c]).includes(s)); return this; }
     /** Daftar OR sederhana "col.op.val,..." dengan op is/eq/neq/gt/gte/lt/lte. */
     or(expr: string) {
       const conds = expr.split(",").map((p) => {

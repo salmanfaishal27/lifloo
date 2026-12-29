@@ -1,14 +1,17 @@
 /**
  * Tool tulis MCP. Tiap tool hanya memetakan argumen ke satu route /api/v1, jadi validasi dan aturan datanya
- * sama persis dengan aplikasi web. Tidak ada tool hapus/arsip; database juga menolaknya untuk token OAuth
- * (supabase/migrations/20261226000000_mcp_oauth_write.sql). Tool baru yang mengubah kolom baru perlu migrasi.
+ * sama persis dengan aplikasi web. Hapus/batal: mcp-remove.ts. Kolom yang boleh diubah token OAuth dibatasi database
+ * (supabase/migrations/20261230000000_mcp_oauth_full.sql): tool baru yang mengubah kolom baru perlu migrasi.
  */
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { isUuid } from "../uuid";
 import { todayInJakarta } from "../domain/time";
+import { InvalidInputError, RepoError, UnavailableError } from "../repositories/errors";
 import { handleApi, type ApiContext } from "./router";
 
-const id = z.uuid();
+/** Tanpa pola regex di skema (z.uuid() menambah ±200 karakter per kolom ke daftar tool); nilainya tetap diperiksa. */
+export const id = z.string().refine(isUuid, "Use the record's id.").meta({ format: "uuid" });
 const text = z.string();
 const int = z.number().int();
 const date = text.describe("YYYY-MM-DD");
@@ -54,22 +57,22 @@ const update = (name: string, path: string, description: string, shape: z.ZodRaw
 
 async function goalOf(ctx: ApiContext, goalId: unknown) {
   const goal = (await ctx.life.goals.list()).find((g) => g.id === goalId);
-  if (!goal) throw new Error("Goal not found. Use list_records with type goals.");
+  if (!goal) throw new InvalidInputError("Goal not found. Use list_records with type goals.");
   return goal;
 }
 
 export const WRITE_TOOLS: WriteTool[] = [
   /* finance */
-  create("add_transaction", "transactions", "Record an expense, income or transfer. Call list_accounts and list_categories first and fill the best matching category; leave category empty (saved as Uncategorized) only if nothing fits. Transfers need toAccountId and no category.",
+  create("add_transaction", "transactions", "Record an expense, income or transfer. Call list_accounts and list_categories first and fill the best matching category; leave category empty (saved as Uncategorized) only if nothing fits. Money lent = expense in \"Loans given\"; a loan paid back to the owner = income in \"Loans repaid\"; a friend paying back their share of a cost = income in \"Shared costs repaid\". Moving money between the owner's own accounts, including into an Investment account, is a transfer (toAccountId, no category), never an expense or income.",
     { kind: txKind, amount: rupiah, accountId: id, date: today(), category: text.default(""), subcategory: text.default(""), note: text.default(""), toAccountId: id.optional(), debtId: id.optional(), savingsGoalId: id.optional(), opId }),
-  { ...update("update_transaction", "transactions", "Change the category, subcategory or note of an income or expense. Amount, date and account can only be changed in the LIFLOO app.",
-    { category: text, subcategory: text, note: text }),
+  { ...update("update_transaction", "transactions", "Correct an income or expense: amount, date, account, category, subcategory, note, or kind (give a category of the new kind too). A transfer cannot be edited: remove it and record a new one.",
+    { amount: rupiah, date, accountId: id, category: text, subcategory: text, note: text, kind: z.enum(["income", "expense"]) }),
     // Ganti kategori tanpa subkategori: subkategori lama milik induk lama, jadi dikosongkan.
     body: (a) => ({ ...(a.category === undefined ? {} : { subcategory: "" }), ...rest(a) }) },
   create("categorize_uncategorized", "transactions/recategorize", "Move transactions that are currently Uncategorized into a category (max 200 ids of one kind per call; kind=income for income). Find them with list_transactions uncategorized=true.",
     { ids: z.array(id), category: text, subcategory: text.optional(), kind: z.enum(["income", "expense"]).default("expense") }),
   create("create_account", "accounts", "Create a money account.", { name: text, type: accountType, purpose: purpose.default("other"), openingBalance: rupiah.default(0) }),
-  update("update_account", "accounts", "Rename an account or change its type or purpose.", { name: text, type: accountType, purpose }),
+  update("update_account", "accounts", "Rename an account or change its type, purpose or opening balance. Changing the opening balance shifts the current balance by the same amount; to match a bank balance, record the difference with add_transaction (category \"Balance adjustment\" for an expense, \"Balance adjustment (income)\" for income).", { name: text, type: accountType, purpose, openingBalance: rupiah }),
   create("create_category", "categories", "Create a category.", { name: text, kind: z.enum(["income", "expense"]), subcategories: z.array(text).default([]), essential: z.boolean().default(false), fixed: z.boolean().default(false), debt: z.boolean().default(false) }),
   create("add_subcategory", "categories/subcategories", "Add a subcategory to a category.", { category: text, name: text }),
   { name: "update_category", description: "Change a category's essential / fixed / debt flags.", method: "PATCH", overwrites: true,
@@ -120,7 +123,7 @@ export const WRITE_TOOLS: WriteTool[] = [
     input: z.strictObject({ id, milestoneId: id, title: text.optional(), dueDate: dateOrEmpty.optional(), done: z.boolean().optional() }), path: at("goals"),
     body: async ({ id: goalId, milestoneId, ...change }, ctx) => {
       const { milestones } = await goalOf(ctx, goalId);
-      if (!milestones.some((m) => m.id === milestoneId)) throw new Error("Milestone not found on that goal.");
+      if (!milestones.some((m) => m.id === milestoneId)) throw new InvalidInputError("Milestone not found on that goal.");
       return { milestones: milestones.map((m) => (m.id === milestoneId ? { ...m, ...change } : m)) };
     } },
   { name: "add_goal_log", description: "Add a progress note to a goal (id = goal id).", method: "PATCH",
@@ -128,7 +131,7 @@ export const WRITE_TOOLS: WriteTool[] = [
     body: async (a, ctx) => ({ log: [[a.date, a.text], ...(await goalOf(ctx, a.id)).log].slice(0, 250) }) },
 
   /* journal, assets, health, overview */
-  create("create_journal_entry", "journal", "Write a journal entry.", { text, date: today(), title: text.optional(), mood: int.optional().describe("0 (none) to 5"), tags: z.array(text).optional(), opId }),
+  create("create_journal_entry", "journal", "Write a journal entry. A period reflection is an entry titled like \"Weekly review 2026-W50\" or \"Monthly review 2026-11\" with tags [\"review\", \"weekly\" or \"monthly\"].", { text, date: today(), title: text.optional(), mood: int.optional().describe("0 (none) to 5"), tags: z.array(text).optional(), opId }),
   update("update_journal_entry", "journal", "Change a journal entry. The given text REPLACES the old text.", { text, date, title: text, mood: int, tags: z.array(text) }),
   create("create_asset", "assets", "Record an owned asset.", { name: text, boughtOn: dateOrEmpty.default(""), price: rupiah.default(0), warrantyUntil: dateOrEmpty.default(""), nextServiceDate: dateOrEmpty.default(""), nextServiceTitle: text.default(""), estimatedValue: rupiah.default(0), opId }),
   update("update_asset", "assets", "Change an asset.", { name: text, boughtOn: dateOrEmpty, price: rupiah, warrantyUntil: dateOrEmpty, nextServiceDate: dateOrEmpty, nextServiceTitle: text, estimatedValue: rupiah }),
@@ -144,28 +147,34 @@ export const WRITE_TOOLS: WriteTool[] = [
     }), path: () => "settings", body: (a) => a },
 ];
 
+/** Panggilan dalam proses (bukan jaringan) ke router yang sama dengan aplikasi web. Gagal = RepoError berisi error route (aman ditampilkan). */
+export async function callRoute(ctx: ApiContext, baseUrl: string, method: string, path: string, body?: unknown): Promise<unknown> {
+  const res = await handleApi(new Request(`${baseUrl}/api/v1/${path}`, {
+    method,
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }), { getContext: async () => ctx });
+  const out = (await res.json()) as { data?: unknown; error?: unknown };
+  if (!res.ok) throw new RepoError("invalid", JSON.stringify(out.error));
+  return out.data;
+}
+
+export async function run(fn: () => Promise<unknown>) {
+  try {
+    return { content: [{ type: "text" as const, text: JSON.stringify(await fn()) }] };
+  } catch (e) {
+    // Hanya pesan RepoError (teks tetap) yang diteruskan; selain itu jangan bocorkan detail internal.
+    const text = e instanceof RepoError ? e.message : new UnavailableError().message;
+    return { content: [{ type: "text" as const, text }], isError: true };
+  }
+}
+
 export function registerWriteTools(server: McpServer, ctx: ApiContext, baseUrl: string): void {
   for (const tool of WRITE_TOOLS) {
     server.registerTool(tool.name, {
       description: tool.description,
       inputSchema: tool.input as z.ZodType<Args>,
       annotations: { readOnlyHint: false, destructiveHint: tool.overwrites ?? false, openWorldHint: false },
-    }, async (args: Args) => {
-      const fail = (message: string) => ({ content: [{ type: "text" as const, text: message }], isError: true });
-      let body: unknown;
-      try {
-        body = await (tool.body ?? rest)(args, ctx);
-      } catch (e) {
-        return fail(e instanceof Error ? e.message : "Could not prepare the change.");
-      }
-      // Panggilan dalam proses (bukan jaringan) ke router yang sama dengan aplikasi web.
-      const res = await handleApi(new Request(`${baseUrl}/api/v1/${tool.path(args)}`, {
-        method: tool.method,
-        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
-        body: JSON.stringify(body),
-      }), { getContext: async () => ctx });
-      const out = (await res.json()) as { data?: unknown; error?: unknown };
-      return res.ok ? { content: [{ type: "text" as const, text: JSON.stringify(out.data) }] } : fail(JSON.stringify(out.error));
-    });
+    }, (args: Args) => run(async () => callRoute(ctx, baseUrl, tool.method, tool.path(args), await (tool.body ?? rest)(args, ctx))));
   }
 }

@@ -62,7 +62,7 @@ export function createHttpFinance(opts: HttpFinanceOptions = {}): { repos: Finan
       },
       page: (q) => {
         const p = new URLSearchParams();
-        for (const k of ["from", "to", "accountId", "kind", "category", "cursor"] as const) if (q[k]) p.set(k, q[k]!);
+        for (const k of ["from", "to", "accountId", "kind", "category", "text", "id", "cursor"] as const) if (q[k]) p.set(k, q[k]!);
         p.set("limit", String(q.limit));
         return call<TxPage>("GET", `/transactions?${p.toString()}`);
       },

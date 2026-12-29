@@ -49,6 +49,8 @@ export const AGENDA_UNAVAILABLE_MESSAGE = "The agenda database is not available 
 export const RECATEGORIZE_UNAVAILABLE_MESSAGE = "Bulk recategorize is not set up in the database yet (migration 20261216000000 has not been applied). Nothing was changed.";
 /** Kolom `habits.goal_id` belum ada di database (migrasi 20261219000000 belum diterapkan pemilik). Baca = tanpa tautan, tulis tautan ditolak. */
 export const HABIT_GOAL_LINK_UNAVAILABLE_MESSAGE = "Linking habits to goals is not set up in the database yet (migration 20261219000000 has not been applied). Nothing was saved.";
+/** Penjaga token OAuth menolak karena migrasi 20261230000000 (akses penuh connector) belum diterapkan pemilik. */
+export const CONNECTOR_ACCESS_UNAVAILABLE_MESSAGE = "The database update for connected apps has not been applied yet (migration 20261230000000_mcp_oauth_full.sql), so this change was refused. Nothing was changed. It still works in the LIFLOO app.";
 export const NOT_CONNECTED_MESSAGE = "This module is not saved to the database yet. Nothing was saved.";
 
 /** Pesan aman untuk pengguna dari error apa pun (hanya RepoError yang pesannya ditampilkan apa adanya). */

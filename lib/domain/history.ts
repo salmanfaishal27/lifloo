@@ -34,13 +34,14 @@ export function historyMeta(windowStart: string, firstTxDate: string | null): Hi
   return { windowStart, truncated: firstTxDate !== null && firstTxDate < windowStart, firstTxDate };
 }
 
-export interface TxFilter { from?: string; to?: string; accountId?: string; kind?: Transaction["kind"]; category?: string }
+export interface TxFilter { from?: string; to?: string; accountId?: string; kind?: Transaction["kind"]; category?: string; text?: string; id?: string }
 
 /** Filter yang sama dengan route /api/v1/transactions (dipakai adapter memory dan tes). */
 export function matchesTxFilter(t: Transaction, q: TxFilter): boolean {
   return (!q.from || t.date >= q.from) && (!q.to || t.date <= q.to) && (!q.kind || t.kind === q.kind)
     && (!q.accountId || t.accountId === q.accountId || t.toAccountId === q.accountId)
-    && (!q.category || t.category === q.category);
+    && (!q.category || t.category === q.category)
+    && (!q.text || t.note.toLowerCase().includes(q.text.toLowerCase())) && (!q.id || t.id === q.id);
 }
 
 /** Urutan tampilan: tanggal turun; sama tanggal -> urutan sumber dipertahankan (stabil). */
