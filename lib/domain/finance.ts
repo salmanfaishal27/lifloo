@@ -52,6 +52,24 @@ export interface LoanTotals { given: number; repaid: number; shared: number }
 export const loanTotals = (txs: readonly Transaction[], range?: DateRange): LoanTotals =>
   ({ given: sumRole(txs, "lent", range), repaid: sumRole(txs, "repaid", range), shared: sumRole(txs, "shared", range) });
 
+/** Pinjaman satu orang. `person` = subkategori ("" = belum diberi nama); `remaining` tidak pernah negatif, kelebihan bayar ada di `overpaid`. */
+export interface PersonLoan { person: string; given: number; repaid: number; remaining: number; overpaid: number }
+/** Piutang per orang (sisa terbesar dulu). `txs` harus mencakup SELURUH riwayat pinjaman, bukan jendela snapshot: lihat `loadLoans`. */
+export function loansByPerson(txs: readonly Transaction[]): PersonLoan[] {
+  const by = new Map<string, { person: string; given: number; repaid: number }>();
+  for (const t of txs) {
+    const role = moneyRole(t);
+    if (role !== "lent" && role !== "repaid") continue;
+    const person = t.subcategory.trim(), key = person.toLowerCase();
+    const p = by.get(key) ?? { person, given: 0, repaid: 0 };
+    p[role === "lent" ? "given" : "repaid"] += t.amount;
+    by.set(key, p);
+  }
+  return [...by.values()]
+    .map((p) => ({ ...p, remaining: Math.max(0, p.given - p.repaid), overpaid: Math.max(0, p.repaid - p.given) }))
+    .sort((a, b) => b.remaining - a.remaining || a.person.localeCompare(b.person));
+}
+
 export function netCashFlow(txs: readonly Transaction[], range: DateRange): number {
   return sumByKind(txs, "income", range) - sumByKind(txs, "expense", range);
 }

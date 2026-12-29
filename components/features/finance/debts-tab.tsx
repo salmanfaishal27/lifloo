@@ -113,7 +113,7 @@ export function DebtsTab() {
   return (
     <>
       <Alert kind="inf" icon="info" style={{ marginBottom: 12 }}>
-        Debts are loans <b>you owe</b> (money owed to you is not tracked). A payment is a normal expense linked to the debt; the remaining balance is the amount owed minus those payments.
+        Debts are loans <b>you owe</b> (money owed to you is on the Summary tab). A payment is a normal expense linked to the debt; the remaining balance is the amount owed minus those payments.
         Installments you track as bills stay as bills: a debt record is optional.
       </Alert>
       <div className="fbar" style={{ justifyContent: "space-between", alignItems: "center" }}>

@@ -6,6 +6,7 @@ import {
   CHECKIN_WINDOW_DAYS, accountBalance, addDays, buildFinancialHealth, buildReview, computeNetWorth, expenseByCategory, loanTotals,
   monthEndOf, monthOf, resolveThresholds, reviewPeriod, sumByKind, todayInJakarta, windowStartFor, type ReviewKind, type Snapshot, type Transaction,
 } from "../domain";
+import { loadLoans } from "../loans";
 import { TX_PAGE_MAX, type FinanceRepositories } from "../repositories";
 import { InvalidInputError } from "../repositories/errors";
 import { REVIEW_TX_MAX_PAGES, findReflection, loadReviewInput } from "../review/load";
@@ -45,10 +46,11 @@ export async function financeSummary(ctx: ApiContext, o: { from?: string; to?: s
   const income = sumByKind(txs, "income"), expenses = sumByKind(txs, "expense"), loans = loanTotals(txs);
   const now = { accounts: win.accounts, transactions: win.transactions, history: win.history, debts };
   const health = buildFinancialHealth({ ...now, categories, budgets, bills, goals }, today, resolveThresholds(settings.financeHealth));
+  const loansByPersonAllTime = await loadLoans(finance.transactions, win, categories);
   return {
     period: { from, to, transactions: txs.length },
     income, expenses, net: income - expenses,
-    loansGiven: loans.given, loansRepaid: loans.repaid, sharedCostsRepaid: loans.shared,
+    loansGiven: loans.given, loansRepaid: loans.repaid, sharedCostsRepaid: loans.shared, loansByPersonAllTime,
     expensesByCategory: expenseByCategory(txs, [from, to]),
     netWorthToday: computeNetWorth({ ...now, assets, today }),
     financialHealthToday: {
