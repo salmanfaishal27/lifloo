@@ -155,7 +155,7 @@ function buildServer(db: SupabaseClient, userId: string, baseUrl: string): McpSe
 
   server.registerTool("get_finance_summary",
     {
-      description: "Totals for a period (default: this calendar month), the same figures as the app: income, expenses, net, loans given and repaid, shared costs repaid, spending by category (before shared costs repaid). Also net worth and Financial Health as of today: overall status, every indicator with its status and numbers, and suggestions.",
+      description: "Totals for a period (default: this calendar month), the same figures as the app: income, expenses, net, loans given and repaid, shared costs repaid, spending by category (before shared costs repaid). loansByPersonAllTime = who still owes the owner, whatever the period; the person is the subcategory of \"Loans given\" / \"Loans repaid\" (empty = not named yet). Also net worth and Financial Health as of today: overall status, every indicator with its status and numbers, and suggestions.",
       inputSchema: z.object({ from: date.optional(), to: date.optional() }), annotations: readOnly,
     },
     (a) => run(() => financeSummary(ctx, a)));

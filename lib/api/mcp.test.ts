@@ -173,7 +173,8 @@ describe("MCP tools", () => {
     await call("add_transaction", { kind: "transfer", amount: 77, accountId: cash, toAccountId: bank.id, date: "2024-03-11" });
 
     const s = await call("get_finance_summary", { from: "2024-03-01", to: "2024-03-31" });
-    expect(s).toMatchObject({ income: 1000, expenses: 200, net: 800, loansGiven: 200, loansRepaid: 50, sharedCostsRepaid: 100, expensesByCategory: [{ category: "Food", amount: 300 }] });
+    expect(s).toMatchObject({ income: 1000, expenses: 200, net: 800, loansGiven: 200, loansRepaid: 50, sharedCostsRepaid: 100, expensesByCategory: [{ category: "Food", amount: 300 }],
+      loansByPersonAllTime: [{ person: "", given: 200, repaid: 50, remaining: 150, overpaid: 0 }] });
     // Kekayaan bersih & kesehatan finansial = fungsi yang dipakai layar, dari jendela data layar.
     const today = todayInJakarta(), fin = createSupabaseFinance(fake.client);
     const win = await fin.transactions.window(windowStartFor(today));

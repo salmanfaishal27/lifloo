@@ -26,6 +26,7 @@ import { CleanupTab } from "./cleanup-tab";
 import { DebtsTab } from "./debts-tab";
 import { SavingsTab } from "./savings-tab";
 import { LoanNote } from "./loan-note";
+import { LoansCard } from "./loans-card";
 
 export type FTab = "ringkasan" | "akun" | "transaksi" | "anggaran" | "kategori" | "debts" | "savings" | "cleanup" | "health";
 const range = (m: string) => [`${m}-01`, `${m}-31`] as const;
@@ -155,6 +156,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
           <Widget title="Savings & debt" sub="Savings goals and loans you owe">
             <SavingsDebtSummary onOpen={setTab} legacyGoal={g1 && p ? { name: g1.name, label: p.label, pct: p.pct } : null} />
           </Widget>
+          <LoansCard />
         </div>
       </>
     );
@@ -175,7 +177,7 @@ export function FinanceView({ initialTab = "ringkasan", initialCategory = "" }: 
               <div className="wh"><div><h2>{a.name}</h2><p>{a.type}{a.archived ? " · Archived" : ""}</p></div>{a.archived ? <Badge kind="mu" icon="arch">Archived</Badge> : <Badge kind={a.purpose === "emergency" ? "ac" : "mu"} icon={a.purpose === "emergency" ? "shield" : a.purpose === "spendable" ? "wallet" : "dot"}>{PURPOSE_LABELS[a.purpose]}</Badge>}</div>
               <Stat label="Current balance" value={rp(accountBalance(a, data.transactions))} />
               <p className="sub" style={{ margin: "8px 0" }}>{data.history?.truncated ? `Balance before ${fmt(data.history.windowStart)}` : "Opening balance"} {rp(a.openingBalance)} + related transactions · Purpose: {PURPOSE_LABELS[a.purpose]}</p>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button type="button" className="btn sm" onClick={() => d.accountDialog(a.id)}><Icon name="edit" size={14} /> Edit</button>
                 {!a.archived && <button type="button" className="btn sm" onClick={() => d.reconcileDialog(a.id)}><Icon name="check" size={14} /> Reconcile</button>}
                 <button type="button" className="btn sm" onClick={() => {

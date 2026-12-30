@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { buildAnalysisFacts } from "../ai/analysis";
 import { buildContext } from "../ai/context";
 import { buildSummary } from "../export/build";
+import { createMemoryRepositories } from "../adapters/memory";
+import { loadLoans } from "../loans";
 import { createShowcaseSeed } from "../showcase/seed";
 import {
   accountBalance, buildFinancialHealth, buildHealthFacts, buildReview, DEFAULT_THRESHOLDS, expenseByCategory, loanTotals, monthRange, moneyRole, netCashFlow,
-  reviewPeriod, spentInCategory, sumByKind, type Account, type Category, type Snapshot, type Transaction,
+  reviewPeriod, spentInCategory, sumByKind, windowStartFor, type Account, type Category, type Snapshot, type Transaction,
 } from "./index";
 
 const today = "2026-12-30", DEC = monthRange("2026-12"), NOV = monthRange("2026-11");
@@ -75,6 +77,36 @@ describe("loans and shared costs in totals", () => {
     expect(facts(txs).avgMonthlyExpense).toBe(4_000); // (0 + 8.000) / 2 bulan penuh
     expect(facts([repaid, shared(500)]).income30).toBe(0);
     expect(buildFinancialHealth({ accounts: [acc], transactions: [...txs, repaid], categories, budgets: [], bills: [] }, today, DEFAULT_THRESHOLDS).dataState).toBe("no-income");
+  });
+});
+
+describe("money owed per person", () => {
+  const loan = (date: string, amount: number, subcategory: string) => ({ ...tx(date, "expense", amount, "Loans given"), subcategory });
+  const back = (date: string, amount: number, subcategory: string) => ({ ...tx(date, "income", amount, "Loans repaid"), subcategory });
+  const txs = [
+    loan("2024-01-05", 11_000_000, "Person A"), back("2024-02-05", 6_000_000, "person a "), back("2026-12-05", 500_000, "Person A"),
+    loan("2025-01-05", 100, "Person B"), back("2025-02-05", 100, "Person B"), loan("2025-01-06", 100, "Person C"), back("2025-02-06", 130, "Person C"),
+    loan("2025-03-01", 700, ""), back("2026-12-06", 200, ""), food, pay,
+  ];
+  const expected = [
+    { person: "Person A", given: 11_000_000, repaid: 6_500_000, remaining: 4_500_000, overpaid: 0 },
+    { person: "", given: 700, repaid: 200, remaining: 500, overpaid: 0 },
+    { person: "Person B", given: 100, repaid: 100, remaining: 0, overpaid: 0 },
+    { person: "Person C", given: 100, repaid: 130, remaining: 0, overpaid: 30 },
+  ];
+  it("covers unnamed, settled and overpaid loans, and history before the snapshot window", async () => {
+    const repo = createMemoryRepositories({ ...createShowcaseSeed(today), transactions: txs, categories }).transactions;
+    const win = await repo.window(windowStartFor(today));
+    expect(win.history.truncated).toBe(true);
+    expect(await loadLoans(repo, win, categories)).toEqual(expected);
+    expect(await loadLoans(repo, { transactions: txs }, categories)).toEqual(expected);
+    expect(await loadLoans(repo, win, [cat("Food", "expense")])).toEqual([]);
+  });
+  it("reads every page and refuses a partial sum", async () => {
+    const win = { transactions: [], history: { windowStart: "2026-08-02", truncated: true, firstTxDate: "2024-01-05" } };
+    const pages = (last: number) => ({ page: async (q: { cursor?: string }) => ({ items: [loan("2024-01-05", 1, "Person A")], nextCursor: Number(q.cursor ?? 0) < last ? String(Number(q.cursor ?? 0) + 1) : null }) });
+    expect(await loadLoans(pages(2), win, [cat("Loans given", "expense")])).toMatchObject([{ remaining: 3 }]);
+    await expect(loadLoans(pages(99), win, [cat("Loans given", "expense")])).rejects.toThrow(/too many/);
   });
 });
 
